@@ -1,0 +1,88 @@
+---
+/* Chapter 08 — People and organisation. The organisation tree unfolds (holding → company → site / office → teams), then a
+   month of attendance fills cell by cell, hours are allocated to projects and cost centres, the month is approved and
+   exported as payroll input (CSV). Payroll calculation itself is not built and is not shown. */
+import { Network, CalendarCheck, Download, CheckCircle2 } from 'lucide-react';
+import type { Lang } from '../i18n/ui';
+import { xpm } from './copy-more';
+
+interface Props { lang: Lang; id: string }
+const { lang, id } = Astro.props;
+const c = xpm(lang).people;
+const people = ['A. Haddad', 'M. Laurent', 'S. Novak', 'R. Karimi', 'L. Moreau', 'D. Rahimi'];
+const cell = (r: number, d: number) => ((d + 1) % 7 === 0 || (d + 2) % 7 === 0 ? 'off' : (r * 7 + d) % 17 === 0 ? 'leave' : (r + d) % 11 === 0 ? 'site' : 'on');
+---
+<section class="ch ch--pin xpeo" id={id} data-chapter style="--len: 300vh; --len-m: 240vh">
+  <div class="ch__stage">
+    <div class="xpeo__copy">
+      <p class="xp-kicker seg rise" style="--a:0;--b:.05">{c.kicker}</p>
+      <h2 class="xp-display"><span class="seg" style="--a:0;--b:.06"><i>{c.title[0]}</i></span><span class="seg" style="--a:.02;--b:.08"><i>{c.title[1]}</i></span></h2>
+      <p class="xp-lead seg rise" style="--a:.04;--b:.1">{c.lead}</p>
+    </div>
+    <div class="xpeo__scene">
+      <div class="xpeo__tree">
+        <span class="xpeo__node is-root seg" style="--a:.1;--b:.16"><Network className="size-4" />{c.org[0]}</span>
+        <span class="xpeo__node seg" style="--a:.15;--b:.21">{c.org[1]}</span>
+        <div class="xpeo__row">
+          <span class="xpeo__node seg" style="--a:.2;--b:.26">{c.org[2]}</span><span class="xpeo__node seg" style="--a:.22;--b:.28">{c.org[3]}</span>
+        </div>
+        <div class="xpeo__row">{c.teams.map((t, i) => <span class="xpeo__node is-team seg" style={`--a:${(0.26 + i * 0.02).toFixed(2)};--b:${(0.32 + i * 0.02).toFixed(2)}`}>{t}</span>)}</div>
+      </div>
+      <div class="xpeo__month seg" style="--a:.3;--b:.4">
+        <div class="xpeo__mf"><div class="xpeo__mi">
+          <div class="xpeo__mh"><CalendarCheck className="size-4" /><b>{c.month}</b><span class="xpeo__ok seg" style="--a:.78;--b:.82"><CheckCircle2 className="size-3.5" />{c.approve}</span></div>
+          <div class="xpeo__grid" dir="ltr">
+            {people.map((p, r) => (
+              <div class="xpeo__gr"><span class="xpeo__pn">{p}</span>
+                {Array.from({ length: 22 }, (_, d) => { const a = 0.4 + (d / 22) * 0.34; return <i class:list={['seg', `is-${cell(r, d)}`]} style={`--a:${a.toFixed(3)};--b:${(a + 0.03).toFixed(3)}`}></i>; })}
+              </div>
+            ))}
+          </div>
+          <div class="xpeo__alloc" dir="ltr">
+            {[['NGP-T2 · construction', 62], ['NGP-T2 · engineering', 21], ['Head office · overhead', 17]].map(([l, w], i) => (
+              <div><span>{l}</span><b class="seg" style={`--a:${(0.66 + i * 0.03).toFixed(2)};--b:${(0.76 + i * 0.03).toFixed(2)};--w:${w}%`}></b><em>{w}%</em></div>
+            ))}
+          </div>
+          <span class="xpeo__export seg" style="--a:.86;--b:.9"><Download className="size-3.5" />{c.export}</span>
+        </div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .xpeo__copy { position: absolute; z-index: 3; inset-inline-start: max(5vw, 32px); top: 8vh; width: min(44vw, 640px); }
+  .xpeo__copy .xp-lead { margin-top: 16px; }
+  .xpeo__scene { position: absolute; left: 5vw; right: 5vw; top: 38vh; bottom: 6vh; display: grid; grid-template-columns: 34% 1fr; gap: 3vw; align-items: center; }
+  .xpeo__tree { display: flex; flex-direction: column; align-items: center; gap: 22px; position: relative; }
+  .xpeo__row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  .xpeo__node { display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 10px; font-size: 13.5px; color: #fafafa; background: rgba(17, 17, 19, .95); border: 1px solid #1d4a42;
+    opacity: var(--e); transform: translate3d(0, calc((1 - var(--e)) * -18px), 0) scale(calc(.85 + .15 * var(--e))); }
+  .xpeo__node.is-root { border-color: var(--xp-accent); color: var(--xp-beam); }
+  .xpeo__node.is-team { font-size: 12.5px; padding: 7px 11px; border-color: #27272a; color: #d4d4d8; }
+  .xpeo__month { position: relative; height: 100%; }
+  .xpeo__mf { position: absolute; inset: 0; border-radius: 18px; overflow: hidden; background: rgba(17, 17, 19, .96); border: 1px solid #3f3f46; box-shadow: 0 40px 100px rgba(0, 0, 0, .55);
+    clip-path: inset(calc((1 - var(--e)) * 14%) calc((1 - var(--e)) * 9%) round 22px); transform: translate3d(0, calc((1 - var(--e)) * 50px), 0) skewY(calc(var(--v, 0) * -2deg)); }
+  .xpeo__mi { position: absolute; inset: 0; padding: 4% 4.5%; display: flex; flex-direction: column; gap: 4%; color: #fafafa; font-size: clamp(11px, .9vw, 13px);
+    transform: scale(calc(1.1 - .1 * var(--e))); filter: blur(calc((1 - var(--e)) * 7px)); }
+  .xpeo__mh { display: flex; align-items: center; gap: 8px; color: var(--xp-beam); } .xpeo__mh b { color: #fafafa; font-size: 1.15em; }
+  .xpeo__ok { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 6px; color: #4ade80; background: #0f2418; font-weight: 600; opacity: var(--e); transform: scale(calc(.8 + .2 * var(--e))); }
+  .xpeo__grid { display: flex; flex-direction: column; gap: 5px; }
+  .xpeo__gr { display: grid; grid-template-columns: 11% repeat(22, 1fr); gap: 3px; align-items: center; }
+  .xpeo__pn { color: var(--xp-fg2); white-space: nowrap; font-size: .92em; }
+  .xpeo__gr i { aspect-ratio: 1; border-radius: 3px; background: #18181b; transform: scale(calc(.4 + .6 * var(--e))); }
+  .xpeo__gr i.is-on { background: color-mix(in srgb, #18181b, #22a690 calc(var(--e) * 85%)); }
+  .xpeo__gr i.is-site { background: color-mix(in srgb, #18181b, #2dd4bf calc(var(--e) * 100%)); }
+  .xpeo__gr i.is-leave { background: color-mix(in srgb, #18181b, #b195f5 calc(var(--e) * 80%)); }
+  .xpeo__gr i.is-off { background: #111113; }
+  .xpeo__alloc { display: flex; flex-direction: column; gap: 7px; }
+  .xpeo__alloc div { display: grid; grid-template-columns: 32% 1fr 8%; gap: 10px; align-items: center; } .xpeo__alloc span { color: var(--xp-fg2); }
+  .xpeo__alloc b { display: block; height: 7px; border-radius: 4px; width: calc(var(--w) * var(--e)); background: var(--xp-accent); } .xpeo__alloc em { font-style: normal; text-align: right; font-variant-numeric: tabular-nums; }
+  .xpeo__export { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 8px; border: 1px solid #1d4a42; color: var(--xp-beam); opacity: var(--e); }
+  @media (max-width: 1023px) {
+    .xpeo__copy { inset-inline: 24px; top: 72px; width: auto; }
+    .xpeo__copy .xp-lead { font-size: 15px; }
+    .xpeo__scene { left: 16px; right: 16px; top: 46vh; grid-template-columns: 1fr; }
+    .xpeo__tree { display: none; }
+  }
+</style>

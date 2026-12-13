@@ -6,6 +6,10 @@
 @import "@pax/ui/styles.css";
 @import "@fontsource-variable/inter/opsz.css";
 @import "@fontsource-variable/vazirmatn/wght.css";
+
+/* DEF-204: @pax/ui/styles.css sets html, body, #root { height: 100% } for the application shell. On the website the body
+   must grow with the page, otherwise the sticky header's containing block is one viewport tall and the header scrolls away. */
+html, body { height: auto; min-height: 100%; }
 @source "../components";
 @source "../pages";
 @source "../layouts";

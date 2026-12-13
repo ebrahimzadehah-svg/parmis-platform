@@ -23,8 +23,19 @@ export function initChapters(onActive?: (index: number) => void) {
     return len > 0 ? clamp(-r.top / len) : clamp((innerHeight - r.top) / (innerHeight + r.height));
   };
 
+  // media frames (Lusion-style arrival): --m = how far the frame has entered, 0 at the bottom edge → 1 at 30 % from the top
+  const media = [...document.querySelectorAll<HTMLElement>('[data-media]')];
+  const nearMedia = new Set<HTMLElement>();
+  const mio = new IntersectionObserver((es) => { for (const e of es) (e.isIntersecting ? nearMedia.add(e.target as HTMLElement) : nearMedia.delete(e.target as HTMLElement)); schedule(); }, { rootMargin: '10% 0px' });
+  media.forEach((m) => mio.observe(m));
+
   const tick = () => {
     raf = 0;
+    for (const m of nearMedia) {
+      const r = m.getBoundingClientRect();
+      const t = reduce ? 1 : clamp((innerHeight - r.top) / (innerHeight * 0.7));
+      m.style.setProperty('--m', t.toFixed(4));
+    }
     for (const c of near) {
       const p = progress(c);
       if (!reduce) c.style.setProperty('--p', p.toFixed(4));

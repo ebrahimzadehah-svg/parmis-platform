@@ -1,0 +1,231 @@
+---
+/* Chapters 10–14: Ask PAX (honest teaser: not built, switched off), the interactive module builder (real catalogue,
+   real statuses and designed connections, Architecture Blueprint §3-3/§5), industries (typographic rows driven by scroll),
+   trust (documented capabilities only, light chapter) and the finale (the film's lockup returns). */
+import { Sparkles, Layers } from 'lucide-react';
+import type { Lang } from '../i18n/ui';
+import { xpm } from './copy-more';
+import { PAX_MODULES, EDGES, GROUPS, STATUS_LABEL } from '../content/catalog';
+import { path } from '../i18n/ui';
+
+interface Props { lang: Lang; ids: { ask: string; modules: string; industries: string; trust: string; finale: string } }
+const { lang, ids } = Astro.props;
+const m = xpm(lang);
+const mods = PAX_MODULES.map((x) => ({ slug: x.slug, name: x.short[lang], pax: x.pax, group: x.group, status: x.status, label: STATUS_LABEL[x.status][lang] }));
+const edges = EDGES.map((e) => [e.a, e.b]);
+const START = ['finance', 'project-controls', 'site'];
+const rows = [m.industries.list.slice(0, 3), m.industries.list.slice(3, 6), m.industries.list.slice(6)];
+---
+<!-- 10 · Ask PAX -->
+<section class="ch xa" id={ids.ask} data-chapter>
+  <div class="xa__in">
+    <p class="xp-kicker">{m.ask.kicker}</p>
+    <h2 class="xp-display media" data-media><span><i style="--e:var(--me)">{m.ask.title[0]}</i></span><span><i style="--e:var(--me)">{m.ask.title[1]}</i></span></h2>
+    <p class="xp-lead">{m.ask.lead}</p>
+    <div class="xa__box media" data-media>
+      <div class="media__frame"><div class="media__inner xa__boxin">
+        <Sparkles className="size-5" /><span class="xa__q">{m.ask.prompt}</span><span class="xa__badge">{m.ask.badge}</span>
+      </div></div>
+    </div>
+  </div>
+</section>
+
+<!-- 11 · Modules: interactive builder -->
+<section class="ch xm" id={ids.modules} data-chapter data-modules={JSON.stringify({ edges, start: START })}>
+  <div class="xm__in">
+    <div class="xm__head">
+      <p class="xp-kicker">{m.modules.kicker}</p>
+      <h2 class="xp-display media" data-media><span><i style="--e:var(--me)">{m.modules.title[0]}</i></span><span><i style="--e:var(--me)">{m.modules.title[1]}</i></span></h2>
+      <p class="xp-lead">{m.modules.lead}</p>
+    </div>
+    <div class="xm__body">
+      <div class="xm__picker" role="group" aria-label={m.modules.kicker}>
+        {GROUPS.map((g) => (
+          <div class="xm__group"><p>{g.title[lang]}</p>
+            <div class="xm__chips">{mods.filter((x) => x.group === g.id).map((x) => (
+              <button type="button" class="xm__chip" data-mod={x.slug} aria-pressed={START.includes(x.slug) ? 'true' : 'false'}>
+                <span lang="en">{x.name}</span><small data-s={x.status}>{x.label}</small>
+              </button>
+            ))}</div>
+          </div>
+        ))}
+        <div class="xm__foot"><span class="xm__count" data-mcount aria-live="polite"></span><button type="button" class="xm__reset" data-mreset>{m.modules.reset}</button></div>
+      </div>
+      <div class="xm__viz">
+        <svg viewBox="0 0 600 600" aria-hidden="true" data-mviz>
+          <circle cx="300" cy="300" r="230" class="xm__orbit" />
+          <g data-medges></g>
+          <circle cx="300" cy="300" r="74" class="xm__core" />
+          <text x="300" y="296" class="xm__coret">{m.modules.core}</text>
+          <g data-mnodes></g>
+        </svg>
+        <span class="xm__core-ico"><Layers className="size-5" /></span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 12 · Industries -->
+<section class="ch ch--pin xi" id={ids.industries} data-chapter style="--len: 200vh; --len-m: 170vh">
+  <div class="ch__stage">
+    <div class="xi__head">
+      <p class="xp-kicker seg rise" style="--a:0;--b:.1">{m.industries.kicker}</p>
+      <h2 class="xp-display"><span class="seg" style="--a:0;--b:.12"><i>{m.industries.title[0]}</i></span><span class="seg" style="--a:.03;--b:.15"><i>{m.industries.title[1]}</i></span></h2>
+    </div>
+    <div class="xi__rows">
+      {rows.map((r, i) => (
+        <div class="xi__row" style={`--row:${i % 2 ? -1 : 1}`}>{[...r, ...r].map((w) => <span>{w}<em>·</em></span>)}</div>
+      ))}
+    </div>
+    <p class="xi__note seg fade" style="--a:.5;--b:.6">{m.industries.note}</p>
+  </div>
+</section>
+
+<!-- 13 · Trust (light chapter) -->
+<section class="ch xt" id={ids.trust} data-chapter data-theme="light">
+  <div class="xt__in">
+    <p class="xp-kicker">{m.trust.kicker}</p>
+    <h2 class="xp-display media" data-media><span><i style="--e:var(--me)">{m.trust.title[0]}</i></span><span><i style="--e:var(--me)">{m.trust.title[1]}</i></span></h2>
+    <ul class="xt__grid">
+      {m.trust.items.map(([h, p], i) => (
+        <li class="media" data-media style={`--d:${i % 3}`}><div class="media__frame xt__card"><div class="media__inner"><b>{h}</b><p>{p}</p></div></div></li>
+      ))}
+    </ul>
+    <p class="xt__note">{m.trust.note}</p>
+  </div>
+</section>
+
+<!-- 14 · Finale -->
+<section class="ch xz" id={ids.finale} data-chapter>
+  <div class="xz__in media" data-media>
+    <svg class="xz__logo" viewBox="16 14 1376 608" aria-label="PAX" role="img">
+      <g fill="none" stroke="#fff" stroke-width="26" stroke-linejoin="miter" stroke-miterlimit="8">
+        <path pathLength="1" d="M43.3 37H340.5A172 186 0 0 1 512 223A172 186 0 0 1 342.5 409H116V610H34V330H330.5A102.5 108.25 0 0 0 433 221.75A102.5 108.25 0 0 0 330.5 113.5H132.2Z" />
+        <path pathLength="1" d="M451.5 610L739.5 34L927 409H824L739.25 239.5L554 610Z" />
+        <path pathLength="1" d="M1071.8 305L898.1 34H1003.6L1124.1 222" /><path pathLength="1" d="M1145.5 420L1267.3 610H1372.8L1198.5 338" />
+      </g>
+      <path class="xz__beam" d="M1268.8 32H1373.8L1002.2 610H898.2Z" fill="#2dd4bf" />
+    </svg>
+    <h2 class="xp-display xz__t"><span><i style="--e:var(--me)">{m.finale.title[0]}</i></span><span><i style="--e:var(--me)">{m.finale.title[1]}</i></span></h2>
+    <div class="xz__cta">
+      <a class="xz__btn is-p" href={path(lang, 'modules')}>{m.finale.explore}</a>
+      <a class="xz__btn" href={path(lang, 'demo')}>{m.finale.demo}</a>
+      <a class="xz__btn" href={path(lang, 'contact')}>{m.finale.contact}</a>
+    </div>
+  </div>
+</section>
+
+<style>
+  /* Ask */
+  .xa__in, .xm__in, .xt__in { padding: 18vh max(5vw, 24px) 14vh; max-width: 1400px; margin: 0 auto; }
+  .xa__in .xp-lead { margin-top: 18px; }
+  .xa__box { margin-top: 40px; max-width: 760px; }
+  .xa__boxin { display: flex; align-items: center; gap: 14px; padding: 20px 22px; background: rgba(17, 17, 19, .95); border: 1px solid #27272a; border-radius: 18px; color: var(--xp-beam); }
+  .xa__q { color: #a1a1aa; font-size: 17px; flex: 1; }
+  .xa__badge { font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 6px; color: #b195f5; background: #1f1730; }
+  /* Modules */
+  .xm__head .xp-lead { margin-top: 18px; }
+  .xm__body { margin-top: 48px; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 4vw; align-items: center; }
+  .xm__group p { margin: 0 0 8px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--xp-fg3); }
+  [dir="rtl"] .xm__group p { letter-spacing: 0; }
+  .xm__group + .xm__group { margin-top: 18px; }
+  .xm__chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .xm__chip { font: inherit; display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 12px; border-radius: 10px; cursor: pointer; text-align: start;
+    color: #d4d4d8; background: rgba(17, 17, 19, .9); border: 1px solid #27272a; transition: border-color .25s var(--xp-ease), background .25s var(--xp-ease), transform .25s var(--xp-ease); }
+  .xm__chip span { font-size: 14px; font-weight: 500; }
+  .xm__chip small { font-size: 11px; color: var(--xp-fg3); }
+  .xm__chip[aria-pressed="true"] { border-color: var(--xp-accent); background: #0e2622; color: #fafafa; transform: translateY(-1px); }
+  .xm__chip:focus-visible, .xm__reset:focus-visible { outline: 2px solid var(--xp-beam); outline-offset: 2px; }
+  .xm__foot { display: flex; align-items: center; gap: 14px; margin-top: 22px; }
+  .xm__count { color: var(--xp-beam); font-size: 14px; font-variant-numeric: tabular-nums; }
+  .xm__reset { font: inherit; font-size: 13px; color: var(--xp-fg2); background: none; border: 1px solid #27272a; border-radius: 999px; padding: 5px 12px; cursor: pointer; }
+  .xm__viz { position: relative; }
+  .xm__viz svg { width: 100%; height: auto; overflow: visible; }
+  .xm__orbit { fill: none; stroke: rgba(45, 212, 191, .25); stroke-dasharray: 3 6; }
+  .xm__core { fill: #0b1513; stroke: #22a690; stroke-width: 2; filter: drop-shadow(0 0 18px rgba(45, 212, 191, .35)); }
+  .xm__coret { fill: #fafafa; font-size: 18px; font-weight: 600; text-anchor: middle; dominant-baseline: middle; }
+  .xm__core-ico { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -150%); color: var(--xp-beam); }
+  :global(.xm__spoke) { stroke: rgba(45, 212, 191, .4); stroke-width: 1.2; }
+  :global(.xm__edge) { fill: none; stroke: #2dd4bf; stroke-width: 2; filter: drop-shadow(0 0 5px rgba(45, 212, 191, .7)); stroke-dasharray: 1; stroke-dashoffset: 1; animation: xm-draw .9s var(--xp-ease) forwards; }
+  :global(.xm__node) { animation: xm-in .5s var(--xp-ease) both; }
+  :global(.xm__node rect) { fill: #111113; stroke: #1d4a42; }
+  :global(.xm__node text) { fill: #fafafa; font-size: 13px; text-anchor: middle; dominant-baseline: middle; }
+  @keyframes xm-draw { to { stroke-dashoffset: 0; } }
+  @keyframes xm-in { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
+  /* Industries */
+  .xi__head { position: absolute; z-index: 2; inset-inline-start: max(5vw, 32px); top: 8vh; }
+  .xi__rows { position: absolute; left: 0; right: 0; top: 40vh; display: flex; flex-direction: column; gap: 1.5vh; }
+  .xi__row { white-space: nowrap; font-size: clamp(40px, 7vw, 120px); font-weight: 600; letter-spacing: -.035em; line-height: 1.05;
+    transform: translate3d(calc(var(--row) * (var(--p) * -40vw + 10vw)), 0, 0); color: transparent; -webkit-text-stroke: 1px rgba(250, 250, 250, .35); }
+  .xi__row span { margin-inline-end: .4em; } .xi__row em { font-style: normal; color: var(--xp-beam); -webkit-text-stroke: 0; margin-inline-start: .4em; }
+  .xi__row:nth-child(2) { color: #f4f6f7; -webkit-text-stroke: 0; }
+  [dir="rtl"] .xi__row { letter-spacing: 0; }
+  .xi__note { position: absolute; inset-inline-start: max(5vw, 32px); bottom: 10vh; max-width: 36rem; color: var(--xp-fg2); font-size: 18px; }
+  /* Trust */
+  .xt { background: #f4f5f4; color: #18181b; }
+  .xt .xp-kicker { color: #127a6c; } .xt .xp-display > span:last-child { color: #127a6c; }
+  .xt__grid { list-style: none; margin: 48px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .xt__card { background: #fff; border: 1px solid #e4e4e7; box-shadow: 0 20px 50px -30px rgba(15, 37, 51, .35); }
+  .xt__card .media__inner { padding: 26px; filter: none; }
+  .xt__card b { display: block; font-size: 18px; letter-spacing: -.01em; } .xt__card p { margin: 8px 0 0; color: #52525b; line-height: 1.55; }
+  .xt__note { margin-top: 28px; color: #6b6b73; font-size: 14px; }
+  /* Finale */
+  .xz { min-height: 100svh; display: grid; place-items: center; text-align: center; background: radial-gradient(ellipse 50% 40% at 50% 45%, rgba(45, 212, 191, .08), transparent 70%); }
+  .xz__in { display: flex; flex-direction: column; align-items: center; gap: 34px; padding: 14vh 24px; }
+  .xz__logo { width: min(520px, 70vw); height: auto; }
+  .xz__logo path[pathLength] { stroke-dasharray: 1 1; stroke-dashoffset: calc(1 - var(--me)); }
+  .xz__beam { clip-path: inset(calc((1 - var(--me)) * 100%) 0 0 0); }
+  .xz__t > span:first-child { color: #f4f6f7; }
+  .xz__cta { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+  .xz__btn { display: inline-flex; align-items: center; height: 46px; padding: 0 22px; border-radius: 999px; font-size: 15px; font-weight: 500; text-decoration: none; color: #fafafa; border: 1px solid rgba(255, 255, 255, .22); }
+  .xz__btn.is-p { background: var(--xp-accent); border-color: var(--xp-accent); color: #04110e; }
+  .xz__btn:focus-visible { outline: 2px solid var(--xp-beam); outline-offset: 2px; }
+  @media (max-width: 1023px) {
+    .xm__body { grid-template-columns: 1fr; }
+    .xt__grid { grid-template-columns: 1fr; }
+    .xi__head { inset-inline: 24px; top: 72px; }
+  }
+  @media (prefers-reduced-motion: reduce) { :global(.xm__edge), :global(.xm__node) { animation: none; stroke-dashoffset: 0; } }
+</style>
+
+<script>
+  for (const sec of document.querySelectorAll<HTMLElement>('[data-modules]')) {
+    const { edges, start } = JSON.parse(sec.dataset.modules!) as { edges: [string, string][]; start: string[] };
+    const chips = [...sec.querySelectorAll<HTMLButtonElement>('[data-mod]')];
+    const gE = sec.querySelector<SVGGElement>('[data-medges]')!;
+    const gN = sec.querySelector<SVGGElement>('[data-mnodes]')!;
+    const out = sec.querySelector<HTMLElement>('[data-mcount]')!;
+    const name = (slug: string) => chips.find((c) => c.dataset.mod === slug)!.querySelector('span')!.textContent!;
+    const lang = document.documentElement.lang;
+    const fmt = (m: number, c: number) => lang === 'fa' ? `${m.toLocaleString('fa-IR')} ماژول · ${c.toLocaleString('fa-IR')} اتصال`
+      : lang === 'fr' ? `${m} module${m > 1 ? 's' : ''} · ${c} connexion${c > 1 ? 's' : ''}` : `${m} module${m === 1 ? '' : 's'} · ${c} connection${c === 1 ? '' : 's'}`;
+    const NS = 'http://www.w3.org/2000/svg';
+    const render = () => {
+      const sel = chips.filter((c) => c.getAttribute('aria-pressed') === 'true').map((c) => c.dataset.mod!);
+      const pos = new Map(sel.map((s, i) => { const a = (i / Math.max(1, sel.length)) * Math.PI * 2 - Math.PI / 2; return [s, [300 + 230 * Math.cos(a), 300 + 230 * Math.sin(a)]]; }));
+      gE.replaceChildren(); gN.replaceChildren();
+      let count = 0;
+      for (const s of sel) { const [x, y] = pos.get(s)!; const l = document.createElementNS(NS, 'line'); l.setAttribute('x1', '300'); l.setAttribute('y1', '300'); l.setAttribute('x2', String(x)); l.setAttribute('y2', String(y)); l.setAttribute('class', 'xm__spoke'); gE.append(l); }
+      for (const [a, b] of edges) {
+        if (!pos.has(a) || !pos.has(b)) continue;
+        count++;
+        const [x1, y1] = pos.get(a)!; const [x2, y2] = pos.get(b)!;
+        const p = document.createElementNS(NS, 'path');
+        p.setAttribute('d', `M${x1} ${y1} Q${300 + ((x1 + x2) / 2 - 300) * 0.3} ${300 + ((y1 + y2) / 2 - 300) * 0.3} ${x2} ${y2}`);
+        p.setAttribute('pathLength', '1'); p.setAttribute('class', 'xm__edge'); gE.append(p);
+      }
+      for (const s of sel) {
+        const [x, y] = pos.get(s)!;
+        const g = document.createElementNS(NS, 'g'); g.setAttribute('class', 'xm__node'); g.style.transformOrigin = `${x}px ${y}px`;
+        const label = name(s); const w = Math.max(70, label.length * 8 + 24);
+        const r = document.createElementNS(NS, 'rect'); r.setAttribute('x', String(x - w / 2)); r.setAttribute('y', String(y - 17)); r.setAttribute('width', String(w)); r.setAttribute('height', '34'); r.setAttribute('rx', '9');
+        const t = document.createElementNS(NS, 'text'); t.setAttribute('x', String(x)); t.setAttribute('y', String(y + 1)); t.textContent = label;
+        g.append(r, t); gN.append(g);
+      }
+      out.textContent = fmt(sel.length, count);
+    };
+    chips.forEach((c) => c.addEventListener('click', () => { c.setAttribute('aria-pressed', c.getAttribute('aria-pressed') === 'true' ? 'false' : 'true'); render(); }));
+    sec.querySelector('[data-mreset]')!.addEventListener('click', () => { chips.forEach((c) => c.setAttribute('aria-pressed', start.includes(c.dataset.mod!) ? 'true' : 'false')); render(); });
+    render();
+  }
+</script>

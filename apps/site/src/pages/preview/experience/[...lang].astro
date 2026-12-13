@@ -7,6 +7,13 @@ import Connected from '../../../experience/Connected.astro';
 import Controls from '../../../experience/Controls.astro';
 import Field from '../../../experience/Field.astro';
 import ChapterNav from '../../../experience/ChapterNav.astro';
+import Delivery from '../../../experience/Delivery.astro';
+import HseQa from '../../../experience/HseQa.astro';
+import Finance from '../../../experience/Finance.astro';
+import People from '../../../experience/People.astro';
+import Library from '../../../experience/Library.astro';
+import Closing from '../../../experience/Closing.astro';
+import { xpm } from '../../../experience/copy-more';
 import { xp } from '../../../experience/copy';
 import { SITE_CONFIG } from '../../../config';
 import { path, n, type Lang } from '../../../i18n/ui';
@@ -18,8 +25,8 @@ export function getStaticPaths() {
 }
 const lang = (Astro.params.lang ?? 'en') as Lang;
 const c = xp(lang);
-const ids = ['xp-film', 'xp-connected', 'xp-controls', 'xp-field'];
-const items = ids.map((id, i) => ({ id, label: c.nav[i] }));
+const ids = ['xp-film', 'xp-connected', 'xp-controls', 'xp-delivery', 'xp-field', 'xp-hse', 'xp-finance', 'xp-people', 'xp-library', 'xp-ask', 'xp-modules', 'xp-industries', 'xp-trust', 'xp-finale'];
+const items = ids.map((id, i) => ({ id, label: xpm(lang).nav[i] }));
 const numbers = ids.map((_, i) => n(i + 1, lang).padStart(2, lang === 'fa' ? '۰' : '0'));
 ---
 <Layout lang={lang} rest="" title={c.title} description={c.hero.sub} rawTitle>
@@ -36,12 +43,13 @@ const numbers = ids.map((_, i) => n(i + 1, lang).padStart(2, lang === 'fa' ? '۰
     </div>
     <Connected lang={lang} id="xp-connected" />
     <Controls lang={lang} id="xp-controls" />
+    <Delivery lang={lang} id="xp-delivery" />
     <Field lang={lang} id="xp-field" />
-    <section class="xp-end">
-      <h2 class="xp-display"><span>{c.end.title}</span></h2>
-      <p class="xp-lead">{c.end.p}</p>
-      <div class="xph__cta"><a class="xph__btn xph__btn--p" href={path(lang, 'modules')}>{c.end.explore}</a><a class="xph__btn" href={path(lang, 'demo')}>{c.end.demo}</a></div>
-    </section>
+    <HseQa lang={lang} id="xp-hse" />
+    <Finance lang={lang} id="xp-finance" />
+    <People lang={lang} id="xp-people" />
+    <Library lang={lang} id="xp-library" />
+    <Closing lang={lang} ids={{ ask: 'xp-ask', modules: 'xp-modules', industries: 'xp-industries', trust: 'xp-trust', finale: 'xp-finale' }} />
     <ChapterNav label={c.navLabel} items={items} numbers={numbers} />
   </div>
 </Layout>
@@ -60,14 +68,15 @@ const numbers = ids.map((_, i) => n(i + 1, lang).padStart(2, lang === 'fa' ? '۰
 
 <script>
   import { initChapters } from '../../../experience/engine';
+  import { initSmoothScroll } from '../../../experience/smooth';
+  const smooth = initSmoothScroll();
   const links = [...document.querySelectorAll<HTMLAnchorElement>('[data-xp-nav] a')];
   const xpEngine = initChapters((i) => links.forEach((a, k) => a.toggleAttribute('aria-current', k === i) && a.setAttribute('aria-current', 'step')));
   links.forEach((a) => a.addEventListener('click', (e) => {
     const el = document.querySelector<HTMLElement>(a.getAttribute('href')!);
     if (!el) return;
     e.preventDefault();
-    const top = el.getBoundingClientRect().top + scrollY - 64;
-    scrollTo({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    smooth.to(el.getBoundingClientRect().top + scrollY - 64);
     history.replaceState(null, '', a.getAttribute('href'));
   }));
   // counters driven by chapter progress

@@ -35,7 +35,7 @@ const modsData = MODS.map((_, i) => (segA(i) + STEP * 0.5).toFixed(3)).join(',')
     <div class="xp-grid-floor"></div>
     <div class="xc__copy">
       <p class="xp-kicker seg rise" style="--a:.0;--b:.05">{c.kicker}</p>
-      <h2 class="xp-display seg rise" style="--a:.01;--b:.07"><span>{c.title[0]}</span><span>{c.title[1]}</span></h2>
+      <h2 class="xp-display"><span class="seg" style="--a:0.01;--b:0.10"><i>{c.title[0]}</i></span><span class="seg" style="--a:0.03;--b:0.12"><i>{c.title[1]}</i></span></h2>
       <div class="xc__steps">
         {c.steps.map((s, i) => {
           const [a, b, cc, d] = [[0.02, 0.07, 0.11, 0.14], [0.14, 0.18, 0.74, 0.78], [0.8, 0.85, 2, 3]][i];

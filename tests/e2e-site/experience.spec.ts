@@ -39,7 +39,7 @@ test('the schedule update fills from 62 % to 71 % at its point in the scroll', a
 test('chapter navigation: real links, current chapter marked, jumps to the chapter', async ({ page }) => {
   await page.goto('/preview/experience/en/');
   const links = page.locator('[data-xp-nav] a');
-  await expect(links).toHaveCount(4);
+  await expect(links).toHaveCount(14);
   await expect(links.nth(0)).toHaveAttribute('aria-current', 'step');
   await page.addStyleTag({ content: 'html{scroll-behavior:auto!important}' });
   await links.nth(2).click();

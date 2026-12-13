@@ -24,7 +24,7 @@ const actual = SCURVE_ACTUAL.map((v, i) => `${i ? 'L' : 'M'}${px(i).toFixed(1)} 
   <div class="ch__stage">
     <div class="xs__copy seg" style="--a:.0;--b:.06">
       <p class="xp-kicker">{c.kicker}</p>
-      <h2 class="xp-display"><span>{c.title[0]}</span><span>{c.title[1]}</span></h2>
+      <h2 class="xp-display"><span class="seg" style="--a:0;--b:.05"><i>{c.title[0]}</i></span><span class="seg" style="--a:.015;--b:.065"><i>{c.title[1]}</i></span></h2>
       <p class="xp-lead">{c.lead}</p>
     </div>
 

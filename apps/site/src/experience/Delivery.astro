@@ -1,0 +1,85 @@
+---
+/* Chapter 04 — From design to delivery. A horizontal track driven by vertical scroll: five real records (MDR revision,
+   transmittal with the client's code, requisition, PO approval route, goods receipt) open one after another in
+   Lusion-style frames (rounded inset → full, content settling from 116 % and soft to sharp); a line of light runs
+   through them. RTL: the track runs the other way. */
+import { FileText, Send, ShoppingCart, Lock, PackageCheck } from 'lucide-react';
+import type { Lang } from '../i18n/ui';
+import { xpm } from './copy-more';
+
+interface Props { lang: Lang; id: string }
+const { lang, id } = Astro.props;
+const c = xpm(lang).delivery;
+const icons = [FileText, Send, ShoppingCart, Lock, PackageCheck];
+---
+<section class="ch ch--pin xd" id={id} data-chapter style="--len: 380vh; --len-m: 300vh">
+  <div class="ch__stage">
+    <div class="xp-grid-floor"></div>
+    <div class="xd__copy">
+      <p class="xp-kicker seg rise" style="--a:0;--b:.05">{c.kicker}</p>
+      <h2 class="xp-display"><span class="seg" style="--a:0;--b:.06"><i>{c.title[0]}</i></span><span class="seg" style="--a:.02;--b:.08"><i>{c.title[1]}</i></span></h2>
+      <p class="xp-lead seg rise" style="--a:.04;--b:.1">{c.lead}</p>
+    </div>
+    <div class="xd__rail seg" style="--a:.12;--b:.96">
+      <div class="xd__track">
+        <svg class="xd__line" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><path d="M0 5 H100" class="seg draw" pathLength="1" style="--a:.14;--b:.92" /></svg>
+        {c.steps.map((s, i) => {
+          const I = icons[i];
+          const a = 0.12 + i * 0.16;
+          return (
+            <article class="xd__card seg" style={`--a:${a.toFixed(2)};--b:${(a + 0.14).toFixed(2)}`}>
+              <div class="xd__frame"><div class="xd__inner" dir="ltr">
+                <div class="xd__head"><span class="xd__ico"><I className="size-4" /></span><b>{s[0]}</b><span class="xd__n">{String(i + 1).padStart(2, '0')}</span></div>
+                <p class="xd__main">{s[1]}</p>
+                {i === 3 ? (
+                  <div class="xd__route">{[0, 1, 2, 3].map((k) => <span class="seg" style={`--a:${(a + 0.06 + k * 0.02).toFixed(3)};--b:${(a + 0.08 + k * 0.02).toFixed(3)}`}></span>)}</div>
+                ) : i === 4 ? (
+                  <div class="xd__bar"><i class="seg" style={`--a:${(a + 0.05).toFixed(2)};--b:${(a + 0.13).toFixed(2)}`}></i></div>
+                ) : i === 1 ? (
+                  <span class="xd__stamp seg" style={`--a:${(a + 0.08).toFixed(2)};--b:${(a + 0.11).toFixed(2)}`}>CODE 1 · APPROVED</span>
+                ) : (
+                  <div class="xd__rows">{[0, 1, 2, 3].map((k) => <span style={`width:${70 - k * 12}%`}></span>)}</div>
+                )}
+                <p class="xd__sub">{s[2]}</p>
+              </div></div>
+            </article>
+          );
+        })}
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .xd__copy { position: absolute; z-index: 3; inset-inline-start: max(5vw, 32px); top: 8vh; width: min(44vw, 640px); }
+  .xd__copy .xp-lead { margin-top: 16px; }
+  .xd__rail { position: absolute; left: 0; right: 0; bottom: 9vh; height: 46vh; }
+  .xd__track { position: absolute; top: 0; height: 100%; inset-inline-start: 40vw; display: flex; gap: 4vw; align-items: center;
+    transform: translate3d(calc(var(--e) * -1 * var(--dir) * (5 * (min(30vw, 440px) + 4vw) - 40vw)), 0, 0); }
+  .xd__line { position: absolute; left: 0; right: 0; top: 50%; height: 2px; width: 100%; overflow: visible; }
+  .xd__line path { stroke: var(--xp-beam); stroke-width: 2; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 6px rgba(45, 212, 191, .8)); }
+  .xd__card { position: relative; flex: none; width: min(30vw, 440px); aspect-ratio: 4 / 3; }
+  .xd__frame { position: absolute; inset: 0; overflow: hidden; border-radius: 18px; background: rgba(17, 17, 19, .96); border: 1px solid #3f3f46;
+    box-shadow: 0 40px 100px rgba(0, 0, 0, .55); clip-path: inset(calc((1 - var(--e)) * 14%) calc((1 - var(--e)) * 9%) round 22px);
+    transform: translate3d(0, calc((1 - var(--e)) * 50px), 0) skewY(calc(var(--v, 0) * -2deg)); }
+  .xd__inner { position: absolute; inset: 0; padding: 7% 7.5%; display: flex; flex-direction: column; gap: 6%;
+    transform: scale(calc(1.14 - .14 * var(--e))); filter: blur(calc((1 - var(--e)) * 8px)) brightness(calc(.5 + .5 * var(--e))); color: #fafafa; }
+  .xd__head { display: flex; align-items: center; gap: 10px; font-size: clamp(13px, 1.1vw, 16px); }
+  .xd__ico { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: #0e2622; color: var(--xp-beam); }
+  .xd__n { margin-inline-start: auto; font-size: 12px; color: var(--xp-fg3); font-variant-numeric: tabular-nums; }
+  .xd__main { margin: 0; font-size: clamp(16px, 1.5vw, 22px); font-weight: 600; letter-spacing: -.01em; }
+  .xd__sub { margin: auto 0 0; font-size: 13px; color: var(--xp-fg2); }
+  .xd__rows { display: flex; flex-direction: column; gap: 9px; } .xd__rows span { height: 7px; border-radius: 4px; background: #1d1f22; }
+  .xd__route { display: flex; gap: 8px; align-items: center; }
+  .xd__route span { flex: 1; height: 8px; border-radius: 4px; background: color-mix(in srgb, #27272a, #22a690 calc(var(--e) * 100%)); box-shadow: 0 0 calc(var(--t) * (1 - var(--t)) * 40px) rgba(45, 212, 191, .9); }
+  .xd__bar { height: 10px; border-radius: 5px; background: #222226; overflow: hidden; } .xd__bar i { display: block; height: 100%; width: calc(var(--e) * 100%); background: var(--xp-accent); }
+  .xd__stamp { align-self: flex-start; padding: 6px 12px; border-radius: 8px; border: 2px solid #4ade80; color: #4ade80; font-weight: 700; letter-spacing: .06em; font-size: 13px;
+    opacity: var(--e); transform: rotate(-6deg) scale(calc(1.6 - .6 * var(--e))); background: rgba(15, 36, 24, .9); }
+  @media (max-width: 1023px) {
+    .xd__copy { inset-inline: 24px; top: 72px; width: auto; }
+    .xd__copy .xp-lead { font-size: 15px; }
+    .xd__rail { height: 40vh; bottom: 6vh; }
+    .xd__card { width: 74vw; }
+    .xd__track { inset-inline-start: 13vw; transform: translate3d(calc(var(--e) * -1 * var(--dir) * (5 * (74vw + 4vw) - 74vw)), 0, 0); }
+  }
+</style>

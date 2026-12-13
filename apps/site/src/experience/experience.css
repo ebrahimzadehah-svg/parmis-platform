@@ -4,8 +4,9 @@
   --xp-bg: #030608; --xp-surface: #0b1012; --xp-line: rgba(255, 255, 255, .08); --xp-line-2: rgba(255, 255, 255, .14);
   --xp-fg: #f4f6f7; --xp-fg2: #a1a1aa; --xp-fg3: #63636b; --xp-beam: #2dd4bf; --xp-accent: #22a690; --xp-crit: #db8780;
   --xp-ease: cubic-bezier(.2, .8, .2, 1);
-  background: var(--xp-bg); color: var(--xp-fg); position: relative;
+  background: var(--xp-bg); color: var(--xp-fg); position: relative; --dir: 1;
 }
+[dir="rtl"] .xp { --dir: -1; }
 .xp ::selection { background: rgba(45, 212, 191, .3); }
 
 /* ---- chapters: a tall section with a sticky stage; --p comes from the engine ---- */
@@ -38,8 +39,9 @@
 .xp-synthetic { position: absolute; inset-inline-start: 24px; bottom: 16px; font-size: 12px; color: rgba(250, 250, 250, .4); z-index: 5; }
 
 /* ---- chapter navigation ---- */
-.xp-nav { position: fixed; inset-inline-end: 22px; top: 50%; transform: translateY(-50%); z-index: 40; display: flex; flex-direction: column; gap: 6px; }
-.xp-nav a { display: flex; align-items: center; gap: 10px; justify-content: flex-end; color: rgba(250, 250, 250, .45); font-size: 12px; text-decoration: none; padding: 4px 0; }
+.xp-nav { position: fixed; inset-inline-end: 22px; top: 50%; transform: translateY(-50%); z-index: 40; display: flex; flex-direction: column; gap: 2px; }
+.xp-nav a { display: flex; align-items: center; gap: 10px; justify-content: flex-end; color: rgba(250, 250, 250, .45); font-size: 12px; text-decoration: none; padding: 3px 0; }
+.xp-nav .n { opacity: 0; transition: opacity .25s; } .xp-nav:hover .n, .xp-nav a[aria-current="step"] .n, .xp-nav a:focus-visible .n { opacity: 1; }
 [dir="rtl"] .xp-nav a { flex-direction: row-reverse; justify-content: flex-start; }
 .xp-nav a span.l { opacity: 0; transform: translateX(6px); transition: opacity .25s var(--xp-ease), transform .25s var(--xp-ease); white-space: nowrap; }
 .xp-nav a:hover span.l, .xp-nav a:focus-visible span.l, .xp-nav a[aria-current="step"] span.l { opacity: 1; transform: none; }
@@ -62,4 +64,25 @@
   .ch { --p: 1 !important; }
   .ch--pin { height: auto; }
   .ch__stage { position: relative; top: 0; height: auto; min-height: calc(100svh - 64px); }
+}
+
+/* ---- Lusion-inspired arrival of media (panels, interfaces, images) ----
+   The frame opens from a rounded inset, the content inside settles from 118 % to 100 % and from soft to sharp; while the
+   page moves fast the frame bends slightly with the scroll velocity (--v from smooth.ts). */
+.media { --m: 0; --me: calc(var(--m) * var(--m) * (3 - 2 * var(--m))); }
+.media__frame { overflow: hidden; border-radius: 18px; will-change: transform, clip-path;
+  clip-path: inset(calc((1 - var(--me)) * 12%) calc((1 - var(--me)) * 7%) round 22px);
+  transform: translate3d(0, calc((1 - var(--me)) * 70px), 0) skewY(calc(var(--v, 0) * -2.2deg)) scaleY(calc(1 + var(--v, 0) * var(--v, 0) * .04)); }
+.media__inner { transform: scale(calc(1.16 - .16 * var(--me))); transform-origin: 50% 40%;
+  filter: blur(calc((1 - var(--me)) * 9px)) brightness(calc(.5 + .5 * var(--me))) saturate(calc(.6 + .4 * var(--me))); }
+
+/* ---- line-by-line headline reveal (masked) ---- */
+.xp-display > span { display: block; overflow: hidden; padding-bottom: .1em; margin-bottom: -.1em; }
+.xp-display > span > i { display: block; font-style: normal; transform: translate3d(0, calc((1 - var(--e, 1)) * 108%), 0); }
+
+@media (prefers-reduced-motion: reduce) {
+  .media { --m: 1 !important; }
+  .media__frame { clip-path: none; transform: none; }
+  .media__inner { transform: none; filter: none; }
+  .xp-display > span > i { transform: none; }
 }

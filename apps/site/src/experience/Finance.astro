@@ -1,0 +1,95 @@
+---
+/* Chapter 07 — Financial intelligence. Operational sources on one side; each one routes a line of light into the general
+   ledger, where its voucher lines stack and move draft → checked → posted (poster ≠ author); the project P&L grows on the
+   other side. Real: equipment hire to finance (ADR-095), certificate → voucher, inventory documents → vouchers, project P&L. */
+import { HardHat, Truck, FileCheck2, PackageCheck, BookOpen, BarChart3 } from 'lucide-react';
+import type { Lang } from '../i18n/ui';
+import { xpm } from './copy-more';
+
+interface Props { lang: Lang; id: string }
+const { lang, id } = Astro.props;
+const c = xpm(lang).finance;
+const icons = [HardHat, Truck, FileCheck2, PackageCheck];
+const lines = [
+  ['Equipment hire cost · NGP-T2', '140,936', ''], ['Equipment hire recovery · pool', '', '140,936'],
+  ['Client receivable · PC-07', '3,420,600', ''], ['Revenue · contract works', '', '3,420,600'],
+  ['Stock · W-02 valves', '398,400', ''], ['Goods received not invoiced', '', '398,400'],
+];
+const cats = [[38.2, 36.9], [14.6, 15.1], [61.4, 57.8], [29.8, 27.4]];
+---
+<section class="ch ch--pin xn" id={id} data-chapter style="--len: 340vh; --len-m: 280vh">
+  <div class="ch__stage">
+    <div class="xn__copy">
+      <p class="xp-kicker seg rise" style="--a:0;--b:.05">{c.kicker}</p>
+      <h2 class="xp-display"><span class="seg" style="--a:0;--b:.06"><i>{c.title[0]}</i></span><span class="seg" style="--a:.02;--b:.08"><i>{c.title[1]}</i></span></h2>
+      <p class="xp-lead seg rise" style="--a:.04;--b:.1">{c.lead}</p>
+    </div>
+    <div class="xn__scene" dir="ltr">
+      <ul class="xn__src">
+        {c.sources.map((s, i) => { const I = icons[i]; const a = 0.14 + i * 0.1; return (
+          <li class="seg" style={`--a:${a.toFixed(2)};--b:${(a + 0.06).toFixed(2)}`}><span class="xn__ico"><I className="size-4" /></span>{s}</li>
+        ); })}
+      </ul>
+      <svg class="xn__wires" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        {[0, 1, 2, 3].map((i) => { const a = 0.18 + i * 0.1; const y = 14 + i * 24; return <path d={`M0 ${y} C 50 ${y}, 50 50, 100 50`} class="seg draw" pathLength="1" style={`--a:${a.toFixed(2)};--b:${(a + 0.08).toFixed(2)}`} />; })}
+      </svg>
+      <div class="xn__ledger media__like seg" style="--a:.12;--b:.22">
+        <div class="xn__lf"><div class="xn__li">
+          <div class="xn__lh"><BookOpen className="size-4" /><b>{c.ledger}</b><span>JV-2026-1207 …1210</span></div>
+          {lines.map((l, i) => { const a = 0.22 + Math.floor(i / 2) * 0.1 + (i % 2) * 0.02; return (
+            <div class="xn__row seg" style={`--a:${a.toFixed(2)};--b:${(a + 0.05).toFixed(2)}`}><span>{l[0]}</span><em>{l[1]}</em><em>{l[2]}</em></div>
+          ); })}
+          <div class="xn__state">
+            <span class="seg" style="--a:.5;--b:.53">{c.draft}</span><i></i><span class="seg" style="--a:.58;--b:.61">{c.checked}</span><i></i><span class="seg is-posted" style="--a:.66;--b:.69">{c.posted}</span>
+          </div>
+        </div></div>
+      </div>
+      <div class="xn__pnl media__like seg" style="--a:.6;--b:.72">
+        <div class="xn__lf"><div class="xn__li">
+          <div class="xn__lh"><BarChart3 className="size-4" /><b>{c.pnl}</b></div>
+          {cats.map(([b, a], i) => (
+            <div class="xn__cat"><span>{c.cats[i]}</span>
+              <div class="xn__bars seg" style={`--a:${(0.7 + i * 0.04).toFixed(2)};--b:${(0.84 + i * 0.04).toFixed(2)}`}><i style={`--w:${(b / 64) * 100}%`}></i><i class="is-a" style={`--w:${(a / 64) * 100}%`}></i></div>
+              <em>€{a}M</em></div>
+          ))}
+          <div class="xn__legend"><span><i></i>{c.budget}</span><span><i class="is-a"></i>{c.actual}</span></div>
+        </div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .xn__copy { position: absolute; z-index: 3; inset-inline-start: max(5vw, 32px); top: 8vh; width: min(46vw, 680px); }
+  .xn__copy .xp-lead { margin-top: 16px; }
+  .xn__scene { position: absolute; left: 5vw; right: 5vw; top: 40vh; bottom: 7vh; display: grid; grid-template-columns: 26% 10% 36% 28%; gap: 0; align-items: center; }
+  .xn__src { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; justify-content: space-between; height: 86%; }
+  .xn__src li { display: flex; align-items: center; gap: 10px; font-size: clamp(12px, 1vw, 14px); color: #e4e4e7; padding: 10px 12px; border-radius: 12px; background: rgba(17, 17, 19, .9); border: 1px solid #27272a;
+    opacity: var(--e); transform: translate3d(calc((1 - var(--e)) * -30px), 0, 0); }
+  .xn__ico { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: #0e2622; color: var(--xp-beam); flex: none; }
+  .xn__wires { width: 100%; height: 86%; overflow: visible; }
+  .xn__wires path { fill: none; stroke: var(--xp-beam); stroke-width: 1.5; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 5px rgba(45, 212, 191, .8)); }
+  .media__like { position: relative; height: 100%; }
+  .xn__lf { position: absolute; inset: 0; border-radius: 18px; overflow: hidden; background: rgba(17, 17, 19, .96); border: 1px solid #3f3f46; box-shadow: 0 40px 100px rgba(0, 0, 0, .55);
+    clip-path: inset(calc((1 - var(--e)) * 14%) calc((1 - var(--e)) * 9%) round 22px); transform: translate3d(0, calc((1 - var(--e)) * 50px), 0) skewY(calc(var(--v, 0) * -2deg)); }
+  .xn__li { position: absolute; inset: 0; padding: 6% 6.5%; display: flex; flex-direction: column; gap: 3%; color: #fafafa; font-size: clamp(11px, .9vw, 13.5px);
+    transform: scale(calc(1.12 - .12 * var(--e))); filter: blur(calc((1 - var(--e)) * 7px)); }
+  .xn__pnl { margin-inline-start: 2vw; height: 78%; }
+  .xn__lh { display: flex; align-items: center; gap: 8px; color: var(--xp-beam); margin-bottom: 4px; } .xn__lh b { color: #fafafa; font-size: 1.15em; } .xn__lh span { margin-inline-start: auto; color: var(--xp-fg3); }
+  .xn__row { display: grid; grid-template-columns: 1fr 22% 22%; gap: 8px; padding: 7px 0; border-top: 1px solid #1d1d21; font-variant-numeric: tabular-nums; opacity: var(--e); transform: translate3d(calc((1 - var(--e)) * 24px), 0, 0); }
+  .xn__row em { font-style: normal; text-align: right; }
+  .xn__state { margin-top: auto; display: flex; align-items: center; gap: 8px; }
+  .xn__state span { padding: 4px 10px; border-radius: 6px; font-weight: 600; background: color-mix(in srgb, #18181b, #0e2622 calc(var(--e) * 100%)); color: color-mix(in srgb, #63636b, #2bb9a1 calc(var(--e) * 100%)); }
+  .xn__state span.is-posted { background: color-mix(in srgb, #18181b, #0f2418 calc(var(--e) * 100%)); color: color-mix(in srgb, #63636b, #4ade80 calc(var(--e) * 100%)); }
+  .xn__state i { width: 18px; height: 1.5px; background: #3f3f46; }
+  .xn__cat { display: grid; grid-template-columns: 30% 1fr 16%; align-items: center; gap: 8px; padding: 6px 0; font-variant-numeric: tabular-nums; } .xn__cat em { font-style: normal; text-align: right; }
+  .xn__bars { display: flex; flex-direction: column; gap: 3px; } .xn__bars i { display: block; height: 6px; width: calc(var(--w) * var(--e)); background: #454b47; border-radius: 2px; } .xn__bars i.is-a { background: #9ab6a9; }
+  .xn__legend { margin-top: auto; display: flex; gap: 14px; color: var(--xp-fg2); } .xn__legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: #454b47; margin-inline-end: 6px; vertical-align: -1px; } .xn__legend i.is-a { background: #9ab6a9; }
+  @media (max-width: 1023px) {
+    .xn__copy { inset-inline: 24px; top: 72px; width: auto; }
+    .xn__copy .xp-lead { font-size: 15px; }
+    .xn__scene { left: 16px; right: 16px; top: 46vh; grid-template-columns: 1fr 1fr; grid-template-rows: auto 1fr; gap: 10px; }
+    .xn__src, .xn__wires { display: none; }
+    .xn__pnl { margin: 0; height: 100%; }
+  }
+</style>

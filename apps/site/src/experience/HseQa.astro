@@ -1,0 +1,79 @@
+---
+/* Chapter 06 — HSE and quality. Two procedure lanes at two depths (safety in front, quality behind) that tilt into view;
+   each step lights when its procedure reaches it and its status morphs from red/amber to teal. Real flows: incident →
+   investigation → CAPA → effectiveness review (pages/hse/*); ITP hold point → inspection request → NCR → acceptance,
+   which credits progress (quality.inspection.accepted → project controls). */
+import { AlertTriangle, Search, ListChecks, ShieldCheck, Flag, ClipboardCheck, XOctagon, BadgeCheck } from 'lucide-react';
+import type { Lang } from '../i18n/ui';
+import { xpm } from './copy-more';
+
+interface Props { lang: Lang; id: string }
+const { lang, id } = Astro.props;
+const c = xpm(lang).hse;
+const lanes = [
+  { label: c.hseLabel, steps: c.hse, icons: [AlertTriangle, Search, ListChecks, ShieldCheck], tone: ['#f87171', '#fbbf24', '#fbbf24', '#2dd4bf'], a0: 0.16 },
+  { label: c.qaLabel, steps: c.qa, icons: [Flag, ClipboardCheck, XOctagon, BadgeCheck], tone: ['#fbbf24', '#6ea8fe', '#f87171', '#2dd4bf'], a0: 0.4 },
+];
+---
+<section class="ch ch--pin xh" id={id} data-chapter style="--len: 320vh; --len-m: 260vh">
+  <div class="ch__stage">
+    <div class="xh__copy">
+      <p class="xp-kicker seg rise" style="--a:0;--b:.05">{c.kicker}</p>
+      <h2 class="xp-display"><span class="seg" style="--a:0;--b:.06"><i>{c.title[0]}</i></span><span class="seg" style="--a:.02;--b:.08"><i>{c.title[1]}</i></span></h2>
+      <p class="xp-lead seg rise" style="--a:.04;--b:.1">{c.lead}</p>
+    </div>
+    <div class="xh__scene">
+      <div class="xh__tilt seg" style="--a:.06;--b:.3">
+        {lanes.map((l, li) => (
+          <div class="xh__lane" style={`--z:${li === 0 ? 60 : -120}px`}>
+            <span class="xh__label">{l.label}</span>
+            <svg class="xh__wire" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><path d="M2 5 H98" class="seg draw" pathLength="1" style={`--a:${l.a0};--b:${l.a0 + 0.36}`} /></svg>
+            {l.steps.map((s, i) => {
+              const I = l.icons[i];
+              const a = l.a0 + i * 0.09;
+              return (
+                <div class="xh__step seg" style={`--a:${a.toFixed(2)};--b:${(a + 0.06).toFixed(2)};--tone:${l.tone[i]}`}>
+                  <div class="xh__frame"><div class="xh__inner">
+                    <span class="xh__ico"><I className="size-4" /></span>
+                    <b>{s}</b>
+                    <span class="xh__dot"></span>
+                  </div></div>
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .xh { background: radial-gradient(ellipse 60% 50% at 70% 60%, rgba(248, 113, 113, .05), transparent 70%); }
+  .xh__copy { position: absolute; z-index: 3; inset-inline-start: max(5vw, 32px); top: 8vh; width: min(44vw, 640px); }
+  .xh__copy .xp-lead { margin-top: 16px; }
+  .xh__scene { position: absolute; inset: 0; top: 34vh; perspective: 1400px; display: grid; place-items: center; }
+  .xh__tilt { width: min(1180px, 88vw); display: flex; flex-direction: column; gap: 7vh; transform-style: preserve-3d;
+    transform: rotateX(calc((1 - var(--e)) * 38deg)) translate3d(0, calc((1 - var(--e)) * 18vh), 0); opacity: calc(.2 + var(--e) * .8); }
+  .xh__lane { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); gap: 2.4vw; transform: translateZ(var(--z)); padding-top: 26px; }
+  .xh__label { position: absolute; top: 0; inset-inline-start: 0; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--xp-fg3); }
+  .xh__wire { position: absolute; left: 0; right: 0; top: calc(26px + 50%); height: 2px; width: 100%; overflow: visible; }
+  .xh__wire path { stroke: rgba(45, 212, 191, .55); stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .xh__step { position: relative; aspect-ratio: 16 / 7; }
+  .xh__frame { position: absolute; inset: 0; border-radius: 14px; overflow: hidden; background: rgba(17, 17, 19, .96);
+    border: 1px solid color-mix(in srgb, #3f3f46, var(--tone) calc(var(--e) * 70%)); box-shadow: 0 30px 80px rgba(0, 0, 0, .5), 0 0 calc(var(--t) * (1 - var(--t)) * 60px) var(--tone);
+    clip-path: inset(calc((1 - var(--e)) * 20%) calc((1 - var(--e)) * 12%) round 18px); transform: skewY(calc(var(--v, 0) * -1.6deg)); }
+  .xh__inner { position: absolute; inset: 0; display: flex; align-items: center; gap: 12px; padding: 0 9%; color: #fafafa; font-size: clamp(12px, 1.05vw, 15px);
+    transform: scale(calc(1.12 - .12 * var(--e))); filter: blur(calc((1 - var(--e)) * 6px)); }
+  .xh__ico { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 10px; color: var(--tone); background: color-mix(in srgb, #111113, var(--tone) 16%); }
+  .xh__dot { margin-inline-start: auto; width: 9px; height: 9px; border-radius: 50%; background: var(--tone); box-shadow: 0 0 10px var(--tone); opacity: var(--e); }
+  [dir="rtl"] .xh__label { letter-spacing: 0; }
+  @media (max-width: 1023px) {
+    .xh__copy { inset-inline: 24px; top: 72px; width: auto; }
+    .xh__copy .xp-lead { font-size: 15px; }
+    .xh__scene { top: 44vh; }
+    .xh__lane { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .xh__step { aspect-ratio: 16 / 8; }
+    .xh__wire { display: none; }
+  }
+</style>
