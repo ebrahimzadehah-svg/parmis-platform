@@ -139,3 +139,46 @@ test('the machine class shows translated in Persian', async ({ page }) => {
   await expect(page.getByRole('cell', { name: 'بیل مکانیکی', exact: true })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'excavator', exact: true })).toHaveCount(0);
 });
+
+/* Equipment P1: a proposed hour line is accepted; another person's draft rate is approved; the hire of the period is
+   the accepted hours at the approved rate (8 h × 1,000 + 1 idle h × 30% = 8,300); an amendment adds a band */
+test('proposed hours are accepted, a rate approved, and the hire computed', async ({ page }) => {
+  await page.goto('/?lang=en#/equipment/m-ex');
+  await page.locator('[data-usage-row="2026-11-20"] [data-accept-usage]').click();
+  await expect(page.locator('[data-usage-row="2026-11-20"]')).toContainText('Accepted');
+  await page.locator('[data-rate="draft"] [data-approve-rate]').click();
+  await expect(page.locator('[data-rate="approved"]')).toBeVisible();
+  await page.locator('[data-hire]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('From').fill('2026-11-01');
+  await dlg.getByLabel('To').fill('2026-11-30');
+  await dlg.getByRole('button', { name: 'Compute' }).click();
+  await expect(dlg.locator('[data-hire-amount]')).toHaveText('8,300');
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  /* an approved rate is amended from a later day, with its reason */
+  await page.locator('[data-amend-rate]').click();
+  const am = page.getByRole('dialog');
+  await am.getByLabel('From').fill('2027-01-01');
+  await am.getByLabel('Rate', { exact: true }).fill('1200');
+  await am.getByLabel('Reason').fill('Fuel price index, January');
+  await am.getByRole('button', { name: 'Amend from a day' }).click();
+  await expect(page.locator('[data-rate="approved"]')).toContainText('2 bands');
+  /* my own draft is approved by someone else */
+  await page.locator('[data-new-rate]').click();
+  const nr = page.getByRole('dialog');
+  await nr.getByLabel('Rate for').selectOption({ index: 1 });
+  await nr.getByLabel('Rate', { exact: true }).fill('900');
+  await nr.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('[data-rate="draft"]')).toContainText('another person approves it');
+  await expect(page.locator('[data-rate="draft"] [data-approve-rate]')).toHaveCount(0);
+});
+
+/* rates are sensitive: a recorder sees no rates panel */
+test('a recorder sees no rates', async ({ page, request, baseURL }) => {
+  await request.post(api(baseURL, '/__e2e/eqp/role'), { data: { role: 'recorder' } });
+  await page.goto('/?lang=en#/equipment/m-ex');
+  await expect(page.locator('[data-usage]')).toBeVisible();
+  await expect(page.locator('[data-rates], [data-new-rate]')).toHaveCount(0);
+  await request.post(api(baseURL, '/__e2e/eqp/role'), { data: { role: 'manager' } });
+});

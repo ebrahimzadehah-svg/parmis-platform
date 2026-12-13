@@ -5747,6 +5747,12 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
     for (let d = 0; d < 7; d++) await eq.recordUsage(ctxOf(rec), ex2, { projectId: pA, day: `2026-10-${String(23 + d)}`, work: 10, idle: d < 2 ? 5 : 0 });
     for (let d = 0; d < 8; d++) await eq.recordUsage(ctxOf(rec), ex2, { projectId: pA, day: `2026-11-${String(10 + d)}`, work: 10, idle: d < 2 ? 5 : 0 });
     const hire = await eq.hire(ctxOf(mgr), ex2, { projectId: pA, from: '2026-10-22', to: '2026-11-30' });
+    /* P1: the rates of a machine are shown to those who hold the rate right; the recorder sees none (amounts are sensitive) */
+    const mgrRates = (await eq.machineRates(ctxOf(mgr), ex2)).items;
+    const recRates = (await eq.machineRates(ctxOf(rec), ex2)).items;
+    record('equipment (P1): a machine\'s rates are read by the equipment manager, with their bands and who wrote them; a recorder reads none',
+      mgrRates.length === 1 && mgrRates[0]!.bands.length === 2 && mgrRates[0]!.state === 'approved' && mgrRates[0]!.mine && recRates.length === 0,
+      JSON.stringify({ mgr: mgrRates.map((x) => ({ s: x.state, b: x.bands.length, mine: x.mine })), rec: recRates.length }));
     record('equipment: an internal hire rate is approved by another manager; amended from 7 Nov at 2.4 (idle 50%), 70 + 10 at 2.0 and 80 + 10 at 2.4 cost 150 + 204 = 354 (scenario A)',
       selfApprove === 'permission-denied' && hire.amount === 354 && hire.lines.map((l) => l.amount).join() === '150,204', JSON.stringify({ selfApprove, hire }));
   } finally {

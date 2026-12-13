@@ -2,7 +2,7 @@
    certificates; a machine's card: its assignments, usage, meter, certificates, maintenance plans with their state, work
    orders and the HSE officer's safety permission. The rules (one place at a time, one day, meters never back, expired
    certificates blocking) are the server's; the page shows what they decided. */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { CalendarClock, Gauge, Plus, ShieldAlert, ShieldCheck, Truck, Wrench } from 'lucide-react';
 import { Badge, Button, CaseHero, EmptyState, HeroFact, Panel, type Tone } from '@pax/ui';
 import { api } from '@/lib/api';
@@ -14,6 +14,9 @@ import { Shell } from '@/shell/shell';
 import { Loaded } from '../common';
 
 type CertState = 'valid' | 'warn-30' | 'warn-7' | 'expired' | 'superseded';
+interface Band { from: string; rate: number; idlePct: number }
+interface Rate { id: string; forMachine: boolean; machineClass: string | null; projectId: string; project: string | null; unit: string; bands: Band[]; minimumUnits: number | null; state: string; mine: boolean; version: number }
+interface Hire { rate: { id: string; unit: string; bands: Band[] } | null; amount: number | null; lines: { from: string; work: number; idle: number; rate: number; idleRate: number; amount: number }[]; unrated: number }
 interface Can { view: boolean; manage: boolean; usage: boolean; maint: boolean; rate: boolean; permit: boolean }
 interface Machine { id: string; legalEntityId: string; code: string; name: string; machineClass: string; maker: string | null; model: string | null; plate: string | null; ownership: string; meterUnit: string; meter: number; status: string; certificate?: CertState | null; permit?: { reason: string | null; until: string } | null; version: number }
 interface Places { entities: { id: string; name: string }[]; projects: { id: string; code: string; name: string; legalEntityId: string }[] }
@@ -22,7 +25,7 @@ interface Card {
   assignments: { id: string; projectId: string; project: string | null; from: string; to: string | null; state: string; safetyPermission: string | null; current?: boolean }[];
   certificates: { id: string; kind: string; reference: string | null; validUntil: string; state: CertState }[];
   plans: { id: string; name: string; everyHours: number | null; everyDays: number | null; lastHours: number; lastDay: string; state: 'ok' | 'due-soon' | 'due'; hoursLeft: number | null; daysLeft: number | null }[];
-  usage: { id: string; project: string | null; day: string; work: number; idle: number; down: number; state: string; source: string; splitReason: string | null }[];
+  usage: { id: string; project: string | null; day: string; work: number; idle: number; down: number; state: string; source: string; splitReason: string | null; version?: number }[];
   workOrders: { id: string; number: string | null; kind: string; title: string; state: string; openedOn: string; closedOn: string | null; cost: number | null; version: number }[];
   readings: { day: string; value: number; replaced: boolean; reason: string | null }[];
 }
@@ -101,7 +104,7 @@ export function MachinePage({ id }: { id: string }) {
   const E = t.eqp;
   const r = useResource((signal) => api<Card>('GET', `/equipment/machines/${id}`, { signal }), [id], ['equipment']);
   const places = useResource((signal) => api<Places>('GET', '/equipment/places', { signal }), [], ['equipment']);
-  const [dlg, setDlg] = useState<null | 'assign' | 'usage' | 'meter' | 'cert' | 'plan' | 'wo' | 'permit' | 'end' | { close: Card['workOrders'][number] }>(null);
+  const [dlg, setDlg] = useState<null | 'assign' | 'usage' | 'meter' | 'cert' | 'plan' | 'wo' | 'permit' | 'end' | 'rate' | 'hire' | { amend: Rate } | { close: Card['workOrders'][number] }>(null);
   const m = r.data?.machine;
   return (
     <Shell crumbs={[{ label: E.title, path: '/equipment' }, { label: m ? m.code : '…' }]}>
@@ -145,10 +148,11 @@ export function MachinePage({ id }: { id: string }) {
                 <div className="overflow-x-auto"><table className="w-full min-w-[36rem] text-sm" data-usage>
                   <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>{E.day}</th><th>{E.project}</th><th className="!text-end">{E.work}</th><th className="!text-end">{E.idle}</th><th className="!text-end">{E.down}</th><th>{E.state}</th></tr></thead>
                   <tbody>{c.usage.map((u) => (
-                    <tr key={u.id} className="border-t border-line [&>td]:px-3 [&>td]:py-2" data-usage-row={u.day}><td className="num whitespace-nowrap">{fmt.date(u.day)}</td><td>{u.project ?? '—'}</td><td className="num text-end">{fmt.qty(u.work)}</td><td className="num text-end">{fmt.qty(u.idle)}</td><td className="num text-end">{fmt.qty(u.down)}</td><td><Badge tone={u.state === 'accepted' ? 'success' : u.state === 'refused' ? 'danger' : 'warning'}>{(E.usageStates as Record<string, string>)[u.state] ?? u.state}</Badge></td></tr>))}</tbody>
+                    <tr key={u.id} className="border-t border-line [&>td]:px-3 [&>td]:py-2" data-usage-row={u.day}><td className="num whitespace-nowrap">{fmt.date(u.day)}</td><td>{u.project ?? '—'}</td><td className="num text-end">{fmt.qty(u.work)}</td><td className="num text-end">{fmt.qty(u.idle)}</td><td className="num text-end">{fmt.qty(u.down)}</td><td>{u.state === 'proposed' && c.can.usage ? <UsageDecision u={u} /> : <Badge tone={u.state === 'accepted' ? 'success' : u.state === 'refused' ? 'danger' : 'warning'}>{(E.usageStates as Record<string, string>)[u.state] ?? u.state}</Badge>}</td></tr>))}</tbody>
                 </table></div>
               )}
             </Panel>
+            {c.can.rate && <RatesPanel machine={c.machine} onNew={() => setDlg('rate')} onHire={() => setDlg('hire')} onAmend={(x) => setDlg({ amend: x })} />}
             <div className="mt-4 grid gap-4 lg:grid-cols-2">
               <Panel flush title={E.workOrders}>
                 {c.workOrders.length === 0 ? <EmptyState icon={<Wrench className="size-5" />} title={E.noWo} /> : (
@@ -173,8 +177,11 @@ export function MachinePage({ id }: { id: string }) {
             {dlg === 'plan' && <PlanDialog machine={c.machine} onClose={() => setDlg(null)} />}
             {dlg === 'wo' && <WoDialog machineId={id} plans={c.plans} onClose={() => setDlg(null)} />}
             {dlg === 'permit' && <PermitDialog machineId={id} onClose={() => setDlg(null)} />}
+            {dlg === 'rate' && places.data && <RateDialog machine={c.machine} places={places.data} onClose={() => setDlg(null)} />}
+            {dlg === 'hire' && places.data && <HireDialog machine={c.machine} places={places.data} onClose={() => setDlg(null)} />}
+            {dlg && typeof dlg === 'object' && 'amend' in dlg && <AmendDialog rate={dlg.amend} onClose={() => setDlg(null)} />}
             {dlg === 'end' && active && <EndDialog assignmentId={active.id} from={active.from} onClose={() => setDlg(null)} />}
-            {dlg && typeof dlg === 'object' && <CloseWoDialog wo={dlg.close} onClose={() => setDlg(null)} />}
+            {dlg && typeof dlg === 'object' && 'close' in dlg && <CloseWoDialog wo={dlg.close} onClose={() => setDlg(null)} />}
           </>);
         }}</Loaded>
       </section>
@@ -324,3 +331,117 @@ function EndDialog({ assignmentId, from, onClose }: { assignmentId: string; from
 
 /* EQP low: a known machine class shows translated; anything else as typed */
 function clsLabel(E: { classNames: Record<string, string> }, c: string) { return E.classNames[c.trim().toLowerCase()] ?? c; }
+
+/* Equipment P1: the hours proposed (from the daily report, later) are accepted or refused by a recorder of the project */
+function UsageDecision({ u }: { u: Card['usage'][number] }) {
+  const { t } = useT();
+  const E = t.eqp;
+  const [busy, setBusy] = useState(false);
+  const go = async (accept: boolean) => { setBusy(true); try { await api('POST', `/equipment/usage/${u.id}/decide`, { body: { accept, expectedVersion: u.version ?? 1 } }); invalidate('equipment'); } finally { setBusy(false); } };
+  return (
+    <span className="flex gap-1" data-usage-decide>
+      <Button size="sm" variant="secondary" disabled={busy} onClick={() => go(true)} data-accept-usage>{E.accept}</Button>
+      <Button size="sm" variant="ghost" disabled={busy} onClick={() => go(false)} data-refuse-usage>{E.refuse}</Button>
+    </span>
+  );
+}
+
+/* the internal hire rates of the machine (its own, or its class's), approved by someone other than their author; an
+   approved rate is amended from a day, never edited */
+function RatesPanel({ machine, onNew, onHire, onAmend }: { machine: Machine; onNew: () => void; onHire: () => void; onAmend: (r: Rate) => void }) {
+  const { t, fmt } = useT();
+  const E = t.eqp;
+  const r = useResource((signal) => api<{ items: Rate[] }>('GET', `/equipment/machines/${machine.id}/rates`, { signal }), [machine.id], ['equipment']);
+  const [err, setErr] = useState<string | null>(null);
+  const approve = async (x: Rate) => { setErr(null); try { await api('POST', `/equipment/rates/${x.id}/approve`, { body: { expectedVersion: x.version } }); invalidate('equipment'); } catch (e) { setErr((e as Error).message); } };
+  const items = r.data?.items ?? [];
+  return (
+    <Panel flush title={E.rates} className="mt-4" actions={<span className="flex gap-1"><Button size="sm" variant="secondary" onClick={onHire} data-hire>{E.hire}</Button><Button size="sm" onClick={onNew} data-new-rate><Plus className="size-3.5" />{E.newRate}</Button></span>}>
+      {err && <p className="px-4 pt-2 text-sm text-danger" role="alert">{err}</p>}
+      {items.length === 0 ? <EmptyState icon={<Gauge className="size-5" />} title={E.noRates} /> : (
+        <ul className="divide-y divide-line text-sm" data-rates>{items.map((x) => { const last = x.bands.at(-1); return (
+          <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2" data-rate={x.state}>
+            <span><span className="font-medium">{x.project ?? '—'}</span> · {x.forMachine ? E.thisMachine : fill(E.forClass, { c: clsLabel(E, x.machineClass ?? '') })}
+              <span className="block text-2xs text-fg-2"><span className="num">{last ? fmt.num(last.rate) : '—'}</span> / {(E.rateUnits as Record<string, string>)[x.unit] ?? x.unit}{last && last.idlePct ? ` · ${fill(E.idleShare, { p: String(last.idlePct) })}` : ''}{x.minimumUnits ? ` · ${fill(E.minimum, { n: String(x.minimumUnits) })}` : ''}{x.bands.length > 1 ? ` · ${fill(E.bandsN, { n: String(x.bands.length) })}` : ''}</span></span>
+            <span className="flex items-center gap-1">
+              <Badge tone={x.state === 'approved' ? 'success' : 'warning'}>{(E.rateStates as Record<string, string>)[x.state] ?? x.state}</Badge>
+              {x.state === 'draft' && !x.mine && <Button size="sm" variant="secondary" onClick={() => approve(x)} data-approve-rate>{E.approve}</Button>}
+              {x.state === 'draft' && x.mine && <span className="text-2xs text-fg-2">{E.otherApproves}</span>}
+              {x.state === 'approved' && <Button size="sm" variant="ghost" onClick={() => onAmend(x)} data-amend-rate>{E.amend}</Button>}
+            </span>
+          </li>); })}</ul>
+      )}
+    </Panel>
+  );
+}
+
+function RateDialog({ machine, places, onClose }: { machine: Machine; places: Places; onClose: () => void }) {
+  const { t } = useT();
+  const E = t.eqp;
+  const projects = places.projects.filter((p) => p.legalEntityId === machine.legalEntityId);
+  const [projectId, setProject] = useState(projects[0]?.id ?? ''); const [scope, setScope] = useState<'machine' | 'class'>('machine');
+  const [unit, setUnit] = useState('hour'); const [rate, setRate] = useState(''); const [idle, setIdle] = useState('0'); const [min, setMin] = useState(''); const [from, setFrom] = useState(today());
+  const s = useSubmit();
+  const ok = !!projectId && Number(rate) >= 0 && rate !== '' && Number(idle) >= 0 && Number(idle) <= 100;
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.newRate} submitLabel={t.common.save} canSubmit={ok}
+      onSubmit={() => s.run(async () => { await api('POST', '/equipment/rates', { body: { legalEntityId: machine.legalEntityId, projectId, machineId: scope === 'machine' ? machine.id : null, machineClass: scope === 'class' ? machine.machineClass : null, unit, bands: [{ from, rate: Number(rate), idlePct: Number(idle) }], minimumUnits: min ? Number(min) : null } }); onClose(); })}>
+      <SelectField label={E.project} value={projectId} onChange={setProject} options={projects.map((p) => ({ value: p.id, label: `${p.code} · ${p.name}` }))} />
+      <SelectField label={E.rateFor} value={scope} onChange={(v) => setScope(v as 'machine' | 'class')} options={[{ value: 'machine', label: E.thisMachine }, { value: 'class', label: fill(E.forClass, { c: clsLabel(E, machine.machineClass) }) }]} />
+      <div className="grid gap-2 sm:grid-cols-2">
+        <SelectField label={E.rateUnit} value={unit} onChange={setUnit} options={(['hour', 'day', 'month'] as const).map((u) => ({ value: u, label: (E.rateUnits as Record<string, string>)[u] }))} />
+        <TextField label={E.rateFrom} type="date" value={from} onChange={setFrom} dir="ltr" />
+        <TextField label={E.rateAmount} value={rate} onChange={setRate} inputMode="text" dir="ltr" />
+        <TextField label={E.idlePct} value={idle} onChange={setIdle} inputMode="text" dir="ltr" hint={E.idleHint} />
+      </div>
+      <TextField label={E.minimumUnits} value={min} onChange={setMin} inputMode="numeric" dir="ltr" optional hint={E.minimumHint} />
+    </FormDialog>
+  );
+}
+
+function AmendDialog({ rate, onClose }: { rate: Rate; onClose: () => void }) {
+  const { t } = useT();
+  const E = t.eqp;
+  const last = rate.bands.at(-1);
+  const [from, setFrom] = useState(today()); const [amount, setAmount] = useState(last ? String(last.rate) : ''); const [idle, setIdle] = useState(last ? String(last.idlePct) : '0'); const [reason, setReason] = useState('');
+  const s = useSubmit();
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.amend} submitLabel={E.amend} canSubmit={amount !== '' && reason.trim().length >= 5 && (!last || from > last.from)}
+      onSubmit={() => s.run(async () => { await api('POST', `/equipment/rates/${rate.id}/amend`, { body: { band: { from, rate: Number(amount), idlePct: Number(idle) }, reason: reason.trim(), expectedVersion: rate.version } }); onClose(); })}>
+      <p className="text-sm text-fg-2">{E.amendHelp}</p>
+      <div className="grid gap-2 sm:grid-cols-3">
+        <TextField label={E.rateFrom} type="date" value={from} onChange={setFrom} dir="ltr" />
+        <TextField label={E.rateAmount} value={amount} onChange={setAmount} inputMode="text" dir="ltr" />
+        <TextField label={E.idlePct} value={idle} onChange={setIdle} inputMode="text" dir="ltr" />
+      </div>
+      <TextField label={E.reasonLabel} value={reason} onChange={setReason} maxLength={500} />
+    </FormDialog>
+  );
+}
+
+/* the internal hire over a period: accepted hours × the approved rate, band by band */
+function HireDialog({ machine, places, onClose }: { machine: Machine; places: Places; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const E = t.eqp;
+  const projects = places.projects.filter((p) => p.legalEntityId === machine.legalEntityId);
+  const first = new Date(); first.setDate(1);
+  const [projectId, setProject] = useState(projects[0]?.id ?? '');
+  const [from, setFrom] = useState(`${first.getFullYear()}-${String(first.getMonth() + 1).padStart(2, '0')}-01`); const [to, setTo] = useState(today());
+  const [res, setRes] = useState<Hire | null>(null);
+  /* the dialog closes after a submit: a computation keeps it open to show the result */
+  const computed = useRef(false);
+  const run = async () => { setRes(null); setRes(await api<Hire>('GET', `/equipment/machines/${machine.id}/hire?projectId=${projectId}&from=${from}&to=${to}`)); computed.current = true; };
+  return (
+    <FormDialog open onOpenChange={(o) => { if (o) return; if (computed.current) { computed.current = false; return; } onClose(); }} title={E.hire} submitLabel={E.compute} canSubmit={!!projectId && !!from && to >= from} onSubmit={run}>
+      <SelectField label={E.project} value={projectId} onChange={setProject} options={projects.map((p) => ({ value: p.id, label: `${p.code} · ${p.name}` }))} />
+      <div className="grid gap-2 sm:grid-cols-2"><TextField label={E.from} type="date" value={from} onChange={setFrom} dir="ltr" /><TextField label={E.to} type="date" value={to} onChange={setTo} dir="ltr" /></div>
+      {res && (res.rate === null ? <p className="text-sm text-warning" data-hire-result="no-rate">{E.noApprovedRate}</p> : (
+        <div className="rounded-md border border-line p-3 text-sm" data-hire-result="ok">
+          <p className="flex items-baseline justify-between"><span className="text-fg-2">{E.hireAmount}</span><span className="num text-lg font-semibold" data-hire-amount>{fmt.num(res.amount ?? 0)}</span></p>
+          {res.lines.map((l) => <p key={l.from} className="mt-1 flex justify-between text-2xs text-fg-2"><span>{fill(E.bandLine, { d: fmt.date(l.from) })} · <span className="num">{fmt.qty(l.work)}</span> × <span className="num">{fmt.num(l.rate)}</span></span><span className="num">{fmt.num(l.amount)}</span></p>)}
+          {res.unrated > 0 && <p className="mt-2 text-2xs text-warning" data-hire-unrated>{fill(E.unrated, { n: fmt.qty(res.unrated) })}</p>}
+        </div>
+      ))}
+    </FormDialog>
+  );
+}

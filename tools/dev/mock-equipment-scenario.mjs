@@ -17,7 +17,10 @@ function fresh() {
       { id: 'm-ex', legalEntityId: LE, code: 'EX-01', name: 'بیل مکانیکی کوماتسو', machineClass: 'excavator', maker: 'Komatsu', model: 'PC200', plate: null, ownership: 'own', meterUnit: 'hour', meter: 1240, status: 'available', permit: null, version: 1 },
       { id: 'm-cr', legalEntityId: LE, code: 'CR-02', name: 'جرثقیل ۲۵ تن', machineClass: 'crane', maker: 'Tadano', model: null, plate: null, ownership: 'own', meterUnit: 'hour', meter: 5300, status: 'available', permit: null, version: 1 },
     ],
-    assignments: [], usage: [], readings: [], wos: [],
+    assignments: [], readings: [], wos: [],
+    /* P1: an hour line proposed by the daily report, and a draft rate written by someone else */
+    usage: [{ id: 'u0', machineId: 'm-ex', projectId: P1, day: '2026-11-20', work: 8, idle: 1, down: 0, state: 'proposed', source: 'daily-report', splitReason: null, version: 1 }],
+    rates: [{ id: 'r1', machineId: 'm-ex', machineClass: null, projectId: P1, unit: 'hour', bands: [{ from: '2026-01-01', rate: 1000, idlePct: 30 }], minimumUnits: null, state: 'draft', mine: false, version: 1 }],
     certs: [{ id: 'c1', machineId: 'm-cr', kind: 'بازرسی فنی بالابر', reference: 'INS-0042', validUntil: '2026-01-15' }, { id: 'c2', machineId: 'm-ex', kind: 'بیمه', reference: null, validUntil: '2027-06-30' }],
     plans: [{ id: 'pl1', machineId: 'm-ex', name: 'سرویس ۲۵۰ ساعته', everyHours: 250, everyDays: 90, lastHours: 1000, lastDay: today() }],
   };
@@ -79,6 +82,18 @@ export function equipmentRoutes() {
       const x = { id: nid('u'), machineId: m.id, projectId: b.projectId, day: b.day, work: b.work, idle: b.idle ?? 0, down: b.down ?? 0, state: 'accepted', source: 'entered', splitReason: b.splitReason ?? null };
       S.usage.unshift(x); return [201, { id: x.id, state: 'accepted' }];
     }],
+    ['POST', /^\/equipment\/usage\/[^/]+\/decide$/, (u, raw) => { const x = S.usage.find((y) => y.id === u.split('/')[3]); const b = body(raw); if (x.state !== 'proposed') return problem(409, 'version-conflict', 'Decided already'); x.state = b.accept ? 'accepted' : 'refused'; x.version += 1; return [204, null]; }],
+    ['GET', /^\/equipment\/machines\/[^/]+\/rates$/, (u) => { const m = S.machines.find((x) => x.id === u.split('/')[3]); return [200, { items: S.role !== 'manager' ? [] : S.rates.filter((r) => r.machineId === m.id || r.machineClass === m.machineClass).map((r) => ({ ...r, forMachine: !!r.machineId, project: pname(r.projectId) })) }]; }],
+    ['POST', /^\/equipment\/rates$/, (u, raw) => { const b = body(raw); const r = { id: nid('r'), machineId: b.machineId ?? null, machineClass: b.machineClass ?? null, projectId: b.projectId, unit: b.unit, bands: b.bands, minimumUnits: b.minimumUnits ?? null, state: 'draft', mine: true, version: 1 }; S.rates.unshift(r); return [201, { id: r.id }]; }],
+    ['POST', /^\/equipment\/rates\/[^/]+\/approve$/, (u) => { const r = S.rates.find((x) => x.id === u.split('/')[3]); if (r.mine) return problem(403, 'permission-denied', 'Who wrote the rate does not approve it');
+      if (S.rates.some((x) => x !== r && x.state === 'approved' && x.projectId === r.projectId && (r.machineId ? x.machineId === r.machineId : x.machineClass === r.machineClass))) return problem(409, 'rate-exists', 'An approved rate exists', ['rate-exists']);
+      r.state = 'approved'; r.version += 1; return [204, null]; }],
+    ['POST', /^\/equipment\/rates\/[^/]+\/amend$/, (u, raw) => { const r = S.rates.find((x) => x.id === u.split('/')[3]); const b = body(raw); if (r.bands.some((y) => y.from >= b.band.from)) return problem(400, 'validation', 'An amendment starts after the last band'); r.bands = [...r.bands, b.band]; r.version += 1; return [204, null]; }],
+    ['GET', /^\/equipment\/machines\/[^/]+\/hire/, (u) => { const m = S.machines.find((x) => x.id === u.split('/')[3]); const q = new URLSearchParams(u.split('?')[1] ?? '');
+      const rate = S.rates.find((r) => r.state === 'approved' && r.projectId === q.get('projectId') && (r.machineId === m.id || r.machineClass === m.machineClass));
+      if (!rate) return [200, { rate: null, amount: null, lines: [], unrated: 0 }];
+      const days = S.usage.filter((x) => x.machineId === m.id && x.projectId === q.get('projectId') && x.state === 'accepted' && x.day >= q.get('from') && x.day <= q.get('to')).map((x) => ({ day: x.day, work: x.work, idle: x.idle }));
+      return [200, { rate: { id: rate.id, unit: rate.unit, bands: rate.bands }, ...dom.hireCharge(days, rate.bands, { minimumUnits: rate.minimumUnits ?? undefined, dp: 2, unit: rate.unit === 'hour' ? 'hour' : 'day' }) }]; }],
     ['POST', /^\/equipment\/machines\/[^/]+\/meter$/, (u, raw) => {
       const m = S.machines.find((x) => x.id === u.split('/')[3]); const b = body(raw);
       const i = dom.meterIssue(m.meter, b.value, !!b.replaced);

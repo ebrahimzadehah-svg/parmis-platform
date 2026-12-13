@@ -173,7 +173,7 @@ export class EquipmentService {
         return certs.map((c) => ({ id: fromBin(c.id), kind: c.kind as string, reference: (c.reference ?? null) as string | null, validUntil: day(c.valid_until)!, state: cur.has(fromBin(c.id)) ? certState(day(c.valid_until)!, t) : 'superseded', version: Number(c.version) })); })(),
       plans: plans.map((p) => ({ id: fromBin(p.id), name: p.name as string, everyHours: p.every_hours === null ? null : n(p.every_hours), everyDays: p.every_days === null ? null : Number(p.every_days), lastHours: n(p.last_hours), lastDay: day(p.last_day)!,
         ...pmState({ everyHours: p.every_hours === null ? null : n(p.every_hours), everyDays: p.every_days === null ? null : Number(p.every_days), lastHours: n(p.last_hours), lastDay: day(p.last_day)!, nowHours: n(m.meter_value), today: t }) })),
-      usage: usage.map((u) => ({ id: fromBin(u.id), projectId: fromBin(u.project_id), project: pname(u.project_id), day: day(u.day)!, work: n(u.work_hours), idle: n(u.idle_hours), down: n(u.down_hours), state: u.state as string, source: u.source as string, splitReason: (u.split_reason ?? null) as string | null })),
+      usage: usage.map((u) => ({ id: fromBin(u.id), projectId: fromBin(u.project_id), project: pname(u.project_id), day: day(u.day)!, work: n(u.work_hours), idle: n(u.idle_hours), down: n(u.down_hours), state: u.state as string, source: u.source as string, splitReason: (u.split_reason ?? null) as string | null, version: Number(u.version) })),
       workOrders: wos.map((w) => ({ id: fromBin(w.id), projectId: w.project_id ? fromBin(w.project_id) : null, number: (w.number ?? null) as string | null, kind: w.kind as string, title: w.title as string, state: w.state as string, openedOn: day(w.opened_on)!, closedOn: day(w.closed_on), cost: w.cost === null ? null : n(w.cost), downHours: w.down_hours === null ? null : n(w.down_hours), version: Number(w.version) })),
       readings: readings.map((x) => ({ day: day(x.read_on)!, value: n(x.value), replaced: Boolean(x.replaced), reason: (x.reason ?? null) as string | null })),
     };
@@ -409,6 +409,27 @@ export class EquipmentService {
     if (!Number(u.numUpdatedRows)) throw conflict('version-conflict', 'Changed meanwhile; reload');
     await this.audit.record(r.db, ctx, { action: 'equipment.rate.amended', objectModule: 'equipment', objectType: 'rate', objectId: rateId, changes: { band: b.band, reason: b.reason.trim() } });
   }
+  /* the rates of a machine (its own and its class's), for those who hold the rate right on each rate's project; a rate's
+     amounts are sensitive, so others see none */
+  async machineRates(ctx: RequestContext, machineId: string) {
+    const db0 = this.database.tenant(ctx);
+    const m = await this.machineRow(db0, machineId);
+    const le = fromBin(m.legal_entity_id);
+    const rows = await db0.selectFrom('eqp_rates as r').leftJoin('core_projects as p', 'p.id', 'r.project_id').select(['r.id', 'r.machine_id', 'r.machine_class', 'r.project_id', 'r.unit', 'r.bands', 'r.minimum_units', 'r.state', 'r.created_by', 'r.version', 'p.code', 'p.name'])
+      .where('r.legal_entity_id', '=', m.legal_entity_id).where((eb) => eb.or([eb('r.machine_id', '=', m.id), eb('r.machine_class', '=', m.machine_class)])).orderBy('r.created_at', 'desc').limit(200).execute() as Row[];
+    const me = this.me(ctx);
+    const out = [];
+    const allowed = new Map<string, boolean>();
+    for (const x of rows) {
+      const pid = fromBin(x.project_id);
+      if (!allowed.has(pid)) allowed.set(pid, (await this.can(ctx, le, pid)).can.rate);
+      if (!allowed.get(pid)) continue;
+      out.push({ id: fromBin(x.id), forMachine: !!x.machine_id, machineClass: (x.machine_class ?? null) as string | null, projectId: pid, project: x.code ? `${x.code} · ${x.name}` : null, unit: x.unit as string,
+        bands: json<RateBand[]>(x.bands, []), minimumUnits: x.minimum_units === null ? null : Number(x.minimum_units), state: x.state as string, mine: !!x.created_by && fromBin(x.created_by) === me, version: Number(x.version) });
+    }
+    return { items: out };
+  }
+
   /* the internal hire of a machine to a project over a period, from the accepted usage and the approved rate */
   async hire(ctx: RequestContext, machineId: string, q: { projectId: string; from: string; to: string }) {
     const db0 = this.database.tenant(ctx);

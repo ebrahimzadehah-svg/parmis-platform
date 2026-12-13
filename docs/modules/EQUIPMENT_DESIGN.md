@@ -34,3 +34,10 @@
 2. **پیشنهاد کارکرد از گزارش روزانه:** ردیف ماشین‌آلات، با پذیرش در ماشین‌آلات.
 3. **سوخت و ناهنجاری، سود و زیان دستگاه، شاخص‌ها.**
 4. **بازدید روزانه‌ی اپراتور** (گوشی، QR)، همراه کار آفلاین کارگاه.
+
+## P1, first screens (1405/09/22)
+
+- **Rates and hire on the machine card**, only for those holding `equipment.rate.manage` on the rate's project (`GET /equipment/machines/:id/rates`; amounts are sensitive, so the recorder sees no panel). A rate is written by one person and approved by another: the author sees "another person approves it" and no Approve button. An approved rate is amended from a later day with a reason; earlier days keep the old band.
+- **Hire over a period**: project and dates, giving the accepted hours at the approved rate, band by band. Hours before the first band are shown as not charged, never dropped silently.
+- **Proposed hours** (from the daily report, when it lands) are accepted or refused on the card by a recorder of the project.
+- Known machine classes show translated in three languages; any other class shows as typed.
