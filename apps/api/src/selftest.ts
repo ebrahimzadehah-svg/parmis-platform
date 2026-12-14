@@ -6496,7 +6496,7 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
     await site.setMembers(ctxOf(sm), pA, unitW, [{ userId: admin, role: 'reporter' }, { userId: sm, role: 'approver' }]);
     const rw = (await site.create(ctxOf(admin), pA, { unitId: unitW, date: T } as never)).id;
     const gw = await site.get(ctxOf(admin), rw);
-    const uw = await site.update(ctxOf(admin), rw, { work: [{ id: 'l1', kind: 'crew', workItemId: w3, quantity: 0, hours: 8, people: 2, tags: ['WT-1..WT-3'] }],
+    const uw = await site.update(ctxOf(admin), rw, { work: [{ id: 'l1', kind: 'crew', workItemId: w3, quantity: 0, done: true, hours: 8, people: 2, foreman: admin, tags: ['WT-1..WT-3'] }],
       completed: [], attendance: [], office: [], equipment: [], conditions: { weather: 'clear', tMax: 18, tMin: 6, incidents: 0, nearMiss: 0 }, stoppages: [], notes: { summary: 'Pulling', tomorrow: '' }, photos: [] } as never, gw.version);
     await site.submit(ctxOf(admin), rw, uw.version);
     const dw = await site.get(ctxOf(sm), rw);
