@@ -4755,10 +4755,10 @@ async function contractsSelftest(database: Database, mig: Kysely<any>, emails: s
       const ag = await invs.aging(ctxOf(acc), le, 'sales', '2099-12-31');
       const vouchersOfC1 = (await fin.voucher(ctxOf(acc), won!.voucherId!)).id;
       record('contracts R-6: an approved certificate is a sales invoice in finance (S-1, payable its net 1,080, open, on the certificate\'s own voucher, from contracts); the client\'s correction is a credit note; the party is a customer in finance; a credit note by hand is refused; the aging counts it',
-        i1?.label === 'S-1' && i1.open === '1080' && f1?.payable === '1080' && f1.voucherId === vouchersOfC1 && f1.source?.module === 'contracts' && f1.can.credit === false && f1.state === 'issued'
+        i1?.label === 'S-1' && i1.open === '1080' && f1?.totals.payable === '1080' && f1.voucherId === vouchersOfC1 && f1.source?.module === 'contracts' && f1.can.credit === false && f1.state === 'issued'
           && !!k4 && fk?.credit === true && k4.label.startsWith('SC-') && fk.voucherId === kd.voucherId && byHand === 'linked-invoice'
           && plist.some((p) => p.code === 'EMP-1' && p.role === 'customer') && ag.parties.some((p) => p.party === 'EMP-1' && Number(p.total) > 0),
-        JSON.stringify({ i1, k4, f1: f1 && { payable: f1.payable, voucher: f1.voucherId === vouchersOfC1, source: f1.source, can: f1.can }, fk: fk && { credit: fk.credit, payable: fk.payable }, byHand, parties: plist.map((p) => `${p.code}:${p.role}`), ag: ag.parties }));
+        JSON.stringify({ i1, k4, f1: f1 && { payable: f1.totals.payable, voucher: f1.voucherId === vouchersOfC1, source: f1.source, can: f1.can }, fk: fk && { credit: fk.credit, payable: fk.totals.payable }, byHand, parties: plist.map((p) => `${p.code}:${p.role}`), ag: ag.parties }));
     }
     /* audit RC-01: a contract with no line linked to the site makes no position: its certified 10,000 stands in its own row,
        never as billing ahead of the work or a contract liability */
