@@ -1,31 +1,45 @@
 ---
-/* Chapter 03 — Enterprise project control. The PAX schedule workspace (WBS grid + Gantt: FS links, CPM critical path,
+/* Chapter 03 — Enterprise project control. The PAX schedule workspace (WBS grid + Gantt: relationships, CPM critical path,
    baseline bars, data date — all real in apps/web/src/pages/schedule) and a camera driven by scroll: the window lands, the
-   camera zooms along the critical path, a progress proposal from site is approved and its bar fills, then the view recedes
-   into the S-curve. Nested wrappers = independent timeline segments (enter · zoom · pan · recede). */
+   camera zooms along the critical path, a progress report from site is approved and its bar fills, then the view recedes
+   into the S-curve. Every figure comes from PAX's scheduling engine run on a synthetic EPC project at build time
+   (epc-model.ts) — dates, float, critical path, baseline, %, SPI, DCMA and the approval's recalculation.
+   Nested wrappers = independent timeline segments (enter · zoom · pan · recede). */
 import type { Lang } from '../i18n/ui';
 import { xp } from './copy';
-import { ROWS, DATA_WEEK, SCURVE_PLANNED, SCURVE_ACTUAL, UPDATED_ROW } from './schedule-data';
+import { FOCUS, ROWS, STATS, APPROVAL, DATA_DATE, ACTUAL_CURVE, PLANNED_CURVE } from './epc-model';
+import { x, xe, months, monthLabel, label, pct, num, fmtDate } from './schedule-view';
 
 interface Props { lang: Lang; id: string }
 const { lang, id } = Astro.props;
 const c = xp(lang).controls;
-const W0 = 6, WEEKS = 120;
-const xw = (w: number) => ((w - W0) / WEEKS) * 100;
-const idx = new Map(ROWS.map((r, i) => [r.id, i]));
-const RH = 100 / ROWS.length;
-const months = ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar'];
-const px = (i: number) => 40 + (i / 36) * 520;
-const py = (v: number) => 250 - (v / 100) * 210;
-const planned = SCURVE_PLANNED.map((v, i) => `${i ? 'L' : 'M'}${px(i).toFixed(1)} ${py(v).toFixed(1)}`).join(' ');
-const actual = SCURVE_ACTUAL.map((v, i) => `${i ? 'L' : 'M'}${px(i).toFixed(1)} ${py(v).toFixed(1)}`).join(' ');
+const lead = c.lead.replace('{n}', num(STATS.activities, lang)).replace('{r}', num(STATS.relationships, lang));
+const idx = new Map(FOCUS.map((r, i) => [r.id, i]));
+const RH = 100 / FOCUS.length;
+const crit = (r: (typeof FOCUS)[number]) => r.forecastCritical && r.status !== 'done';
+const variance = STATS.finishVariance;
+const stats: [string, string][] = [
+  [num(STATS.activities, lang), c.stats[0]], [num(STATS.critical, lang), c.stats[1]],
+  [`${variance > 0 ? '+' : ''}${num(variance, lang)} d`, c.stats[2]], [num(STATS.spi, lang, 2), c.stats[3]],
+];
+/* links drawn between visible rows only, from each activity's real predecessors */
+const links = FOCUS.flatMap((r, i) => r.preds.map((p) => p.split(' ')).filter(([pid]) => idx.has(pid)).map(([pid, rel]) => {
+  const j = idx.get(pid)!; const s = FOCUS[j];
+  const fromX = rel.startsWith('SS') ? x(s.forecastStart) : xe(s.forecastFinish);
+  return { d: `M${fromX} ${(j + 0.5) * RH} H${fromX + 0.6} V${(i + 0.5) * RH} H${x(r.forecastStart)}`, crit: crit(r) && crit(s) };
+}));
+/* S-curve: planned (baseline) and actual (engine re-run at each month end), on labelled axes */
+const cx = (d: string) => 52 + (x(d) / 100) * 508;
+const cy = (v: number) => 236 - v * 200;
+const plannedPath = PLANNED_CURVE.map((p, i) => `${i ? 'L' : 'M'}${cx(p.date).toFixed(1)} ${cy(p.planned).toFixed(1)}`).join(' ');
+const actualPath = ACTUAL_CURVE.map((p, i) => `${i ? 'L' : 'M'}${cx(p.date).toFixed(1)} ${cy(p.actual).toFixed(1)}`).join(' ');
 ---
-<section class="ch ch--pin xs" id={id} data-chapter style="--len: 280vh; --len-m: 220vh">
+<section class="ch ch--pin xs" id={id} data-chapter style="--len: 280vh; --len-m: 220vh" data-upd-from={APPROVAL.from} data-upd-to={APPROVAL.to}>
   <div class="ch__stage">
     <div class="xs__copy seg" style="--a:.0;--b:.06">
       <p class="xp-kicker">{c.kicker}</p>
       <h2 class="xp-display"><span class="seg" style="--a:0;--b:.05"><i>{c.title[0]}</i></span><span class="seg" style="--a:.015;--b:.065"><i>{c.title[1]}</i></span></h2>
-      <p class="xp-lead">{c.lead}</p>
+      <p class="xp-lead">{lead}</p>
     </div>
 
     <div class="xs__scene">
@@ -35,44 +49,39 @@ const actual = SCURVE_ACTUAL.map((v, i) => `${i ? 'L' : 'M'}${px(i).toFixed(1)} 
             <div class="xs__pan seg" style="--a:.42;--b:.62">
               <div class="xs__win" dir="ltr">
                 <div class="xs__bar"><b>Schedule</b>
-                  {c.stats.map(([v, l]) => <span class="xs__stat"><em>{v}</em>{l}</span>)}
-                  <span class="xs__dcma">DCMA 13 / 14</span>
+                  {stats.map(([v, l]) => <span class="xs__stat"><em>{v}</em>{l}</span>)}
+                  <span class="xs__dcma">DCMA {STATS.dcmaPass} / {STATS.dcmaApplicable}</span>
                 </div>
                 <div class="xs__body">
                   <div class="xs__grid">
-                    {ROWS.map((r) => (
-                      <div class:list={['xs__row', r.summary && 'is-sum', r.crit && 'is-crit', r.id === UPDATED_ROW && 'is-upd seg']} style={r.id === UPDATED_ROW ? '--a:.52;--b:.58' : undefined}>
-                        <span class="xs__id">{r.id}</span><span class="xs__name" style={`padding-left:${r.level * 12}px`}>{r.name}</span>
-                        <span class="xs__pct">{r.ms ? '' : r.id === UPDATED_ROW ? '' : Math.round(r.pct)}{r.id === UPDATED_ROW && <span class="xs__pct-upd" data-upd-pct>62</span>}</span>
+                    {FOCUS.map((r) => (
+                      <div class:list={['xs__row', r.summary && 'is-sum', crit(r) && 'is-crit', r.id === APPROVAL.id && 'is-upd seg']} style={r.id === APPROVAL.id ? '--a:.52;--b:.58' : undefined}>
+                        <span class="xs__id">{r.id}</span><span class="xs__name" style={`padding-left:${Math.min(r.level, 3) * 10}px`}>{label(r, ROWS)}</span>
+                        <span class="xs__pct">{r.milestone ? '' : r.id === APPROVAL.id ? <span class="xs__pct-upd" data-upd-pct>{APPROVAL.from}</span> : Math.round(r.actualPct * 100)}</span>
                       </div>
                     ))}
                   </div>
-                  <div class="xs__gantt">
-                    {Array.from({ length: 28 }, (_, m) => { const l = xw(m * 4.345); return l >= 0 && l <= 100 ? <span class="xs__month" style={`left:${l}%`}>{months[m % 12]}</span> : null; })}
+                  <div class="xs__gantt" style={`--rows:${FOCUS.length}`}>
+                    {months.map((m) => <span class="xs__month" style={`left:${x(m.iso)}%`}>{monthLabel(m.m, m.y, true)}</span>)}
                     <svg class="xs__links" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-                      {ROWS.map((r, i) => {
-                        if (!r.link || r.ms) return null;
-                        const j = idx.get(r.link); if (j === undefined) return null;
-                        const s = ROWS[j];
-                        const x1 = xw(r.start + r.dur), y1 = (i + 0.5) * RH, x2 = xw(s.start), y2 = (j + 0.5) * RH;
-                        return <path d={`M${x1} ${y1} H${x1 + 0.8} V${y2} H${x2}`} class:list={['xs__link', r.crit && s.crit && 'is-crit']} vector-effect="non-scaling-stroke" />;
-                      })}
+                      {links.map((l) => <path d={l.d} class:list={['xs__link', l.crit && 'is-crit']} vector-effect="non-scaling-stroke" />)}
                     </svg>
-                    {ROWS.map((r, i) => {
+                    {FOCUS.map((r, i) => {
                       const top = i * RH;
-                      if (r.ms) return <span class:list={['xs__ms', r.crit && 'is-crit']} style={`left:${xw(r.start)}%;top:${top + RH / 2}%`}></span>;
-                      if (r.summary) return <span class="xs__sum" style={`left:${xw(r.start)}%;width:${(r.dur / WEEKS) * 100}%;top:${top + RH * 0.38}%`}></span>;
+                      if (r.milestone) return <span class:list={['xs__ms', crit(r) && 'is-crit', r.status === 'done' && 'is-done']} style={`left:${x(r.forecastStart)}%;top:${top + RH / 2}%`}></span>;
+                      if (r.summary) return <span class="xs__sum" style={`left:${x(r.forecastStart)}%;width:${xe(r.forecastFinish) - x(r.forecastStart)}%;top:${top + RH * 0.38}%`}></span>;
+                      const upd = r.id === APPROVAL.id;
                       return (
                         <>
-                          {r.bl && <span class="xs__bl" style={`left:${xw(r.bl[0])}%;width:${(r.bl[1] / WEEKS) * 100}%;top:${top + RH * 0.7}%`}></span>}
-                          <span class:list={['xs__task', r.crit && 'is-crit', r.id === UPDATED_ROW && 'is-upd seg']} style={`left:${xw(r.start)}%;width:${(r.dur / WEEKS) * 100}%;top:${top + RH * 0.2}%;--pct:${r.pct}${r.id === UPDATED_ROW ? ';--a:.58;--b:.68' : ''}`}><i></i></span>
+                          {r.baselineStart && <span class="xs__bl" style={`left:${x(r.baselineStart)}%;width:${xe(r.baselineFinish!) - x(r.baselineStart)}%;top:${top + RH * 0.7}%`}></span>}
+                          <span class:list={['xs__task', crit(r) && 'is-crit', upd && 'is-upd seg']} style={`left:${x(r.forecastStart)}%;width:${xe(r.forecastFinish) - x(r.forecastStart)}%;top:${top + RH * 0.2}%;--pct:${Math.round(r.actualPct * 100)}${upd ? `;--from:${APPROVAL.from};--to:${APPROVAL.to};--a:.58;--b:.68` : ''}`}><i></i></span>
                         </>
                       );
                     })}
-                    <span class="xs__dd" style={`left:${xw(DATA_WEEK)}%`}><b>Data date</b></span>
+                    <span class="xs__dd" style={`left:${x(DATA_DATE)}%`}><b>Data date {fmtDate(DATA_DATE)}</b></span>
                   </div>
                 </div>
-                <div class="xs__approve seg" style="--a:.52;--b:.58"><span>DR-2026-0912 · 3.2 Pipe rack PR-03</span><b>62% → 71%</b><em>{c.approved}</em></div>
+                <div class="xs__approve seg" style="--a:.52;--b:.58"><span>Daily report · {APPROVAL.id} {APPROVAL.name}</span><b>{APPROVAL.from}% → {APPROVAL.to}%</b><em>{c.approved}</em></div>
               </div>
             </div>
           </div>
@@ -80,11 +89,14 @@ const actual = SCURVE_ACTUAL.map((v, i) => `${i ? 'L' : 'M'}${px(i).toFixed(1)} 
       </div>
 
       <div class="xs__curve xp-card seg" style="--a:.74;--b:.86" dir="ltr">
-        <div class="xs__curve-h"><span>Progress — S-curve</span><b>41.8%</b><em>planned 44.0% · SPI 0.95</em></div>
-        <svg viewBox="0 0 580 270" aria-hidden="true">
-          {[0, 25, 50, 75, 100].map((v) => <line x1="40" x2="560" y1={py(v)} y2={py(v)} class="xs__gl" />)}
-          <path d={planned} class="xs__planned" />
-          <path d={actual} class="xs__actual seg draw" pathLength="1" style="--a:.8;--b:.94" />
+        <div class="xs__curve-h"><span>Progress — S-curve</span><b>{pct(STATS.actual, 'en')}%</b><em>planned {pct(STATS.planned, 'en')}% · SPI {num(STATS.spi, 'en', 2)}</em></div>
+        <svg viewBox="0 0 580 270" role="img" aria-label={`S-curve: actual ${pct(STATS.actual, 'en')}% against planned ${pct(STATS.planned, 'en')}% at ${fmtDate(DATA_DATE)}`}>
+          {[0, 0.25, 0.5, 0.75, 1].map((v) => <><line x1="52" x2="560" y1={cy(v)} y2={cy(v)} class="xs__gl" /><text x="44" y={cy(v) + 3} class="xs__ax" text-anchor="end">{v * 100}%</text></>)}
+          {months.filter((m) => m.m % 3 === 0).map((m) => <text x={cx(m.iso)} y="256" class="xs__ax" text-anchor="middle">{monthLabel(m.m, m.y)}</text>)}
+          <line x1={cx(DATA_DATE)} x2={cx(DATA_DATE)} y1="30" y2="236" class="xs__ddl" />
+          <path d={plannedPath} class="xs__planned" />
+          <path d={actualPath} class="xs__actual seg draw" pathLength="1" style="--a:.8;--b:.94" />
+          <g class="xs__legend"><line x1="60" x2="80" y1="18" y2="18" class="xs__planned" /><text x="86" y="21" class="xs__ax">Planned (baseline)</text><line x1="200" x2="220" y1="18" y2="18" class="xs__actual" /><text x="226" y="21" class="xs__ax">Actual</text><text x={cx(DATA_DATE) + 4} y="40" class="xs__ax xs__ax--dd">Data date</text></g>
         </svg>
       </div>
     </div>
@@ -97,14 +109,17 @@ const actual = SCURVE_ACTUAL.map((v, i) => `${i ? 'L' : 'M'}${px(i).toFixed(1)} 
 </section>
 
 <style>
-  .xs__copy { position: absolute; z-index: 4; inset-inline-start: max(5vw, 32px); top: 7vh; width: min(40vw, 560px); }
+  .xs__copy { position: absolute; z-index: 4; inset-inline-start: max(5vw, 32px); top: 7vh; width: min(38vw, 540px); }
+  /* a night scrim behind the headline: the window may pass under it without hurting the reading */
+  .xs__copy::before { content: ''; position: absolute; z-index: -1; inset: -8vh -10vw -6vh calc(-1 * max(5vw, 32px)); background: radial-gradient(ellipse 70% 70% at 30% 45%, rgba(3, 6, 8, .94) 40%, rgba(3, 6, 8, 0) 100%); pointer-events: none; }
   .xs__copy .xp-lead { margin-top: 18px; }
   /* the headline steps back once the camera starts working */
   .xs .xs__copy { opacity: calc(1 - clamp(0, calc((var(--p) - .18) / .08), 1)); }
   .xs__scene { position: absolute; inset: 0; display: grid; place-items: center; perspective: 1800px; }
   .xs__enter { transform: translate3d(calc((1 - var(--e)) * 14vw), calc((1 - var(--e)) * 18vh), 0) rotateX(calc((1 - var(--e)) * 24deg)) rotateY(calc((1 - var(--e)) * -16deg)) scale(calc(.62 + var(--e) * .18)); }
   .xs__recede { transform: translate3d(calc(var(--e) * -16vw), 0, 0) scale(calc(1 - var(--e) * .25)) rotateY(calc(var(--e) * 18deg)); opacity: calc(1 - var(--e) * .6); }
-  .xs__zoom { transform-origin: 66% 60%; transform: scale(calc(1 + var(--e) * 1.05)); }
+  /* while the headline is read the window waits to its right (and a little smaller); the zoom brings it to the centre */
+  .xs__zoom { transform-origin: 66% 60%; transform: translate3d(calc((1 - var(--e)) * 12vw * var(--dir)), calc((1 - var(--e)) * 4vh), 0) scale(calc(.86 + var(--e) * 1.19)); }
   .xs__pan { transform: translate3d(calc(var(--e) * -9%), calc(var(--e) * -6%), 0); }
   .xs__win { width: min(1500px, 86vw); aspect-ratio: 1720 / 1000; background: #09090b; border: 1px solid #3f3f46; border-radius: 14px; overflow: hidden; position: relative;
     font-family: "Inter Variable", system-ui, sans-serif; color: #fafafa; box-shadow: 0 60px 140px rgba(0, 0, 0, .65); display: flex; flex-direction: column; }
@@ -127,29 +142,33 @@ const actual = SCURVE_ACTUAL.map((v, i) => `${i ? 'L' : 'M'}${px(i).toFixed(1)} 
   .xs__links { position: absolute; inset: 0; width: 100%; height: 100%; }
   .xs__link { fill: none; stroke: #5b6660; stroke-width: 1; }
   .xs__link.is-crit { stroke: #db8780; stroke-width: 1.4; }
-  .xs__task { position: absolute; height: calc(100% / 34 * .45); border-radius: 3px; background: rgba(107, 140, 126, .35); }
+  .xs__task { position: absolute; height: calc(100% / var(--rows, 34) * .45); min-width: 2px; border-radius: 3px; background: rgba(107, 140, 126, .35); }
   .xs__task i { position: absolute; inset: 0; width: calc(var(--pct) * 1%); background: #6b8c7e; border-radius: 3px; }
   .xs__task.is-crit { background: rgba(219, 135, 128, .35); }
   .xs__task.is-crit i { background: #db8780; }
   .xs__task.is-upd { box-shadow: 0 0 calc(var(--t) * 18px) rgba(45, 212, 191, calc(var(--t) * .8)), 0 0 0 1px rgba(45, 212, 191, var(--t)); }
-  .xs__task.is-upd i { width: calc((62 + 9 * var(--e)) * 1%); background: color-mix(in srgb, #db8780, #2dd4bf calc(var(--e) * 70%)); }
-  .xs__bl { position: absolute; height: calc(100% / 34 * .14); background: #454b47; border-radius: 1px; }
-  .xs__sum { position: absolute; height: calc(100% / 34 * .24); background: #d4d4d8; border-radius: 1px; }
+  .xs__task.is-upd i { width: calc((var(--from) + (var(--to) - var(--from)) * var(--e)) * 1%); background: color-mix(in srgb, #db8780, #2dd4bf calc(var(--e) * 70%)); }
+  .xs__bl { position: absolute; height: calc(100% / var(--rows, 34) * .14); background: #454b47; border-radius: 1px; }
+  .xs__sum { position: absolute; height: calc(100% / var(--rows, 34) * .24); background: #d4d4d8; border-radius: 1px; }
   .xs__ms { position: absolute; width: .7%; aspect-ratio: 1; background: #a1a1aa; transform: translate(-50%, -50%) rotate(45deg); border-radius: 1px; }
   .xs__ms.is-crit { background: #db8780; }
+  .xs__ms.is-done { background: #6b8c7e; }
   .xs__dd { position: absolute; top: 0; bottom: 0; border-inline-start: 1.5px dashed #2bb9a1; }
   .xs__dd b { position: absolute; top: 2px; left: 4px; font-size: clamp(5px, .5vw, 9px); color: #2bb9a1; background: #0e2622; padding: 1px 4px; border-radius: 3px; white-space: nowrap; }
   .xs__approve { position: absolute; right: 3%; bottom: 6%; display: flex; flex-direction: column; gap: 2px; padding: 1% 1.4%; border-radius: 10px; font-size: clamp(7px, .7vw, 12px);
     background: rgba(15, 36, 24, .95); border: 1px solid #1e5a3a; color: #a1a1aa; opacity: var(--e); transform: translateY(calc((1 - var(--e)) * 12px)); }
   .xs__approve b { font-size: 1.6em; color: #2bb9a1; }
   .xs__approve em { font-style: normal; color: #4ade80; }
-  .xs__curve { position: absolute; inset-inline-end: 7vw; top: 50%; width: min(620px, 44vw); padding: 18px 20px 10px; opacity: var(--e);
+  .xs__curve { position: absolute; inset-inline-end: 13vw; top: 50%; width: min(620px, 44vw); padding: 18px 20px 10px; opacity: var(--e);
     transform: translate3d(calc((1 - var(--e)) * 8vw), calc(-50% + (1 - var(--e)) * 40px), 0) rotateY(calc((1 - var(--e)) * -18deg)); }
   .xs__curve-h { display: flex; align-items: baseline; gap: 12px; font-size: 13px; color: #a1a1aa; }
   .xs__curve-h b { font-size: 30px; color: #fafafa; letter-spacing: -.02em; }
   .xs__curve-h em { font-style: normal; color: #63636b; }
   .xs__curve svg { width: 100%; height: auto; }
   .xs__gl { stroke: #232724; }
+  .xs__ax { fill: #8b8b93; font-size: 10px; font-family: inherit; }
+  .xs__ax--dd { fill: #2bb9a1; }
+  .xs__ddl { stroke: #2bb9a1; stroke-dasharray: 3 3; stroke-width: 1; }
   .xs__planned { fill: none; stroke: #71899a; stroke-width: 1.6; stroke-dasharray: 5 5; }
   .xs__actual { fill: none; stroke: #2bb9a1; stroke-width: 2.6; }
   .xs__steps { position: absolute; inset-inline-start: max(5vw, 32px); bottom: 7vh; margin: 0; padding: 0; list-style: none; z-index: 4; }

@@ -1,0 +1,293 @@
+---
+/* Interactive schedule (website audit 1405/09/23 §9): right after the cinematic chapter, visitors use the schedule
+   themselves — outline levels, expand/collapse the WBS, select an activity for its dates, float, baseline variance and
+   logic, toggle baseline bars and the critical path, read the DCMA check. The data is the synthetic EPC project
+   calculated by PAX's own engine at build time (epc-model.ts); everything happens in the browser, nothing is sent.
+   Real controls (buttons with pressed/expanded state), readable without script (full table, all rows). */
+import type { Lang } from '../i18n/ui';
+import { ROWS, STATS, DCMA, DATA_DATE } from './epc-model';
+import { x, xe, months, monthLabel, pct, num, fmtDate } from './schedule-view';
+
+interface Props { lang: Lang; id: string }
+const { lang, id } = Astro.props;
+const T = {
+  en: { kicker: 'Try it', title: 'Explore the schedule yourself.', lead: 'The same project, calculated by the PAX scheduling engine. Open the WBS, select an activity, compare with the baseline.',
+    note: 'Synthetic EPC project · calculated by the PAX engine · nothing you do here leaves your browser', level: 'Outline level', all: 'All',
+    baseline: 'Baseline', critical: 'Critical path', logic: 'Logic', reset: 'Reset', progress: 'Progress', planned: 'planned', spi: 'SPI (progress)', forecast: 'Forecast finish',
+    vsBaseline: 'vs baseline', openCrit: 'Open critical activities', dcma: 'DCMA 14-point check', passed: 'passed', dataDate: 'Data date', pick: 'Select an activity to see its dates, float and logic.',
+    activity: 'Activity', pctCol: '%', floatCol: 'Float', status: 'Status', duration: 'Duration', days: 'working days', start: 'Start', finish: 'Finish', blStart: 'Baseline start', blFinish: 'Baseline finish',
+    variance: 'Finish variance', tf: 'Total float', preds: 'Predecessors', succs: 'Successors', none: 'none', actual: 'actual', expand: 'Expand', collapse: 'Collapse', close: 'Close', na: 'n/a',
+    st: { done: 'Done', 'complete-no-finish': 'Complete, no finish date', 'in-progress': 'In progress', late: 'Late', 'late-start': 'Late start', 'not-started': 'Not started' } as Record<string, string>,
+    checks: { logic: 'Logic', leads: 'Leads', lags: 'Lags', relTypes: 'Relationship types', hardConstraints: 'Hard constraints', highFloat: 'High float', negativeFloat: 'Negative float', highDuration: 'High duration', invalidDates: 'Invalid dates', resources: 'Resources', missed: 'Missed activities', criticalPath: 'Critical path test', cpli: 'CPLI', bei: 'BEI' } as Record<string, string>,
+    pass: 'pass', fail: 'fail', info: 'not assessed' },
+  fr: { kicker: 'À vous', title: 'Explorez le planning vous-même.', lead: 'Le même projet, calculé par le moteur de planification de PAX. Ouvrez l’OTP, sélectionnez une activité, comparez à la référence.',
+    note: 'Projet EPC fictif · calculé par le moteur PAX · rien de ce que vous faites ici ne quitte votre navigateur', level: 'Niveau d’OTP', all: 'Tout',
+    baseline: 'Référence', critical: 'Chemin critique', logic: 'Liens', reset: 'Réinitialiser', progress: 'Avancement', planned: 'prévu', spi: 'SPI (avancement)', forecast: 'Fin prévisionnelle',
+    vsBaseline: 'vs référence', openCrit: 'Activités critiques ouvertes', dcma: 'Contrôle DCMA en 14 points', passed: 'réussis', dataDate: 'Date d’état', pick: 'Sélectionnez une activité pour voir ses dates, sa marge et ses liens.',
+    activity: 'Activité', pctCol: '%', floatCol: 'Marge', status: 'Statut', duration: 'Durée', days: 'jours ouvrés', start: 'Début', finish: 'Fin', blStart: 'Début de référence', blFinish: 'Fin de référence',
+    variance: 'Écart de fin', tf: 'Marge totale', preds: 'Prédécesseurs', succs: 'Successeurs', none: 'aucun', actual: 'réel', expand: 'Déplier', collapse: 'Replier', close: 'Fermer', na: 's.o.',
+    st: { done: 'Terminée', 'complete-no-finish': 'Achevée, sans date de fin', 'in-progress': 'En cours', late: 'En retard', 'late-start': 'Début en retard', 'not-started': 'Non commencée' } as Record<string, string>,
+    checks: { logic: 'Logique', leads: 'Avances', lags: 'Décalages', relTypes: 'Types de liens', hardConstraints: 'Contraintes fortes', highFloat: 'Marge élevée', negativeFloat: 'Marge négative', highDuration: 'Durée élevée', invalidDates: 'Dates invalides', resources: 'Ressources', missed: 'Activités manquées', criticalPath: 'Test du chemin critique', cpli: 'CPLI', bei: 'BEI' } as Record<string, string>,
+    pass: 'réussi', fail: 'échec', info: 'non évalué' },
+  fa: { kicker: 'خودتان امتحان کنید', title: 'برنامه را خودتان بررسی کنید.', lead: 'همان پروژه، محاسبه‌شده با موتور برنامه‌ریزی PAX. ساختار شکست کار را باز کنید، فعالیتی را انتخاب کنید و با خط مبنا مقایسه کنید.',
+    note: 'پروژه‌ی EPC ساختگی · محاسبه با موتور PAX · هیچ کاری که این‌جا می‌کنید از مرورگر شما بیرون نمی‌رود', level: 'سطح ساختار', all: 'همه',
+    baseline: 'خط مبنا', critical: 'مسیر بحرانی', logic: 'ارتباط‌ها', reset: 'بازنشانی', progress: 'پیشرفت', planned: 'برنامه‌ای', spi: 'SPI (پیشرفت)', forecast: 'پایان پیش‌بینی‌شده',
+    vsBaseline: 'نسبت به خط مبنا', openCrit: 'فعالیت باز بحرانی', dcma: 'آزمون ۱۴ نقطه‌ای DCMA', passed: 'قبول', dataDate: 'تاریخ داده', pick: 'یک فعالیت را انتخاب کنید تا تاریخ‌ها، شناوری و ارتباط‌هایش را ببینید.',
+    activity: 'فعالیت', pctCol: '٪', floatCol: 'شناوری', status: 'وضعیت', duration: 'مدت', days: 'روز کاری', start: 'شروع', finish: 'پایان', blStart: 'شروع خط مبنا', blFinish: 'پایان خط مبنا',
+    variance: 'انحراف پایان', tf: 'شناوری کل', preds: 'پیش‌نیازها', succs: 'پس‌نیازها', none: 'ندارد', actual: 'واقعی', expand: 'باز کردن', collapse: 'بستن', close: 'بستن', na: '—',
+    st: { done: 'انجام‌شده', 'complete-no-finish': 'کامل، بدون تاریخ پایان', 'in-progress': 'در جریان', late: 'با تأخیر', 'late-start': 'شروع با تأخیر', 'not-started': 'شروع‌نشده' } as Record<string, string>,
+    checks: { logic: 'منطق', leads: 'تقدم منفی', lags: 'تأخیر زمانی', relTypes: 'نوع ارتباط', hardConstraints: 'قید سخت', highFloat: 'شناوری زیاد', negativeFloat: 'شناوری منفی', highDuration: 'مدت زیاد', invalidDates: 'تاریخ نامعتبر', resources: 'منابع', missed: 'فعالیت عقب‌افتاده', criticalPath: 'آزمون مسیر بحرانی', cpli: 'CPLI', bei: 'BEI' } as Record<string, string>,
+    pass: 'قبول', fail: 'رد', info: 'ارزیابی نشد' },
+}[lang];
+const kids = new Set(ROWS.map((r) => r.parent).filter(Boolean) as string[]);
+const open = (r: (typeof ROWS)[number]) => r.status !== 'done';
+const crit = (r: (typeof ROWS)[number]) => r.forecastCritical && open(r);
+const floatOf = (r: (typeof ROWS)[number]) => (r.summary || r.status === 'done' ? null : r.forecastFloat);
+/* compact data for the details panel */
+const data = Object.fromEntries(ROWS.map((r) => [r.id, {
+  n: r.name, s: r.status, d: r.durationDays, ms: r.milestone ? 1 : 0, sum: r.summary ? 1 : 0, fs: r.forecastStart, ff: r.forecastFinish, bs: r.baselineStart, bf: r.baselineFinish,
+  v: r.finishVariance, tf: floatOf(r), pp: Math.round(r.plannedPct * 1000) / 10, ap: Math.round(r.actualPct * 1000) / 10, p: r.preds, q: r.succs, c: crit(r) ? 1 : 0,
+}]));
+const varianceTxt = `${STATS.finishVariance > 0 ? '+' : ''}${num(STATS.finishVariance, lang)}`;
+---
+<section class="xsd" id={id} aria-labelledby={`${id}-h`} data-sched-demo>
+  <div class="xsd__head">
+    <p class="xp-kicker">{T.kicker}</p>
+    <h3 class="xsd__h" id={`${id}-h`}>{T.title}</h3>
+    <p class="xsd__lead">{T.lead}</p>
+  </div>
+
+  <dl class="xsd__kpis">
+    <div><dt>{T.progress}</dt><dd><b>{pct(STATS.actual, lang)}%</b><span>{T.planned} {pct(STATS.planned, lang)}%</span></dd></div>
+    <div><dt>{T.spi}</dt><dd><b>{num(STATS.spi, lang, 2)}</b></dd></div>
+    <div><dt>{T.forecast}</dt><dd><b dir="ltr">{fmtDate(STATS.forecastFinish)}</b><span>{varianceTxt} {lang === 'fa' ? 'روز' : lang === 'fr' ? 'j' : 'd'} {T.vsBaseline}</span></dd></div>
+    <div><dt>{T.openCrit}</dt><dd><b>{num(STATS.critical, lang)}</b></dd></div>
+    <div><dt>{T.dcma}</dt><dd><button type="button" class="xsd__dcma-btn" aria-expanded="false" aria-controls={`${id}-dcma`} data-dcma-toggle><b>{num(STATS.dcmaPass, lang)} / {num(STATS.dcmaApplicable, lang)}</b><span>{T.passed}</span></button></dd></div>
+    <div><dt>{T.dataDate}</dt><dd><b dir="ltr">{fmtDate(DATA_DATE)}</b></dd></div>
+  </dl>
+  <div class="xsd__dcma" id={`${id}-dcma`} hidden>
+    <ol>
+      {DCMA.map((c) => (
+        <li class:list={[c.pass === true && 'ok', c.pass === false && 'ko']}>
+          <span class="n">{num(c.n, lang)}</span><span class="k">{T.checks[c.key]}</span>
+          <span class="v" dir="ltr">{c.value === null ? '—' : c.kind === 'ratio' ? `${(c.value * 100).toFixed(1)}%` : c.kind === 'index' ? c.value.toFixed(2) : c.kind === 'test' ? (c.value ? '✓' : '✗') : String(c.value)}{c.threshold !== null && c.kind === 'ratio' ? ` ≤ ${(c.threshold * 100).toFixed(0)}%` : c.threshold !== null && c.kind === 'index' ? ` ≥ ${c.threshold.toFixed(2)}` : ''}</span>
+          <span class="r">{c.pass === true ? T.pass : c.pass === false ? T.fail : T.info}</span>
+        </li>
+      ))}
+    </ol>
+  </div>
+
+  <div class="xsd__bar" role="toolbar" aria-label={T.title}>
+    <span class="xsd__lbl" id={`${id}-lvl`}>{T.level}</span>
+    <div class="xsd__seg" role="group" aria-labelledby={`${id}-lvl`}>
+      {['1', '2', '3', 'all'].map((l) => <button type="button" data-level={l} aria-pressed={l === '2' ? 'true' : 'false'}>{l === 'all' ? T.all : num(Number(l), lang)}</button>)}
+    </div>
+    <button type="button" class="xsd__tg" data-toggle="baseline" aria-pressed="true"><i class="sw sw--bl"></i>{T.baseline}</button>
+    <button type="button" class="xsd__tg" data-toggle="critical" aria-pressed="true"><i class="sw sw--cr"></i>{T.critical}</button>
+    <button type="button" class="xsd__tg" data-toggle="logic" aria-pressed="true"><i class="sw sw--lg"></i>{T.logic}</button>
+    <button type="button" class="xsd__tg xsd__reset" data-reset>{T.reset}</button>
+  </div>
+
+  <div class="xsd__work">
+    <div class="xsd__scroll" dir="ltr" tabindex="0" aria-label={T.title}>
+      <table class="xsd__t" style={`--ddx:${x(DATA_DATE).toFixed(3)}%`}>
+        <thead><tr><th class="c-id">WBS</th><th class="c-n">{T.activity}</th><th class="c-p">{T.pctCol}</th><th class="c-f">{T.floatCol}</th>
+          <th class="c-g"><div class="xsd__months">{months.map((m) => <span style={`left:${x(m.iso)}%`}>{m.m % 3 === 0 ? monthLabel(m.m, m.y) : ""}</span>)}</div></th></tr></thead>
+        <tbody>
+          {ROWS.map((r) => (
+            <tr data-id={r.id} data-level={r.level} data-parent={r.parent ?? ''} class:list={[r.summary && 'is-sum', crit(r) && 'is-crit', r.milestone && 'is-ms']}>
+              <td class="c-id">{r.id}</td>
+              <td class="c-n"><span class="ind" style={`--lv:${r.level}`}>
+                {kids.has(r.id) ? <button type="button" class="tw" aria-expanded="true" aria-label={`${T.collapse} ${r.name}`} data-twist></button> : <span class="tw-sp"></span>}
+                <button type="button" class="nm" data-select aria-pressed="false">{r.name}</button></span></td>
+              <td class="c-p">{r.milestone ? '' : Math.round(r.actualPct * 100)}</td>
+              <td class="c-f">{floatOf(r) ?? ''}</td>
+              <td class="c-g"><div class="g">
+                {!r.summary && !r.milestone && r.baselineStart && <span class="bl" style={`left:${x(r.baselineStart)}%;width:${xe(r.baselineFinish!) - x(r.baselineStart)}%`}></span>}
+                {r.milestone ? <span class="ms" style={`left:${x(r.forecastStart)}%`}></span>
+                  : r.summary ? <span class="sm" style={`left:${x(r.forecastStart)}%;width:${xe(r.forecastFinish) - x(r.forecastStart)}%`}></span>
+                  : <span class="tk" style={`left:${x(r.forecastStart)}%;width:${xe(r.forecastFinish) - x(r.forecastStart)}%;--pct:${Math.round(r.actualPct * 100)}%`}><i></i></span>}
+              </div></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    <aside class="xsd__info" aria-live="polite" data-info>
+      <p class="xsd__empty">{T.pick}</p>
+    </aside>
+  </div>
+  <p class="xsd__note">{T.note}</p>
+  <script type="application/json" data-sched-json set:html={JSON.stringify({ rows: data, t: { status: T.status, duration: T.duration, days: T.days, start: T.start, finish: T.finish, blStart: T.blStart, blFinish: T.blFinish, variance: T.variance, tf: T.tf, preds: T.preds, succs: T.succs, none: T.none, planned: T.planned, actual: T.actual, expand: T.expand, collapse: T.collapse, na: T.na, st: T.st, pick: T.pick } })} />
+</section>
+
+<style>
+  .xsd { position: relative; padding: 14vh max(5vw, 24px) 12vh; padding-inline-end: max(5vw, 24px); background: linear-gradient(#030608, #070b0d 30%, #030608); border-top: 1px solid var(--xp-line); }
+  .xsd__head { max-width: 46rem; }
+  .xsd__h { margin: 10px 0 0; font-size: clamp(28px, 3.2vw, 48px); font-weight: 600; letter-spacing: -.03em; line-height: 1.08; color: var(--xp-fg); }
+  [dir="rtl"] .xsd__h { letter-spacing: 0; line-height: 1.3; }
+  .xsd__lead { margin: 14px 0 0; font-size: 17px; line-height: 1.55; color: #c4c4cc; }
+  .xsd__kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1px; margin: 36px 0 0; background: var(--xp-line); border: 1px solid var(--xp-line); border-radius: 14px; overflow: hidden; }
+  .xsd__kpis > div { background: #0a0e10; padding: 14px 16px; min-width: 0; }
+  .xsd__kpis dt { font-size: 12px; color: #a1a1aa; }
+  .xsd__kpis dd { margin: 6px 0 0; display: flex; flex-direction: column; gap: 2px; }
+  .xsd__kpis b { font-size: 22px; font-weight: 600; color: #fafafa; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+  .xsd__kpis span { font-size: 12px; color: #a1a1aa; }
+  .xsd__dcma-btn { all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 2px; border-radius: 6px; }
+  .xsd__dcma-btn b { color: #4ade80; text-decoration: underline; text-decoration-color: rgba(74, 222, 128, .4); text-underline-offset: 4px; }
+  .xsd__dcma-btn:focus-visible { outline: 2px solid var(--xp-beam); outline-offset: 4px; }
+  .xsd__dcma { margin-top: 10px; border: 1px solid var(--xp-line); border-radius: 12px; background: #0a0e10; padding: 10px 14px; }
+  .xsd__dcma ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; }
+  .xsd__dcma li { display: grid; grid-template-columns: 24px 1fr auto 72px; gap: 10px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid #15191b; font-size: 13px; color: #d4d4d8; }
+  .xsd__dcma .n { color: #71717a; font-variant-numeric: tabular-nums; } .xsd__dcma .v { color: #a1a1aa; font-variant-numeric: tabular-nums; }
+  .xsd__dcma .r { text-align: end; color: #a1a1aa; } .xsd__dcma .ok .r { color: #4ade80; } .xsd__dcma .ko .r { color: #f87171; }
+  .xsd__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 22px 0 12px; }
+  .xsd__lbl { font-size: 13px; color: #a1a1aa; margin-inline-end: 2px; }
+  .xsd__seg { display: inline-flex; padding: 3px; border-radius: 10px; background: #0f1416; border: 1px solid var(--xp-line); }
+  .xsd__seg button, .xsd__tg { font: inherit; font-size: 13px; color: #d4d4d8; background: transparent; border: 0; height: 36px; min-width: 40px; padding: 0 12px; border-radius: 8px; cursor: pointer; }
+  .xsd__seg button[aria-pressed="true"] { background: #1c2427; color: #fafafa; }
+  .xsd__tg { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--xp-line); height: 42px; border-radius: 999px; padding: 0 14px; }
+  .xsd__tg[aria-pressed="false"] { color: #71717a; } .xsd__tg[aria-pressed="false"] .sw { opacity: .3; }
+  .xsd__reset { margin-inline-start: auto; }
+  .xsd__seg button:focus-visible, .xsd__tg:focus-visible, .xsd__t button:focus-visible, .xsd__scroll:focus-visible { outline: 2px solid var(--xp-beam); outline-offset: 2px; }
+  .sw { display: inline-block; width: 16px; height: 6px; border-radius: 3px; }
+  .sw--bl { background: #454b47; height: 3px; } .sw--cr { background: #db8780; } .sw--lg { background: transparent; border: 1.5px solid #2dd4bf; }
+  .xsd__work { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 14px; align-items: start; }
+  .xsd__scroll { position: relative; max-height: 600px; overflow: auto; border: 1px solid var(--xp-line); border-radius: 14px; background: #09090b; overscroll-behavior: auto; }
+  .xsd__t { width: 100%; min-width: 1080px; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 12.5px; color: #d4d4d8; }
+  .xsd__t th { position: sticky; top: 0; z-index: 3; background: #0f1214; text-align: start; font-weight: 500; font-size: 12px; color: #a1a1aa; padding: 8px 8px; border-bottom: 1px solid #27272a; height: 34px; }
+  .xsd__t td { padding: 0 8px; height: 32px; border-bottom: 1px solid #141618; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-id { width: 104px; color: #71717a; font-variant-numeric: tabular-nums; } .c-n { width: 300px; } .c-p, .c-f { width: 46px; text-align: end; font-variant-numeric: tabular-nums; color: #a1a1aa; }
+  th.c-g, td.c-g { width: auto; padding: 0; position: relative; }
+  .xsd__t th.c-id, .xsd__t td.c-id { position: sticky; left: 0; z-index: 2; background: inherit; }
+  .xsd__t tbody tr { background: #09090b; }
+  .xsd__t td.c-id { background: #09090b; } .xsd__t th.c-id { z-index: 4; }
+  .is-sum td { font-weight: 600; color: #fafafa; }
+  .ind { display: flex; align-items: center; gap: 2px; padding-left: calc(var(--lv) * 14px); min-width: 0; }
+  .tw, .tw-sp { flex: none; width: 24px; height: 28px; }
+  .tw { border: 0; background: transparent; color: #a1a1aa; cursor: pointer; border-radius: 6px; position: relative; }
+  .tw::before { content: ''; position: absolute; left: 9px; top: 11px; width: 5px; height: 5px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); transition: transform .15s; }
+  .tw[aria-expanded="false"]::before { transform: rotate(-45deg); left: 7px; top: 12px; }
+  .nm { all: unset; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; padding: 6px 4px; border-radius: 5px; }
+  .nm:hover { color: #fff; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, .3); }
+  tr.is-sel td { background: rgba(45, 212, 191, .1) !important; } tr.is-sel .nm { color: #fff; }
+  tr.is-pred td, tr.is-succ td { background: rgba(45, 212, 191, .045); }
+  .xsd--logic tr.is-pred .c-id, .xsd--logic tr.is-succ .c-id { box-shadow: inset 3px 0 0 #2dd4bf; }
+  .xsd:not(.xsd--logic) tr.is-pred td, .xsd:not(.xsd--logic) tr.is-succ td { background: transparent; }
+  .xsd__months { position: relative; height: 18px; }
+  .xsd__months span { position: absolute; top: 0; font-size: 10.5px; color: #71717a; padding-left: 3px; border-inline-start: 1px solid #1d211f; height: 100%; }
+  /* the data date: one dashed-looking teal hairline through every row of the Gantt */
+  .g { position: relative; height: 32px; background: linear-gradient(90deg, transparent calc(var(--ddx) - .5px), rgba(43, 185, 161, .7) calc(var(--ddx) - .5px), rgba(43, 185, 161, .7) calc(var(--ddx) + .5px), transparent calc(var(--ddx) + .5px)); }
+  .g > span { position: absolute; }
+  .tk { top: 9px; height: 11px; border-radius: 3px; background: rgba(107, 140, 126, .32); min-width: 2px; }
+  .tk i { position: absolute; inset: 0; width: var(--pct); background: #6b8c7e; border-radius: 3px; }
+  .xsd--crit .is-crit .tk { background: rgba(219, 135, 128, .3); } .xsd--crit .is-crit .tk i { background: #db8780; }
+  .xsd--crit .is-crit .nm { color: #f8a9a3; }
+  .bl { top: 22px; height: 4px; border-radius: 1px; background: #454b47; }
+  .xsd:not(.xsd--bl) .bl { display: none; }
+  .sm { top: 12px; height: 7px; background: #d4d4d8; border-radius: 1px; }
+  .ms { top: 10px; width: 11px; height: 11px; margin-left: -5.5px; background: #a1a1aa; transform: rotate(45deg); border-radius: 1px; }
+  .xsd--crit .is-crit .ms { background: #db8780; }
+  .xsd__info { position: sticky; top: 90px; border: 1px solid var(--xp-line); border-radius: 14px; background: #0a0e10; padding: 18px; min-height: 220px; font-size: 13.5px; color: #d4d4d8; }
+  .xsd__info :global(.xsd__empty) { margin: 0; color: #a1a1aa; line-height: 1.55; }
+  .xsd__info :global(h4) { margin: 0 0 4px; font-size: 16px; color: #fafafa; line-height: 1.35; }
+  .xsd__info :global(.id) { font-size: 12px; color: #71717a; font-variant-numeric: tabular-nums; }
+  .xsd__info :global(.chip) { display: inline-block; margin-top: 10px; padding: 3px 8px; border-radius: 999px; font-size: 12px; background: #1c2427; color: #d4d4d8; }
+  .xsd__info :global(.chip.crit) { background: rgba(219, 135, 128, .16); color: #f8a9a3; }
+  .xsd__info :global(dl) { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 14px 0 0; }
+  .xsd__info :global(dt) { color: #a1a1aa; } .xsd__info dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; color: #fafafa; }
+  .xsd__info :global(.bars) { margin-top: 14px; display: grid; gap: 6px; }
+  .xsd__info :global(.bars div) { display: grid; grid-template-columns: 70px 1fr 44px; gap: 8px; align-items: center; font-size: 12px; color: #a1a1aa; }
+  .xsd__info :global(.bars i) { display: block; height: 6px; border-radius: 3px; background: #1c2427; position: relative; overflow: hidden; }
+  .xsd__info :global(.bars i b) { position: absolute; inset: 0; width: var(--w); background: #6b8c7e; border-radius: 3px; } .xsd__info .bars .pl b { background: #71899a; }
+  .xsd__info :global(h5) { margin: 16px 0 6px; font-size: 12px; font-weight: 500; color: #a1a1aa; }
+  .xsd__info :global(ul) { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+  .xsd__info :global(ul button) { font: inherit; font-size: 12px; color: #d4d4d8; background: #121719; border: 1px solid var(--xp-line); border-radius: 6px; padding: 5px 8px; cursor: pointer; min-height: 32px; }
+  .xsd__info :global(ul button:hover) { border-color: #2dd4bf; } .xsd__info ul button:focus-visible { outline: 2px solid var(--xp-beam); outline-offset: 2px; }
+  .xsd__note { margin: 14px 0 0; font-size: 13px; color: #a1a1aa; }
+  @media (min-width: 1024px) { .xsd { padding-inline-end: 150px; } } /* room for the chapter navigation on the side */
+  @media (max-width: 1100px) { .xsd__kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .xsd__work { grid-template-columns: 1fr; } .xsd__info { position: static; } }
+  @media (max-width: 640px) {
+    .xsd { padding: 10vh 16px 8vh; }
+    .xsd__kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .xsd__kpis b { font-size: 19px; }
+    .xsd__dcma ol { grid-template-columns: 1fr; }
+    .xsd__reset { margin-inline-start: 0; }
+    .xsd__scroll { max-height: 70svh; }
+    .xsd__t { min-width: 820px; } .c-n { width: 220px; } .c-id { width: 84px; }
+  }
+</style>
+
+<script>
+  type R = { n: string; s: string; d: number; ms: number; sum: number; fs: string; ff: string; bs: string | null; bf: string | null; v: number | null; tf: number | null; pp: number; ap: number; p: string[]; q: string[]; c: number };
+  for (const root of document.querySelectorAll<HTMLElement>('[data-sched-demo]')) {
+    const { rows: data, t } = JSON.parse(root.querySelector('[data-sched-json]')!.textContent!) as { rows: Record<string, R>; t: Record<string, string> & { st: Record<string, string> } };
+    const trs = [...root.querySelectorAll<HTMLTableRowElement>('tbody tr')];
+    const byId = new Map(trs.map((tr) => [tr.dataset.id!, tr]));
+    const expanded = new Map<string, boolean>();
+    const info = root.querySelector<HTMLElement>('[data-info]')!;
+    const levelBtns = [...root.querySelectorAll<HTMLButtonElement>('[data-level]')];
+    let selected: string | null = null;
+    const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+    const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const fd = (d: string | null) => { if (!d) return t.na; const [y, m, dd] = d.split('-').map(Number); return `${dd} ${MON[m - 1]} ${y}`; };
+
+    const visible = (tr: HTMLTableRowElement) => { let p = tr.dataset.parent; while (p) { if (expanded.get(p) === false) return false; p = byId.get(p)?.dataset.parent; } return true; };
+    const paint = () => {
+      for (const tr of trs) {
+        tr.hidden = !visible(tr);
+        const tw = tr.querySelector<HTMLButtonElement>('[data-twist]');
+        if (tw) { const open = expanded.get(tr.dataset.id!) !== false; tw.setAttribute('aria-expanded', String(open)); tw.setAttribute('aria-label', `${open ? t.collapse : t.expand} ${data[tr.dataset.id!].n}`); }
+      }
+    };
+    const setLevel = (l: string) => {
+      for (const tr of trs) if (tr.querySelector('[data-twist]')) expanded.set(tr.dataset.id!, l === 'all' || Number(tr.dataset.level) < Number(l));
+      levelBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.level === l)));
+      paint();
+    };
+    const reveal = (id: string) => { let p = byId.get(id)?.dataset.parent; while (p) { expanded.set(p, true); p = byId.get(p)?.dataset.parent; } paint(); };
+    const select = (id: string | null, scroll = false) => {
+      selected = id;
+      for (const tr of trs) { tr.classList.remove('is-sel', 'is-pred', 'is-succ'); tr.querySelector('[data-select]')!.setAttribute('aria-pressed', 'false'); }
+      if (!id) { info.innerHTML = `<p class="xsd__empty">${esc(t.pick)}</p>`; return; }
+      const r = data[id]; const tr = byId.get(id)!;
+      reveal(id);
+      tr.classList.add('is-sel'); tr.querySelector('[data-select]')!.setAttribute('aria-pressed', 'true');
+      const ids = (xs: string[]) => xs.map((s) => s.split(' ')[0]);
+      ids(r.p).forEach((p) => byId.get(p)?.classList.add('is-pred'));
+      ids(r.q).forEach((q) => byId.get(q)?.classList.add('is-succ'));
+      const list = (xs: string[]) => (xs.length ? `<ul>${xs.map((s) => { const [rid, rel] = s.split(' '); return `<li><button type="button" data-goto="${esc(rid)}">${esc(rid)} · ${esc(rel)}</button></li>`; }).join('')}</ul>` : `<p class="xsd__empty">${esc(t.none)}</p>`);
+      const v = r.v === null ? t.na : `${r.v > 0 ? '+' : ''}${r.v}`;
+      info.innerHTML = `<p class="id" dir="ltr">${esc(id)}</p><h4 dir="ltr">${esc(r.n)}</h4>
+        <span class="chip${r.c ? ' crit' : ''}">${esc(t.st[r.s] ?? r.s)}${r.c ? ' · CPM' : ''}</span>
+        <dl>${r.sum || r.ms ? '' : `<dt>${esc(t.duration)}</dt><dd>${r.d} ${esc(t.days)}</dd>`}
+          <dt>${esc(t.start)}</dt><dd dir="ltr">${fd(r.fs)}</dd><dt>${esc(t.finish)}</dt><dd dir="ltr">${fd(r.ff)}</dd>
+          <dt>${esc(t.blStart)}</dt><dd dir="ltr">${fd(r.bs)}</dd><dt>${esc(t.blFinish)}</dt><dd dir="ltr">${fd(r.bf)}</dd>
+          <dt>${esc(t.variance)}</dt><dd dir="ltr">${esc(v)}</dd>${r.tf === null ? '' : `<dt>${esc(t.tf)}</dt><dd dir="ltr">${r.tf}</dd>`}</dl>
+        ${r.ms ? '' : `<div class="bars"><div class="pl"><span>${esc(t.planned)}</span><i style="--w:${r.pp}%"><b></b></i><span dir="ltr">${r.pp}%</span></div><div><span>${esc(t.actual)}</span><i style="--w:${r.ap}%"><b></b></i><span dir="ltr">${r.ap}%</span></div></div>`}
+        ${r.sum ? '' : `<h5>${esc(t.preds)}</h5>${list(r.p)}<h5>${esc(t.succs)}</h5>${list(r.q)}`}`;
+      if (scroll) tr.scrollIntoView({ block: 'nearest' });
+    };
+    const toggle = (name: string, cls: string, on?: boolean) => {
+      const b = root.querySelector<HTMLButtonElement>(`[data-toggle="${name}"]`)!;
+      const v = on ?? b.getAttribute('aria-pressed') !== 'true';
+      b.setAttribute('aria-pressed', String(v)); root.classList.toggle(cls, v);
+    };
+
+    root.addEventListener('click', (e) => {
+      const el = (e.target as HTMLElement).closest<HTMLElement>('button');
+      if (!el || !root.contains(el)) return;
+      if (el.dataset.level) setLevel(el.dataset.level);
+      else if (el.hasAttribute('data-twist')) { const id = el.closest('tr')!.dataset.id!; expanded.set(id, expanded.get(id) === false); paint(); }
+      else if (el.hasAttribute('data-select')) { const id = el.closest('tr')!.dataset.id!; select(selected === id ? null : id); }
+      else if (el.dataset.goto) { select(el.dataset.goto, true); byId.get(el.dataset.goto)?.querySelector<HTMLButtonElement>('[data-select]')?.focus({ preventScroll: true }); }
+      else if (el.dataset.toggle === 'baseline') toggle('baseline', 'xsd--bl');
+      else if (el.dataset.toggle === 'critical') toggle('critical', 'xsd--crit');
+      else if (el.dataset.toggle === 'logic') toggle('logic', 'xsd--logic');
+      else if (el.hasAttribute('data-reset')) { setLevel('2'); select(null); toggle('baseline', 'xsd--bl', true); toggle('critical', 'xsd--crit', true); toggle('logic', 'xsd--logic', true); }
+      else if (el.hasAttribute('data-dcma-toggle')) { const box = root.querySelector<HTMLElement>(`#${el.getAttribute('aria-controls')}`)!; box.hidden = !box.hidden; el.setAttribute('aria-expanded', String(!box.hidden)); }
+    });
+    root.classList.add('xsd--bl', 'xsd--crit', 'xsd--logic');
+    setLevel('2');
+  }
+</script>

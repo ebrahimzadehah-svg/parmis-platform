@@ -25,13 +25,16 @@ test('modules join PAX Core one by one as the visitor scrolls, with their real d
   expect(p).toBeGreaterThan(0.9);
 });
 
-test('the schedule update fills from 62 % to 71 % at its point in the scroll', async ({ page }) => {
+test('the approved site progress fills its bar at its point in the scroll (values from the engine)', async ({ page }) => {
   await page.goto('/en/');
+  const ctl = page.locator('#xp-controls');
+  const [from, to] = await ctl.evaluate((el) => [el.dataset.updFrom, el.dataset.updTo]);
+  expect(Number(to) - Number(from)).toBe(9);
   const pct = page.locator('#xp-controls [data-upd-pct]');
   await go(page, 'xp-controls', 0.4);
-  await expect(pct).toHaveText('62');
+  await expect(pct).toHaveText(from!);
   await go(page, 'xp-controls', 0.75);
-  await expect(pct).toHaveText('71');
+  await expect(pct).toHaveText(to!);
 });
 
 test('chapter navigation: real links, current chapter marked, jumps to the chapter', async ({ page }) => {
@@ -90,4 +93,56 @@ test('scrolling is native: wheel not intercepted, no page-wide restyle, CSS and 
     return { css: Number(getComputedStyle(el).getPropertyValue('--p')), expected };
   });
   expect(Math.abs(r.css - r.expected)).toBeLessThan(0.01);
+});
+
+/* Website audit 1405/09/23 §9: the interactive schedule — real controls on the engine-calculated EPC project. */
+test('interactive schedule: outline levels, expand/collapse, select an activity, follow its logic, toggles, DCMA, reset', async ({ page }) => {
+  await page.goto('/en/');
+  const demo = page.locator('#xp-controls-try');
+  await demo.scrollIntoViewIfNeeded();
+  const visibleRows = () => demo.locator('tbody tr:not([hidden])').count();
+  const l2 = await visibleRows();
+  await demo.getByRole('button', { name: '3', exact: true }).click();
+  await expect(demo.getByRole('button', { name: '3', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  const l3 = await visibleRows();
+  expect(l3).toBeGreaterThan(l2);
+  await demo.getByRole('button', { name: 'All', exact: true }).click();
+  expect(await visibleRows()).toBe(await demo.locator('tbody tr').count());
+  await demo.getByRole('button', { name: '1', exact: true }).click();
+  expect(await visibleRows()).toBeLessThan(l2);
+  // expand one phase with its twist button
+  const eng = demo.getByRole('button', { name: 'Expand Engineering' });
+  await eng.click();
+  await expect(demo.getByRole('button', { name: 'Collapse Engineering' })).toHaveAttribute('aria-expanded', 'true');
+  await expect(demo.locator('tr[data-id="E.PI"]')).toBeVisible();
+  // select an activity (revealed through the WBS) and read the engine's figures
+  await demo.getByRole('button', { name: 'All', exact: true }).click();
+  await demo.locator('tr[data-id="C.30.20"] [data-select]').click();
+  const info = demo.locator('[data-info]');
+  await expect(info).toContainText('Steel erection PR-01…PR-05');
+  await expect(info).toContainText('Total float');
+  await expect(info).toContainText('Baseline finish');
+  await expect(demo.locator('tr[data-id="C.30.10"]')).toHaveClass(/is-pred/);
+  await info.getByRole('button', { name: /^C\.30\.30/ }).click();
+  await expect(info).toContainText('Rack piping erection');
+  await expect(demo.locator('tr[data-id="C.30.30"]')).toHaveClass(/is-sel/);
+  // toggles
+  const bl = demo.locator('tr[data-id="C.30.30"] .bl');
+  await expect(bl).toBeVisible();
+  await demo.getByRole('button', { name: 'Baseline' }).click();
+  await expect(bl).toBeHidden();
+  await demo.getByRole('button', { name: 'Critical path' }).click();
+  await expect(demo).not.toHaveClass(/xsd--crit/);
+  // DCMA list
+  const dcma = demo.locator('[data-dcma-toggle]');
+  await dcma.click();
+  await expect(dcma).toHaveAttribute('aria-expanded', 'true');
+  await expect(demo.locator('.xsd__dcma li')).toHaveCount(14);
+  // reset
+  await demo.getByRole('button', { name: 'Reset' }).click();
+  await expect(bl).toHaveCount(1);
+  await expect(demo).toHaveClass(/xsd--bl/);
+  await expect(demo).toHaveClass(/xsd--crit/);
+  await expect(info).toContainText('Select an activity');
+  expect(await visibleRows()).toBe(l2);
 });

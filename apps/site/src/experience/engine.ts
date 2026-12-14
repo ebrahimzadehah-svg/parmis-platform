@@ -66,10 +66,11 @@ export function initChapters(onActive?: (index: number) => void) {
       if (t > vh * 1.1 || t < -vh * 2) continue;
       media[k].style.setProperty('--m', clamp((vh - t) / (vh * 0.7)).toFixed(4));
     }
-    // the active chapter is the one crossing the middle of the screen
+    // the active chapter: the last one whose start has passed the middle of the screen (sections between chapters,
+    // such as the interactive schedule, belong to the chapter before them)
     const mid = y + vh / 2;
     let i = -1;
-    for (let k = 0; k < chapters.length; k++) if (top[k] <= mid && top[k] + height[k] > mid) { i = k; break; }
+    for (let k = 0; k < chapters.length; k++) if (top[k] <= mid) i = k;
     if (i !== -1 && i !== lastActive) { lastActive = i; onActive?.(i); }
   };
   const schedule = () => { if (!raf) raf = requestAnimationFrame(tick); };

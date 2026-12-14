@@ -20,8 +20,8 @@ export const XP = {
     },
     controls: {
       kicker: '03 · Enterprise project control', title: ['Control complexity.', 'Deliver with confidence.'],
-      lead: '1,846 activities on one schedule. Critical path, baselines and float are calculated — and progress arrives from site for approval.',
-      stats: [['1,846', 'activities'], ['212', 'on the critical path'], ['Rev.2', 'baseline'], ['0.95', 'SPI']],
+      lead: 'An EPC schedule of {n} activities and {r} relationships. PAX calculates the critical path, float, baseline variance and forecast — and progress arrives from site for approval.',
+      stats: ['activities', 'open on the critical path', 'baseline variance', 'SPI (progress)'],
       step: ['The whole schedule', 'Along the critical path', 'Progress from site, approved', 'Into the S-curve'],
       approved: 'Approved · schedule recalculated',
     },
@@ -52,8 +52,8 @@ export const XP = {
     },
     controls: {
       kicker: '03 · Pilotage de projet', title: ['Maîtrisez la complexité.', 'Livrez en confiance.'],
-      lead: '1 846 activités dans un même planning. Chemin critique, références et marges sont calculés — et l’avancement arrive du chantier pour approbation.',
-      stats: [['1 846', 'activités'], ['212', 'sur le chemin critique'], ['Rév.2', 'référence'], ['0,95', 'SPI']],
+      lead: 'Un planning EPC de {n} activités et {r} liens. PAX calcule le chemin critique, les marges, l’écart à la référence et la prévision — et l’avancement arrive du chantier pour approbation.',
+      stats: ['activités', 'ouvertes sur le chemin critique', 'écart à la référence', 'SPI (avancement)'],
       step: ['Tout le planning', 'Le long du chemin critique', 'Avancement du chantier, approuvé', 'Dans la courbe en S'],
       approved: 'Approuvé · planning recalculé',
     },
@@ -84,8 +84,8 @@ export const XP = {
     },
     controls: {
       kicker: '۰۳ · کنترل پروژه', title: ['پیچیدگی را مهار کنید.', 'با اطمینان تحویل دهید.'],
-      lead: '۱٬۸۴۶ فعالیت در یک برنامه. مسیر بحرانی، خط مبنا و شناوری محاسبه می‌شوند — و پیشرفت از کارگاه برای تأیید می‌رسد.',
-      stats: [['۱٬۸۴۶', 'فعالیت'], ['۲۱۲', 'روی مسیر بحرانی'], ['Rev.2', 'خط مبنا'], ['۰٫۹۵', 'SPI']],
+      lead: 'برنامه‌ی یک پروژه‌ی EPC با {n} فعالیت و {r} ارتباط. PAX مسیر بحرانی، شناوری، انحراف از خط مبنا و پیش‌بینی را محاسبه می‌کند — و پیشرفت از کارگاه برای تأیید می‌رسد.',
+      stats: ['فعالیت', 'باز روی مسیر بحرانی', 'انحراف از خط مبنا', 'SPI (پیشرفت)'],
       step: ['کل برنامه', 'در امتداد مسیر بحرانی', 'پیشرفت کارگاه، تأییدشده', 'به منحنی S'],
       approved: 'تأیید شد · برنامه دوباره محاسبه شد',
     },
