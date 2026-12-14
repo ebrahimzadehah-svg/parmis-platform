@@ -167,5 +167,23 @@ export class UnitsService {
     await trx.updateTable('inv_reservations').set((eb) => ({ state: 'released', updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
     return r;
   }
+  /* for work fronts (WF-3): the items kept by unit, by code (a cable size), and the units of a project's warehouses */
+  async trackedByCode(db: Kysely<any>, codes: string[]): Promise<Map<string, { id: string; code: string; unit: string }>> {
+    if (!codes.length) return new Map();
+    const rows = await db.selectFrom('inv_items').select(['id', 'code', 'unit']).where('code', 'in', [...new Set(codes.map((c) => c.trim().toUpperCase()))]).where('unit_tracked', '=', true).where('status', '=', 'active').execute() as Row[];
+    return new Map(rows.map((r) => [r.code as string, { id: fromBin(r.id), code: r.code as string, unit: r.unit as string }]));
+  }
+  async projectUnits(db: Kysely<any>, projectId: string, itemIds: string[]): Promise<UnitView[]> {
+    if (!itemIds.length) return [];
+    const whs = await db.selectFrom('inv_warehouses').select('id').where('project_id', '=', toBin(projectId)).where('status', '=', 'active').execute() as Row[];
+    const out: UnitView[] = [];
+    for (const i of itemIds) out.push(...await this.list(db, { warehouseIds: whs.map((w) => fromBin(w.id)), itemId: i }));
+    return out;
+  }
+  /* the reservations of an owner (a package), active */
+  async reservationsOf(db: Kysely<any>, owner: { module: string; type: string; id: string }) {
+    const rows = await db.selectFrom('inv_reservations').select(['id', 'unit_id', 'qty']).where('owner_module', '=', owner.module).where('owner_type', '=', owner.type).where('owner_id', '=', toBin(owner.id)).where('state', '=', 'active').execute() as Row[];
+    return rows.map((r) => ({ id: fromBin(r.id), unitId: fromBin(r.unit_id), qty: n(r.qty) }));
+  }
   async unitRow(db: Kysely<any>, id: string): Promise<Row | undefined> { return db.selectFrom('inv_units').selectAll().where('id', '=', toBin(id)).executeTakeFirst() as Promise<Row | undefined>; }
 }

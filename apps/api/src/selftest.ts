@@ -6382,7 +6382,7 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
    (UW-03/10), release blocked or at risk with a second person and never for an always-blocking constraint (UW-11), auto
    suspension and resumption (UW-12), the crew-week above 120% (UW-17), the split of blocked cells (9.7) */
 async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
-  const keys = ['site', 'engineering', 'project-controls', 'quality'];
+  const keys = ['site', 'engineering', 'project-controls', 'quality', 'inventory'];
   const prev = await mig.selectFrom('plat_modules').select(['key', 'availability']).where('key', 'in', keys).execute();
   for (const k of keys) if (!['beta', 'ga'].includes(String(prev.find((p) => p.key === k)?.availability))) await mig.updateTable('plat_modules').set({ availability: 'beta' }).where('key', '=', k).execute();
   const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
@@ -6642,6 +6642,49 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
         const nm = await tdbW.selectFrom('site_norms').select(['component_key', 'mh_per_cell', 'factor']).where('work_item_id', '=', toBin(w3)).execute();
         return { T, pk, qs: qs.map((x) => ({ ...x, component_id: x.component_id ? 'set' : null })), nm };
       })() }));
+
+    /* WF-3 (§6.1-6.4, §9.2): the cable schedule and the cutting plan on drums kept in inventory. Two drums (1,000 and
+       600 m) are received in the project's store; the schedule refuses a tag twice; revision 1 has K1..K5 (410, 330, 290,
+       260, 180 m, no slack, 1.5 m a tail); revision 2 lengthens K1, drops K5 and adds K6; the package of K1..K4 is planned
+       on both drums with all placed; who prepared it cannot approve it; approved by another it reserves each drum's length */
+    const { InventoryService } = await import('./modules/inventory/public-api');
+    const invS = app.get(InventoryService);
+    const { CablesService } = await import('./modules/site/application/cables.service');
+    const cabS = app.get(CablesService);
+    for (const [u, role, sc] of [[admin, 'inventory-manager', { type: 'company', id: null }], [admin, 'technical-office', { type: 'project', id: pA }]] as const) await company.assignRole(sys, { membershipId: mid(u), roleKey: role, scope: sc as never, reason: 'selftest' }, admin);
+    const { id: cabItem } = await invS.saveItem(ctxOf(admin), null, { code: 'CAB-4X16', name: 'Cable 4x16', unit: 'm', unitTracked: true });
+    const { id: whP } = await invS.saveWarehouse(ctxOf(admin), null, { legalEntityId: le, projectId: pA, code: 'WF-ST', name: 'Site store', kind: 'site' });
+    const rc = await invS.createDocument(ctxOf(admin), { warehouseId: whP, kind: 'receipt', docDate: T, reason: 'Cable drums', lines: [{ itemId: cabItem, qty: 1600, unitCost: 5, units: { in: [{ serial: 'DRUM-A', qty: 1000 }, { serial: 'DRUM-B', qty: 600 }] } }] });
+    await invS.post(ctxOf(admin), rc.id, (await invS.document(ctxOf(admin), rc.id)).document.version);
+    const w5 = uuidv7();
+    await site.saveItems(ctxOf(sm), pA, { items: [
+      { id: w1, number: 'C-100', title: 'Cable pulling, unit 100', unit: 'm', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w2, number: 'C-200', title: 'Cable pulling, unit 200', unit: 'm', quantity: null, activityId: aWork, weight: 1, unitId: null, active: true },
+      { id: w3, number: 'C-300', title: 'Cable pulling by tag', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w4, number: 'C-400', title: 'Tray and pulling by tag', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w5, number: 'C-500', title: 'Power cables', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+    ] } as never);
+    await site.saveComponents(ctxOf(sm), pA, w5, { trackedBy: 'tag', components: [] });
+    const flat = { slack: 0, tailFrom: 1.5, tailTo: 1.5 };
+    const row = (tag: string, design: number) => ({ tag, size: 'CAB-4X16', design });
+    const dupTag = await slug(cabS.importSchedule(ctxOf(to), pA, { workItemId: w5, rows: [row('K1', 410), row('K1', 330)], rules: flat }));
+    const rev1 = await cabS.importSchedule(ctxOf(to), pA, { workItemId: w5, docRef: 'EL-CS-001 rev A', rows: [row('K1', 410), row('K2', 330), row('K3', 290), row('K4', 260), row('K5', 180)], rules: flat });
+    const rev2 = await cabS.importSchedule(ctxOf(to), pA, { workItemId: w5, docRef: 'EL-CS-001 rev B', rows: [row('K1', 420), row('K2', 330), row('K3', 290), row('K4', 260), row('K6', 100)] });
+    const list = await cabS.cables(ctxOf(to), pA, w5);
+    const p14 = await wf.createPackage(ctxOf(to), pA, { title: 'Power cables, route 1', crewId: crew.id, weekStart: T });
+    await wf.setScope(ctxOf(to), p14.id, { cells: ['K1', 'K2', 'K3', 'K4'].map((k) => ({ workItemId: w5, componentId: null, placeKey: k })), expectedVersion: 1 });
+    const prop = await cabS.proposePlan(ctxOf(to), p14.id);
+    const saved = await cabS.savePlan(ctxOf(to), p14.id);
+    const pv = (await cabS.plans(ctxOf(to), p14.id)).items[0]!;
+    const selfApprove = await slug(cabS.approvePlan(ctxOf(to), saved.id, { expectedVersion: pv.version }));
+    const appr = await cabS.approvePlan(ctxOf(admin), saved.id, { expectedVersion: pv.version });
+    const drums = (await invS.unitsOf(ctxOf(admin), { warehouseId: whP, itemId: cabItem })).items;
+    record('work fronts (WF-3, 6.1-6.4): a tag twice is refused; revision 2 lengthens K1, drops K5 and adds K6 (cut length 103 with the kept rules); K1..K4 (423, 333, 293, 263 m) are planned on the two drums with none left over; who prepared the plan cannot approve it; approved by another, each drum reserves its length for the package',
+      dupTag === 'schedule-errors' && rev1.revision === 1 && rev2.revision === 2 && rev2.diff.added.join() === 'K6' && rev2.diff.removed.map((x) => x.tag).join() === 'K5' && rev2.diff.changed.map((x) => x.tag).join() === 'K1'
+        && list.items.find((c) => c.tag === 'K6')?.cutLength === 103 && list.items.find((c) => c.tag === 'K5')?.active === false
+        && prop.plan.unplaced.length === 0 && prop.plan.drums.reduce((t, d) => t + d.used, 0) === 423 + 333 + 293 + 263 && selfApprove === 'permission-denied' && appr.reservations === prop.plan.drums.length
+        && drums.reduce((t, d) => t + d.reserved, 0) === 1312,
+      JSON.stringify({ dupTag, rev2: rev2.diff, plan: prop.plan, selfApprove, appr, drums: drums.map((d) => [d.serial, d.left, d.reserved, d.free]) }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

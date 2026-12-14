@@ -7,6 +7,7 @@ import { Authenticated } from '../../../kernel/access';
 import { Ctx } from '../../../kernel/request-context';
 import { ZodPipe } from '../../../kernel/validation';
 import { WorkFrontsService } from '../application/work-fronts.service';
+import { CablesService } from '../application/cables.service';
 
 const uuid = z.string().uuid();
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -16,12 +17,27 @@ const kind = z.enum(['drawings', 'materials-list', 'materials', 'tools', 'scaffo
 
 @Controller('site')
 export class WorkFrontsController {
-  constructor(@Inject(WorkFrontsService) private readonly wf: WorkFrontsService) {}
+  constructor(@Inject(WorkFrontsService) private readonly wf: WorkFrontsService, @Inject(CablesService) private readonly cab: CablesService) {}
 
   @Get('projects/:id/work-fronts') @Authenticated()
   board(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Query(new ZodPipe(z.strictObject({ from: date, weeks: z.coerce.number().int().min(1).max(12).default(4) }))) q: { from: string; weeks: number }) { return this.wf.board(ctx, id, q); }
   @Post('projects/:id/work-fronts/evaluate') @Authenticated() @HttpCode(200)
   evaluate(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.wf.evaluate(ctx, id); }
+  /* WF-3: the cable schedule (import a revision, read it) and a package's cutting plan (propose, prepare, approve) */
+  @Post('projects/:id/cables/import') @Authenticated() @HttpCode(201)
+  importCables(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ workItemId: uuid, docRef: text(120).nullable().optional(),
+    rows: z.array(z.strictObject({ tag: z.string().trim().min(1).max(80), from: text(80).nullable().optional(), to: text(80).nullable().optional(), size: z.string().trim().min(1).max(40), route: text(300).nullable().optional(), system: text(80).nullable().optional(), design: z.number().min(0).max(100_000) })).min(1).max(5000),
+    rules: z.strictObject({ slack: z.number().min(0).max(0.5).optional(), tailFrom: z.number().min(0).max(50).optional(), tailTo: z.number().min(0).max(50).optional(), minRemnant: z.number().min(0).max(1000).optional(), longestDrum: z.number().positive().max(100_000).optional() }).nullable().optional() }))) b: Parameters<CablesService['importSchedule']>[2]) { return this.cab.importSchedule(ctx, id, b); }
+  @Get('projects/:id/cables') @Authenticated()
+  cables(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Query(new ZodPipe(z.strictObject({ workItemId: uuid }))) q: { workItemId: string }) { return this.cab.cables(ctx, id, q.workItemId); }
+  @Get('work-packages/:id/cut-plan') @Authenticated()
+  proposePlan(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.cab.proposePlan(ctx, id); }
+  @Get('work-packages/:id/cut-plans') @Authenticated()
+  plans(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.cab.plans(ctx, id); }
+  @Post('work-packages/:id/cut-plans') @Authenticated() @HttpCode(201)
+  savePlan(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.cab.savePlan(ctx, id); }
+  @Post('cut-plans/:id/approve') @Authenticated() @HttpCode(200)
+  approvePlan(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ expectedVersion: version, reason: text(500).nullable().optional() }))) b: { expectedVersion: number; reason?: string | null }) { return this.cab.approvePlan(ctx, id, b); }
   /* WF-2: norms, the weekly proposal, and the technical office's decision on a proposed package */
   @Get('projects/:id/norms') @Authenticated()
   norms(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.wf.norms(ctx, id); }
