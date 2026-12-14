@@ -393,7 +393,7 @@ export class WorkFrontsService {
     };
   }
   private view(p: Row) {
-    return { id: fromBin(p.id), code: p.code as string, title: p.title as string, discipline: (p.discipline ?? null) as string | null, crewId: p.crew_id ? fromBin(p.crew_id) : null, weekStart: day(p.week_start), status: p.status as string, suspended: Boolean(p.suspended), suspendedReason: (p.suspended_reason ?? null) as string | null, atRisk: Boolean(p.at_risk), estMh: p.est_mh === null ? null : n(p.est_mh), rev: Number(p.rev), version: Number(p.version) };
+    return { id: fromBin(p.id), projectId: fromBin(p.project_id), code: p.code as string, title: p.title as string, discipline: (p.discipline ?? null) as string | null, crewId: p.crew_id ? fromBin(p.crew_id) : null, weekStart: day(p.week_start), status: p.status as string, suspended: Boolean(p.suspended), suspendedReason: (p.suspended_reason ?? null) as string | null, atRisk: Boolean(p.at_risk), estMh: p.est_mh === null ? null : n(p.est_mh), rev: Number(p.rev), version: Number(p.version) };
   }
   async card(ctx: RequestContext, packageId: string) {
     const db = this.db(ctx);

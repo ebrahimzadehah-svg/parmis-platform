@@ -20,6 +20,7 @@ import { LookaheadPage } from './schedule/lookahead';
 import { ProposalsPage } from './schedule/proposals';
 import { FormsRegister } from './forms/register';
 import { SitePage } from './site/site';
+import { WorkFrontsBoard } from './work-fronts/work-fronts';
 import { HsePage } from './hse/hse';
 import { QualityPage } from './quality/quality';
 import { PHASES as CONTRACT_SCOPE, ScheduleWorkspace, type ScheduleData } from './schedule/workspace';
@@ -60,6 +61,7 @@ export function ProjectPage({ id }: { id: string }) {
             {pages.some((pg) => pg.path === 'progress') && <TabsContent value="progress"><ProposalsPage projectId={id} /></TabsContent>}
             {pages.some((pg) => pg.path === 'changes') && <TabsContent value="changes"><ChangesPage projectId={id} /></TabsContent>}
             {pages.some((pg) => pg.path === 'daily') && <TabsContent value="daily"><SitePage projectId={id} /></TabsContent>}
+            {pages.some((pg) => pg.path === 'fronts') && <TabsContent value="fronts"><WorkFrontsBoard projectId={id} /></TabsContent>}
             {pages.some((pg) => pg.path === 'hse') && <TabsContent value="hse"><HsePage projectId={id} projectCode={p.code} /></TabsContent>}
             {pages.some((pg) => pg.path === 'quality') && <TabsContent value="quality"><QualityPage kind="projects" id={id} /></TabsContent>}
             {pages.some((pg) => pg.path === 'report') && <TabsContent value="report"><ReportPage projectId={id} project={{ code: p.code, name: p.name }} /></TabsContent>}

@@ -58,6 +58,7 @@ const ComposerPage = lazy(() => import('./pages/correspondence/composer').then((
 import { InventoryDocumentPage, InventoryPage, StockCardPage, WarehousePage } from './pages/inventory/inventory';
 import { OrderPage, ProcurementPage, RequisitionPage } from './pages/procurement/procurement';
 import { EquipmentPage, MachinePage } from './pages/equipment/equipment';
+import { WorkPackagePage } from './pages/work-fronts/work-fronts';
 import { EngDocumentPage } from './pages/engineering/document';
 import { EngTransmittalPage } from './pages/engineering/transmittal';
 import { IncomingPage, PackagePage } from './pages/engineering/vendor';
@@ -168,6 +169,8 @@ function Router() {
           }
           /* equipment P0: machines and a machine's card */
           case 'equipment': return second ? <MachinePage key={second} id={second} /> : <EquipmentPage />;
+          /* work fronts WF-1: a work package's card */
+          case 'wp': return second ? <WorkPackagePage key={second} id={second} /> : null;
           /* procurement P0: requisitions and orders */
           case 'procurement': {
             const rid = route.segments[2];

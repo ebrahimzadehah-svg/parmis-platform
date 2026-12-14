@@ -25,6 +25,8 @@ export const BUSINESS_MODULES: WebModule[] = [
   ] },
   { key: 'site', icon: HardHat, scope: 'project', pages: [
     { path: 'daily', labelKey: 'site', permission: ['site.report.create', 'site.report.view', 'site.report.approve', 'site.settings.manage'], scope: 'project' },
+    /* work fronts (WF-1): the technical office's packages, crews and readiness */
+    { path: 'fronts', labelKey: 'wf', permission: ['site.workfront.view', 'site.workfront.plan'], scope: 'project' },
   ] },
   { key: 'engineering', icon: FileText, scope: 'hybrid', pages: [] },
   { key: 'correspondence', icon: Mail, scope: 'hybrid', pages: [] },

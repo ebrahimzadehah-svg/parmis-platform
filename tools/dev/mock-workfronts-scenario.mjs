@@ -1,0 +1,87 @@
+/* Work fronts WF-1a, development only, synthetic data only: crews, work packages, scope cells, readiness constraints,
+   release (blocked, at risk by another), suspension and resumption, move with the 120% reason, split, close — with the
+   real domain rules (@pax/domain work-fronts.ts). The role is switched with POST /__e2e/wf/role {role: 'planner' |
+   'manager'} (the planner plans; the site manager also decides a risk). Reset: POST /__e2e/wf/reset. */
+import { dom } from './mock-incident-scenario.mjs';
+
+const P1 = '0193aaaa-0000-7000-8000-000000000101';
+const W1 = 'wi-1';
+let S; let seq;
+const nid = (p) => `${p}-${(++seq).toString().padStart(4, '0')}`;
+const body = (raw) => { try { return JSON.parse(raw || '{}'); } catch { return {}; } };
+const problem = (status, slug, title, issues = []) => [status, { type: `https://pax/problems/${slug}`, title, status, slug, errors: issues.map((m) => ({ path: 'package', message: m })) }];
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const me = () => (S.role === 'manager' ? 'u-manager' : 'u-planner');
+const cell = (k) => ({ workItemId: W1, componentId: null, placeKey: k, cellKey: `${W1}|-|${k}`, estMh: 14 });
+function fresh() {
+  seq = 0;
+  S = { role: 'planner',
+    crews: [{ id: 'cr-1', code: 'C1', name: 'اکیپ کابل ۱', discipline: 'electrical', members: 6, weekHours: 44, availability: 0.85, version: 1 }],
+    packages: [
+      { id: 'wp-1', projectId: P1, code: 'WF-0001', title: 'کابل‌کشی واحد ۱۰۰، مسیر ۱', discipline: 'electrical', crewId: 'cr-1', weekStart: today(), status: 'preparing', suspended: false, suspendedReason: null, atRisk: false, estMh: 280, rev: 1, version: 1, riskRequestedBy: null, riskReason: null,
+        cells: Array.from({ length: 20 }, (_, i) => cell(`C${i + 1}`)) },
+      { id: 'wp-2', projectId: P1, code: 'WF-0002', title: 'سینی‌کشی ردیف ۳', discipline: 'electrical', crewId: 'cr-1', weekStart: today(), status: 'released', suspended: false, suspendedReason: null, atRisk: false, estMh: 60, rev: 2, version: 3, riskRequestedBy: null, riskReason: null, cells: [cell('T3')] },
+    ],
+    constraints: [{ id: 'k-1', packageId: 'wp-1', kind: 'scaffold', title: 'داربست مسیر ۵', source: 'manual', mandatory: true, alwaysBlocking: false, state: 'manual-unconfirmed', evidence: null, validUntil: null, cells: [`${W1}|-|C7`, `${W1}|-|C15`], version: 1 }],
+  };
+}
+fresh();
+const domC = (c) => ({ id: c.id, kind: c.kind, mandatory: c.mandatory, green: c.state === 'green', state: c.state, alwaysBlocking: c.alwaysBlocking, cells: c.cells });
+const consOf = (p) => S.constraints.filter((c) => c.packageId === p.id);
+const capacity = (c) => dom.crewCapacity(c.members, c.weekHours, c.availability);
+const view = (p) => { const r = dom.packageReadiness(consOf(p).map(domC), p.weekStart ?? today(), today());
+  const { cells, ...rest } = p; return { ...rest, cells: cells.length, ready: r.ready, openConstraints: r.blocking.length, lateConstraints: r.late.length }; };
+const evaluate = (p) => {
+  for (const c of consOf(p)) if (c.source === 'manual' && c.state !== 'not-applicable') c.state = dom.manualState({ confirmed: c.state === 'green' || c.state === 'red', validUntil: c.validUntil }, today()) === 'red' ? 'red' : c.state;
+  const cs = consOf(p).map(domC);
+  if (!p.suspended && dom.mustSuspend(p.status, cs)) { p.suspended = true; p.suspendedCause = 'auto'; p.suspendedReason = consOf(p).find((c) => c.mandatory && !dom.isMet(domC(c)))?.title ?? null; p.version += 1; }
+  else if (dom.autoResume({ suspended: p.suspended, cause: p.suspendedCause ?? null, atRisk: p.atRisk, constraints: cs })) { p.suspended = false; p.suspendedReason = null; p.version += 1; }
+};
+const held = (p) => S.packages.filter((x) => x.id !== p.id && dom.HOLDS_SCOPE.includes(x.status)).flatMap((x) => x.cells.map((c) => ({ packageId: x.code, cell: { workItemId: c.workItemId, componentId: c.componentId, key: c.placeKey } })));
+
+export function workFrontsRoutes() {
+  return [
+    ['POST', /^\/__e2e\/wf\/reset$/, () => { fresh(); return [204, null]; }],
+    ['POST', /^\/__e2e\/wf\/role$/, (u, raw) => { S.role = body(raw).role; return [204, null]; }],
+    ['GET', /^\/site\/projects\/[^/]+\/work-fronts/, () => [200, { crews: S.crews.map((c) => ({ ...c, capacity: capacity(c) })), packages: S.packages.filter((p) => !['closed', 'cancelled'].includes(p.status)).map(view),
+      kpi: { atRisk: S.packages.filter((p) => p.atRisk).length, suspended: S.packages.filter((p) => p.suspended).length, lateConstraints: S.packages.map(view).reduce((t, p) => t + p.lateConstraints, 0), riskPending: S.packages.filter((p) => p.status === 'risk-pending').length },
+      today: today(), can: { plan: true, risk: S.role === 'manager' } }]],
+    ['POST', /^\/site\/projects\/[^/]+\/crews$/, (u, raw) => { const b = body(raw); const c = { id: nid('cr'), code: b.code.toUpperCase(), name: b.name, discipline: b.discipline ?? null, members: b.members, weekHours: b.weekHours ?? 44, availability: b.availability ?? 0.85, version: 1 }; S.crews.push(c); return [201, { id: c.id }]; }],
+    ['POST', /^\/site\/projects\/[^/]+\/work-packages$/, (u, raw) => { const b = body(raw); const p = { id: nid('wp'), projectId: P1, code: `WF-${String(S.packages.length + 1).padStart(4, '0')}`, title: b.title, discipline: b.discipline ?? null, crewId: b.crewId ?? null, weekStart: b.weekStart ?? null, status: 'preparing', suspended: false, suspendedReason: null, atRisk: false, estMh: b.estMh ?? null, rev: 1, version: 1, riskRequestedBy: null, riskReason: null, cells: [] }; S.packages.push(p); return [201, { id: p.id, code: p.code }]; }],
+    ['GET', /^\/site\/work-packages\/[^/]+$/, (u) => { const p = S.packages.find((x) => x.id === u.split('/')[3]); if (!p) return problem(404, 'not-found', 'Not found');
+      const r = dom.packageReadiness(consOf(p).map(domC), p.weekStart ?? today(), today());
+      return [200, { package: (({ cells, ...rest }) => rest)(p), cells: p.cells.map((c, i) => ({ id: `c${i}`, ...c })), constraints: consOf(p).map((c) => { const row = r.rows.find((x) => x.id === c.id); return { ...c, due: row.due, late: row.late }; }), ready: r.ready, today: today(), can: { plan: true, risk: S.role === 'manager' } }]; }],
+    ['PUT', /^\/site\/work-packages\/[^/]+\/scope$/, (u, raw) => { const p = S.packages.find((x) => x.id === u.split('/')[3]); const b = body(raw); if (p.status !== 'preparing') return problem(409, 'invalid-state', 'Only while preparing', ['invalid-state']);
+      p.cells = b.cells.map((c) => ({ workItemId: c.workItemId, componentId: c.componentId ?? null, placeKey: c.placeKey, cellKey: `${c.workItemId}|${c.componentId ?? '-'}|${c.placeKey}`, estMh: c.estMh ?? null })); p.estMh = p.cells.reduce((t, c) => t + (c.estMh ?? 0), 0) || p.estMh; p.version += 1; return [200, { cells: p.cells.length }]; }],
+    ['POST', /^\/site\/work-packages\/[^/]+\/constraints$/, (u, raw) => { const p = S.packages.find((x) => x.id === u.split('/')[3]); const b = body(raw); const c = { id: nid('k'), packageId: p.id, kind: b.kind, title: b.title, source: 'manual', mandatory: b.mandatory !== false, alwaysBlocking: !!b.alwaysBlocking, state: 'manual-unconfirmed', evidence: null, validUntil: b.validUntil ?? null, cells: b.cells ?? null, version: 1 }; S.constraints.push(c); evaluate(p); return [201, { id: c.id }]; }],
+    ['POST', /^\/site\/work-package-constraints\/[^/]+\/confirm$/, (u, raw) => { const c = S.constraints.find((x) => x.id === u.split('/')[3]); const b = body(raw);
+      if (b.confirmed && !b.notApplicable && !(b.reference ?? '').trim()) return problem(400, 'validation', 'Confirm with its evidence');
+      c.state = dom.manualState({ confirmed: b.confirmed, validUntil: b.validUntil ?? null, notApplicable: b.notApplicable }, today()); c.evidence = { reference: b.reference ?? null }; c.validUntil = b.validUntil ?? null; c.version += 1;
+      evaluate(S.packages.find((x) => x.id === c.packageId)); return [200, { state: c.state }]; }],
+    ['POST', /^\/site\/work-packages\/[^/]+\/release$/, (u) => { const p = S.packages.find((x) => x.id === u.split('/')[3]);
+      const issue = dom.releaseIssue({ constraints: consOf(p).map(domC), actor: me() }); if (issue) return problem(409, 'not-ready', 'A mandatory constraint is not met', [issue]);
+      const clash = dom.scopeClashes(p.cells.map((c) => ({ workItemId: c.workItemId, componentId: c.componentId, key: c.placeKey })), held(p), null); if (clash.length) return problem(409, 'scope-taken', `Held by ${clash[0].packageId}`, ['scope-taken']);
+      p.status = 'released'; p.rev += 1; p.version += 1; return [200, { status: 'released' }]; }],
+    ['POST', /^\/site\/work-packages\/[^/]+\/risk$/, (u, raw) => { const p = S.packages.find((x) => x.id === u.split('/')[3]); const b = body(raw);
+      const issue = dom.releaseIssue({ constraints: consOf(p).map(domC), atRisk: { reason: b.reason, approver: '__pending__' }, actor: me() });
+      if (issue === 'always-blocking') return problem(409, 'always-blocking', 'Never released, not even at risk', ['always-blocking']);
+      if (issue === 'reason') return problem(400, 'validation', 'Give the reason for the risk (at least 20 characters)');
+      p.status = 'risk-pending'; p.riskReason = b.reason; p.riskRequestedBy = me(); p.version += 1; return [200, { status: 'risk-pending' }]; }],
+    ['POST', /^\/site\/work-packages\/[^/]+\/risk\/decide$/, (u, raw) => { const p = S.packages.find((x) => x.id === u.split('/')[3]); const b = body(raw);
+      if (S.role !== 'manager' || p.riskRequestedBy === me()) return problem(403, 'permission-denied', 'Who asked does not decide');
+      if (!b.approve) { p.status = 'preparing'; p.riskReason = null; p.version += 1; return [200, { status: 'preparing' }]; }
+      p.status = 'released'; p.atRisk = true; p.rev += 1; p.version += 1; return [200, { status: 'released' }]; }],
+    ['POST', /^\/site\/work-packages\/[^/]+\/resume$/, (u) => { const p = S.packages.find((x) => x.id === u.split('/')[3]); if (consOf(p).some((c) => c.mandatory && !dom.isMet(domC(c)))) return problem(409, 'not-ready', 'Still not met', ['not-ready']); p.suspended = false; p.version += 1; return [200, { status: p.status }]; }],
+    ['POST', /^\/site\/work-packages\/[^/]+\/move$/, (u, raw) => { const p = S.packages.find((x) => x.id === u.split('/')[3]); const b = body(raw);
+      if (b.crewId && b.weekStart) { const crew = S.crews.find((c) => c.id === b.crewId); const others = S.packages.filter((x) => x.id !== p.id && x.crewId === crew.id && x.weekStart === b.weekStart && !['closed', 'cancelled'].includes(x.status)).map((x) => x.estMh ?? 0);
+        const load = dom.crewLoad([...others, p.estMh ?? 0], capacity(crew)); if (load.band === 'red' && (b.overCapacityReason ?? '').trim().length < 10) return problem(409, 'over-capacity', `The crew's week would be at ${load.percent}%`, ['over-capacity']); }
+      p.crewId = b.crewId; p.weekStart = b.weekStart; if (dom.HOLDS_SCOPE.includes(p.status)) p.rev += 1; p.version += 1; return [200, { load: null }]; }],
+    ['POST', /^\/site\/work-packages\/[^/]+\/split$/, (u) => { const p = S.packages.find((x) => x.id === u.split('/')[3]);
+      const r = dom.splitBlocked(p.cells.map((c) => ({ workItemId: c.workItemId, componentId: c.componentId, key: c.placeKey })), consOf(p).map(domC));
+      if (!r.blocked.length || !r.free.length) return problem(409, 'nothing-to-split', 'Nothing to split', ['nothing-to-split']);
+      const keys = new Set(r.blocked.map((c) => dom.scopeCellKey(c))); const np = { ...p, id: nid('wp'), code: `${p.code}-B`, title: `${p.title} (B)`, cells: p.cells.filter((c) => keys.has(c.cellKey)), version: 1, rev: 1 };
+      p.cells = p.cells.filter((c) => !keys.has(c.cellKey)); S.constraints.filter((c) => c.packageId === p.id && c.cells?.length && !dom.isMet(domC(c))).forEach((c) => { c.packageId = np.id; }); p.version += 1; S.packages.push(np);
+      return [201, { id: np.id, code: np.code, kept: p.cells.length, moved: np.cells.length }]; }],
+    ['POST', /^\/site\/work-packages\/[^/]+\/close$/, (u) => { const p = S.packages.find((x) => x.id === u.split('/')[3]); p.status = 'closed'; p.version += 1; return [200, { done: 0, left: p.cells.length, carried: null, complete: false }]; }],
+  ];
+}

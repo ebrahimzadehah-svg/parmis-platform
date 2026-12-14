@@ -1,0 +1,260 @@
+/* Work fronts WF-1a (docs/research/rnd/WORK-FRONTS.md; WORK-FRONTS-WF1-UI.md §3-5): the board of the technical office
+   (crews × weeks, a capacity bar per crew-week, the work bank of packages without a week), and a package's card (scope,
+   readiness with evidence, release, at risk, split, suspension, close). Moves go through the "Move to…" menu, which works
+   with a mouse, a keyboard and touch (UW-09). The server decides every rule (@pax/domain work-fronts.ts). */
+import { useState } from 'react';
+import { AlertTriangle, CalendarRange, Plus, ShieldAlert, Split, Users } from 'lucide-react';
+import { Badge, Button, CaseHero, EmptyState, KpiTile, Panel, ProgressBar, type Tone } from '@pax/ui';
+import { expandTagRange } from '@pax/domain';
+import { api } from '@/lib/api';
+import { invalidate, useResource } from '@/lib/data';
+import { fill, useT } from '@/lib/i18n';
+import { navigate } from '@/lib/router';
+import { FormDialog, SelectField, TextField } from '@/lib/ui';
+import { Shell } from '@/shell/shell';
+import { Loaded } from '../common';
+import { useSite } from '../site/site';
+
+interface Crew { id: string; code: string; name: string; discipline: string | null; members: number; weekHours: number; availability: number; capacity: number; version: number }
+interface Pkg { id: string; projectId?: string; code: string; title: string; discipline: string | null; crewId: string | null; weekStart: string | null; status: string; suspended: boolean; suspendedReason: string | null; atRisk: boolean; estMh: number | null; rev: number; version: number; cells?: number; ready?: boolean; openConstraints?: number; lateConstraints?: number }
+interface Board { crews: Crew[]; packages: Pkg[]; kpi: { atRisk: number; suspended: number; lateConstraints: number; riskPending: number }; today: string; can: { plan: boolean; risk: boolean } }
+interface Constraint { id: string; kind: string; title: string; source: string; mandatory: boolean; alwaysBlocking: boolean; state: string; evidence: { reference?: string | null } | null; validUntil: string | null; due: string; late: boolean; version: number }
+interface Card { package: Pkg & { riskReason: string | null; riskRequestedBy: string | null }; cells: { id: string; workItemId: string; componentId: string | null; placeKey: string; estMh: number | null }[]; constraints: Constraint[]; ready: boolean; today: string; can: { plan: boolean; risk: boolean } }
+
+const STATUS_TONE: Record<string, Tone> = { draft: 'neutral', preparing: 'warning', 'risk-pending': 'warning', released: 'success', 'in-progress': 'accent', closed: 'neutral', cancelled: 'neutral' };
+const STATE_TONE: Record<string, Tone> = { green: 'success', pending: 'warning', red: 'danger', 'manual-unconfirmed': 'neutral', 'not-applicable': 'neutral' };
+const KINDS = ['drawings', 'materials-list', 'materials', 'tools', 'scaffold', 'permit', 'predecessor', 'method', 'crew', 'other'] as const;
+const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+/* a week starts on Saturday in Iran, on Monday in France (UW-14) */
+const weekOf = (d: string, lang: string) => { const wd = new Date(`${d}T00:00:00Z`).getUTCDay(); const startDay = lang === 'fa' ? 6 : 1; return addDays(d, -((wd - startDay + 7) % 7)); };
+const loadOf = (crew: Crew, ps: Pkg[]) => (crew.capacity > 0 ? Math.round((ps.reduce((t, p) => t + (p.estMh ?? 0), 0) / crew.capacity) * 1000) / 10 : null);
+
+export function WorkFrontsBoard({ projectId }: { projectId: string }) {
+  const { t, lang, fmt } = useT();
+  const W = t.wf;
+  const [from0] = useState(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+  const from = weekOf(from0, lang);
+  const r = useResource((signal) => api<Board>('GET', `/site/projects/${projectId}/work-fronts?from=${from}&weeks=4`, { signal }), [projectId, from], ['workfronts']);
+  const [dlg, setDlg] = useState<null | 'package' | 'crew' | { move: Pkg }>(null);
+  return (
+    <Loaded r={r}>{(b) => {
+      const weeks = [0, 1, 2, 3].map((i) => addDays(from, i * 7));
+      const rows: (Crew | null)[] = [...b.crews, null];
+      /* a package sits in the week its start falls in (UW-14: the week starts on Saturday in Iran, Monday in France) */
+      const inWeek = (d: string | null, w: string) => !!d && d >= w && d < addDays(w, 7);
+      const at = (crewId: string | null, week: string | null) => b.packages.filter((p) => p.crewId === crewId && (week ? inWeek(p.weekStart, week) : !weeks.some((w) => inWeek(p.weekStart, w))));
+      return (
+        <div className="mt-4" data-workfronts>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <KpiTile label={W.kpi.riskPending} value={String(b.kpi.riskPending)} />
+            <KpiTile label={W.kpi.suspended} value={String(b.kpi.suspended)} />
+            <KpiTile label={W.kpi.late} value={String(b.kpi.lateConstraints)} />
+            <KpiTile label={W.kpi.atRisk} value={String(b.kpi.atRisk)} />
+          </div>
+          {b.can.plan && <div className="mt-3 flex flex-wrap gap-2"><Button size="sm" onClick={() => setDlg('package')} data-new-package><Plus className="size-3.5" />{W.newPackage}</Button><Button size="sm" variant="secondary" onClick={() => setDlg('crew')} data-new-crew><Users className="size-3.5" />{W.newCrew}</Button></div>}
+          <div className="mt-3 overflow-x-auto scroll-thin">
+            <table className="w-full min-w-[56rem] border-separate border-spacing-1 text-sm" data-board>
+              <thead><tr className="text-2xs text-fg-2"><th className="w-40 text-start font-medium">{W.crew}</th><th className="text-start font-medium">{W.bank}</th>{weeks.map((w) => <th key={w} className="text-start font-medium" data-week={w}>{fill(W.weekOf, { d: fmt.date(w) })}</th>)}</tr></thead>
+              <tbody>{rows.map((crew) => (
+                <tr key={crew?.id ?? 'none'} className="align-top" data-crew-row={crew?.code ?? 'none'}>
+                  <td className="rounded-md bg-surface-2 px-2 py-2"><span className="font-medium">{crew ? `${crew.code} · ${crew.name}` : W.noCrew}</span>{crew && <span className="block text-2xs text-fg-2">{fill(W.capacity, { n: fmt.qty(crew.capacity) })}</span>}</td>
+                  <td className="rounded-md bg-surface-2/60 p-1"><Cards ps={at(crew?.id ?? null, null)} onMove={(p) => setDlg({ move: p })} can={b.can.plan} /></td>
+                  {weeks.map((w) => { const ps = at(crew?.id ?? null, w); const load = crew ? loadOf(crew, ps) : null; return (
+                    <td key={w} className="rounded-md bg-surface-2/60 p-1" data-cell={`${crew?.code ?? 'none'}:${w}`}>
+                      {crew && load !== null && ps.length > 0 && <div className="mb-1" data-load={load}><ProgressBar value={Math.min(100, load)} role={load > 120 ? 'negative' : load > 100 ? 'warning' : 'actual'} label={`${load}%`} /></div>}
+                      <Cards ps={ps} onMove={(p) => setDlg({ move: p })} can={b.can.plan} />
+                    </td>); })}
+                </tr>))}</tbody>
+            </table>
+          </div>
+          {b.packages.length === 0 && <EmptyState icon={<CalendarRange className="size-5" />} title={W.empty} />}
+          {dlg === 'package' && <NewPackageDialog projectId={projectId} crews={b.crews} weeks={weeks} onClose={() => setDlg(null)} />}
+          {dlg === 'crew' && <CrewDialog projectId={projectId} onClose={() => setDlg(null)} />}
+          {dlg && typeof dlg === 'object' && <MoveDialog p={dlg.move} crews={b.crews} weeks={weeks} onClose={() => setDlg(null)} />}
+        </div>
+      );
+    }}</Loaded>
+  );
+}
+
+function Cards({ ps, onMove, can }: { ps: Pkg[]; onMove: (p: Pkg) => void; can: boolean }) {
+  const { t, fmt } = useT();
+  const W = t.wf;
+  if (!ps.length) return <span className="block h-6" />;
+  return (
+    <ul className="flex flex-col gap-1">{ps.map((p) => (
+      <li key={p.id} className="rounded-md border border-line bg-surface px-2 py-1.5" data-package={p.code} data-package-status={p.status}>
+        <a href={`#/wp/${p.id}`} className="block text-xs font-medium hover:underline"><bdi dir="ltr">{p.code}</bdi> · {p.title}</a>
+        <span className="mt-1 flex flex-wrap items-center gap-1">
+          <Badge tone={STATUS_TONE[p.status] ?? 'neutral'}>{(W.statuses as Record<string, string>)[p.status] ?? p.status}</Badge>
+          {p.suspended && <Badge tone="danger">{W.suspended}</Badge>}
+          {p.atRisk && <Badge tone="warning">{W.atRisk}</Badge>}
+          {(p.openConstraints ?? 0) > 0 && <span className="text-2xs text-fg-2" data-open={p.openConstraints}>{fill(W.openN, { n: fmt.num(p.openConstraints ?? 0) })}</span>}
+          {can && <button type="button" className="ms-auto text-2xs text-accent hover:underline" onClick={() => onMove(p)} data-move>{W.moveTo}</button>}
+        </span>
+      </li>))}</ul>
+  );
+}
+
+function NewPackageDialog({ projectId, crews, weeks, onClose }: { projectId: string; crews: Crew[]; weeks: string[]; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const W = t.wf;
+  const [title, setTitle] = useState(''); const [crew, setCrew] = useState(''); const [week, setWeek] = useState(''); const [mh, setMh] = useState('');
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={W.newPackage} submitLabel={t.common.create} canSubmit={title.trim().length >= 3}
+      onSubmit={async () => { const r = await api<{ id: string }>('POST', `/site/projects/${projectId}/work-packages`, { body: { title: title.trim(), crewId: crew || null, weekStart: week || null, estMh: mh ? Number(mh) : null } }); invalidate('workfronts'); navigate(`/wp/${r.id}`); }}>
+      <TextField label={W.title} value={title} onChange={setTitle} maxLength={200} />
+      <div className="grid gap-2 sm:grid-cols-2">
+        <SelectField label={W.crew} value={crew} onChange={setCrew} options={[{ value: '', label: W.noCrew }, ...crews.map((c) => ({ value: c.id, label: `${c.code} · ${c.name}` }))]} />
+        <SelectField label={W.week} value={week} onChange={setWeek} options={[{ value: '', label: W.bank }, ...weeks.map((w) => ({ value: w, label: fill(W.weekOf, { d: fmt.date(w) }) }))]} />
+      </div>
+      <TextField label={W.estMh} value={mh} onChange={setMh} inputMode="numeric" dir="ltr" optional />
+    </FormDialog>
+  );
+}
+function CrewDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
+  const { t } = useT();
+  const W = t.wf;
+  const [code, setCode] = useState(''); const [name, setName] = useState(''); const [members, setMembers] = useState('6'); const [hours, setHours] = useState('44');
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={W.newCrew} submitLabel={t.common.save} canSubmit={!!code.trim() && name.trim().length >= 2 && Number(members) >= 1}
+      onSubmit={async () => { await api('POST', `/site/projects/${projectId}/crews`, { body: { code: code.trim(), name: name.trim(), members: Number(members), weekHours: Number(hours) } }); invalidate('workfronts'); }}>
+      <div className="grid gap-2 sm:grid-cols-2"><TextField label={W.crewCode} value={code} onChange={setCode} maxLength={20} dir="ltr" /><TextField label={W.crewName} value={name} onChange={setName} maxLength={120} /></div>
+      <div className="grid gap-2 sm:grid-cols-2"><TextField label={W.members} value={members} onChange={setMembers} inputMode="numeric" dir="ltr" /><TextField label={W.weekHours} value={hours} onChange={setHours} inputMode="numeric" dir="ltr" hint={W.capacityHint} /></div>
+    </FormDialog>
+  );
+}
+/* UW-09: the move without dragging; a crew-week above 120% asks for its reason (UW-17) */
+function MoveDialog({ p, crews, weeks, onClose }: { p: Pkg; crews: Crew[]; weeks: string[]; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const W = t.wf;
+  const [crew, setCrew] = useState(p.crewId ?? ''); const [week, setWeek] = useState(p.weekStart ?? ''); const [reason, setReason] = useState(''); const [needReason, setNeedReason] = useState(false);
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={fill(W.moveTitle, { c: p.code })} submitLabel={W.move} canSubmit={!needReason || reason.trim().length >= 10}
+      onSubmit={async () => {
+        try { await api('POST', `/site/work-packages/${p.id}/move`, { body: { crewId: crew || null, weekStart: week || null, overCapacityReason: needReason ? reason.trim() : null, expectedVersion: p.version } }); invalidate('workfronts'); }
+        catch (e) { if ((e as { code?: string }).code === 'over-capacity') setNeedReason(true); throw e; }
+      }}>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <SelectField label={W.crew} value={crew} onChange={setCrew} options={[{ value: '', label: W.noCrew }, ...crews.map((c) => ({ value: c.id, label: `${c.code} · ${c.name}` }))]} />
+        <SelectField label={W.week} value={week} onChange={setWeek} options={[{ value: '', label: W.bank }, ...weeks.map((w) => ({ value: w, label: fill(W.weekOf, { d: fmt.date(w) }) }))]} />
+      </div>
+      {needReason && <TextField label={W.overReason} value={reason} onChange={setReason} maxLength={500} hint={W.overReasonHint} />}
+      <p className="text-2xs text-fg-2" aria-live="polite">{W.moveHint}</p>
+    </FormDialog>
+  );
+}
+
+/* ---------------------------------------------------------------- the package's card */
+export function WorkPackagePage({ id }: { id: string }) {
+  const { t, fmt } = useT();
+  const W = t.wf;
+  const r = useResource((signal) => api<Card>('GET', `/site/work-packages/${id}`, { signal }), [id], ['workfronts']);
+  const [dlg, setDlg] = useState<null | 'scope' | 'constraint' | 'risk' | 'refuse' | { confirm: Constraint }>(null);
+  const act = async (path: string, body: Record<string, unknown>) => { await api('POST', `/site/work-packages/${id}/${path}`, { body }); invalidate('workfronts'); };
+  return (
+    <Shell crumbs={[{ label: t.nav.projects, path: '/projects' }, { label: W.tab }, { label: r.data ? r.data.package.code : '…' }]}>
+      <section className="mx-auto w-full max-w-5xl px-4 pb-10">
+        <Loaded r={r}>{(c) => {
+          const p = c.package;
+          const v = p.version;
+          return (
+            <>
+              <CaseHero reference={<bdi dir="ltr">{p.code}</bdi>} kicker={fill(W.revN, { n: fmt.num(p.rev) })} title={p.title}
+                chips={<span className="flex flex-wrap gap-1" data-status={p.status}><Badge tone={STATUS_TONE[p.status] ?? 'neutral'}>{(W.statuses as Record<string, string>)[p.status] ?? p.status}</Badge>{p.suspended && <Badge tone="danger">{W.suspended}</Badge>}{p.atRisk && <Badge tone="warning">{W.atRisk}</Badge>}</span>}
+                actions={c.can.plan && <div className="flex flex-wrap gap-2">
+                  {p.status === 'preparing' && <Button size="sm" disabled={!c.ready} onClick={() => act('release', { expectedVersion: v })} data-release>{c.ready ? W.release : fill(W.releaseN, { n: String(c.constraints.filter((x) => x.mandatory && x.state !== 'green' && x.state !== 'not-applicable').length) })}</Button>}
+                  {p.status === 'preparing' && !c.ready && <Button size="sm" variant="secondary" onClick={() => setDlg('risk')} data-risk><ShieldAlert className="size-3.5" />{W.atRiskRelease}</Button>}
+                  {p.status === 'preparing' && !c.ready && <Button size="sm" variant="ghost" onClick={() => act('split', { expectedVersion: v })} data-split><Split className="size-3.5" />{W.split}</Button>}
+                  {p.status === 'risk-pending' && c.can.risk && <Button size="sm" onClick={() => act('risk/decide', { approve: true, expectedVersion: v })} data-approve-risk>{W.approveRisk}</Button>}
+                  {p.status === 'risk-pending' && c.can.risk && <Button size="sm" variant="ghost" onClick={() => setDlg('refuse')} data-refuse-risk>{W.refuseRisk}</Button>}
+                  {p.suspended && <Button size="sm" onClick={() => act('resume', { expectedVersion: v })} data-resume>{W.resume}</Button>}
+                  {['released', 'in-progress'].includes(p.status) && <Button size="sm" variant="secondary" onClick={() => act('close', { carry: true, expectedVersion: v })} data-close-carry>{W.closeCarry}</Button>}
+                </div>} />
+              {p.suspended && <p role="alert" className="mt-3 flex items-start gap-2 rounded-xl border border-danger bg-danger/10 px-4 py-3 text-sm" data-suspended-banner><AlertTriangle className="mt-0.5 size-4 text-danger" /><span>{fill(W.suspendedBanner, { r: p.suspendedReason ?? '' })}</span></p>}
+              {p.status === 'risk-pending' && <p className="mt-3 rounded-xl bg-warning/10 px-4 py-3 text-sm" data-risk-pending>{fill(W.riskPending, { r: p.riskReason ?? '' })}</p>}
+              <div className="mt-4 grid gap-4 lg:grid-cols-2">
+                <Panel flush title={fill(W.scopeN, { n: fmt.num(c.cells.length) })} actions={c.can.plan && p.status === 'preparing' ? <Button size="sm" variant="ghost" onClick={() => setDlg('scope')} data-set-scope>{W.setScope}</Button> : undefined}>
+                  {c.cells.length === 0 ? <EmptyState icon={<CalendarRange className="size-5" />} title={W.noScope} /> : (
+                    <p className="px-4 py-3 text-sm" data-scope><span className="num">{c.cells.length}</span> · {c.cells.slice(0, 12).map((x) => x.placeKey).join('، ')}{c.cells.length > 12 ? '…' : ''}{p.estMh ? <span className="block text-2xs text-fg-2">{fill(W.mhN, { n: fmt.qty(p.estMh) })}</span> : null}</p>
+                  )}
+                </Panel>
+                <Panel flush title={W.readiness} actions={c.can.plan && ['preparing', 'released', 'in-progress'].includes(p.status) ? <Button size="sm" variant="ghost" onClick={() => setDlg('constraint')} data-add-constraint><Plus className="size-3.5" />{W.addConstraint}</Button> : undefined}>
+                  {c.constraints.length === 0 ? <EmptyState icon={<ShieldAlert className="size-5" />} title={W.noConstraints} /> : (
+                    <ul className="divide-y divide-line text-sm" data-constraints>{c.constraints.map((k) => (
+                      <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2" data-constraint={k.kind} data-constraint-state={k.state}>
+                        <span>{k.title}{k.alwaysBlocking && <span className="ms-1 text-2xs text-danger">{W.alwaysBlocking}</span>}
+                          <span className="block text-2xs text-fg-2">{(W.kinds as Record<string, string>)[k.kind] ?? k.kind} · {fill(W.dueBy, { d: fmt.date(k.due) })}{k.late && <span className="ms-1 text-danger">{W.late}</span>}{k.evidence?.reference ? ` · ${k.evidence.reference}` : ''}{k.validUntil ? ` · ${fill(W.validUntilD, { d: fmt.date(k.validUntil) })}` : ''}</span></span>
+                        <span className="flex items-center gap-1"><Badge tone={STATE_TONE[k.state] ?? 'neutral'}>{(W.states as Record<string, string>)[k.state] ?? k.state}</Badge>{c.can.plan && <Button size="sm" variant="ghost" onClick={() => setDlg({ confirm: k })} data-confirm-constraint>{W.confirm}</Button>}</span>
+                      </li>))}</ul>
+                  )}
+                </Panel>
+              </div>
+              {dlg === 'scope' && <ScopeDialog card={c} onClose={() => setDlg(null)} />}
+              {dlg === 'constraint' && <ConstraintDialog packageId={p.id} onClose={() => setDlg(null)} />}
+              {dlg === 'risk' && <ReasonDialog title={W.atRiskRelease} label={W.riskReason} min={20} hint={W.riskHint} onClose={() => setDlg(null)} onSubmit={(reason) => act('risk', { reason, expectedVersion: v })} />}
+              {dlg === 'refuse' && <ReasonDialog title={W.refuseRisk} label={W.refuseReason} min={10} onClose={() => setDlg(null)} onSubmit={(reason) => act('risk/decide', { approve: false, reason, expectedVersion: v })} />}
+              {dlg && typeof dlg === 'object' && <ConfirmDialog k={dlg.confirm} onClose={() => setDlg(null)} />}
+            </>
+          );
+        }}</Loaded>
+      </section>
+    </Shell>
+  );
+}
+
+/* the scope from a work of the project and a range of tags or places (C1-C20), with the man-hours of each cell */
+function ScopeDialog({ card, onClose }: { card: Card; onClose: () => void }) {
+  const { t } = useT();
+  const W = t.wf;
+  const site = useSite(card.package.projectId ?? '');
+  const items = site.data?.items ?? [];
+  const [item, setItem] = useState(card.cells[0]?.workItemId ?? ''); const [range, setRange] = useState(''); const [mh, setMh] = useState('');
+  const keys = range.trim() ? range.split(/[,،\s]+/).filter(Boolean).flatMap((x) => (x.includes('-') ? expandTagRange(x) : [x])) : [];
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={W.setScope} submitLabel={t.common.save} canSubmit={!!(item || card.cells[0]?.workItemId) && keys.length > 0}
+      onSubmit={async () => { const w = item || card.cells[0]!.workItemId; await api('PUT', `/site/work-packages/${card.package.id}/scope`, { body: { cells: keys.map((k) => ({ workItemId: w, componentId: null, placeKey: k, estMh: mh ? Number(mh) : null })), expectedVersion: card.package.version } }); invalidate('workfronts'); }}>
+      {items.length > 0 && <SelectField label={W.work} value={item} onChange={setItem} options={items.map((i) => ({ value: i.id, label: `${i.number} · ${i.title}` }))} />}
+      <TextField label={W.places} value={range} onChange={setRange} maxLength={2000} dir="ltr" hint={fill(W.placesHint, { n: String(keys.length) })} />
+      <TextField label={W.mhPerCell} value={mh} onChange={setMh} inputMode="numeric" dir="ltr" optional />
+    </FormDialog>
+  );
+}
+function ConstraintDialog({ packageId, onClose }: { packageId: string; onClose: () => void }) {
+  const { t } = useT();
+  const W = t.wf;
+  const [kind, setKind] = useState<string>('drawings'); const [title, setTitle] = useState(''); const [always, setAlways] = useState(false);
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={W.addConstraint} description={W.constraintHelp} submitLabel={t.common.save} canSubmit={title.trim().length >= 3}
+      onSubmit={async () => { await api('POST', `/site/work-packages/${packageId}/constraints`, { body: { kind, title: title.trim(), alwaysBlocking: always } }); invalidate('workfronts'); }}>
+      <SelectField label={W.kind} value={kind} onChange={setKind} options={KINDS.map((k) => ({ value: k, label: (W.kinds as Record<string, string>)[k] }))} />
+      <TextField label={W.what} value={title} onChange={setTitle} maxLength={200} />
+      <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={always} onChange={(e) => setAlways(e.target.checked)} data-always-blocking /><span>{W.alwaysBlocking}<span className="block text-2xs text-fg-2">{W.alwaysBlockingHint}</span></span></label>
+    </FormDialog>
+  );
+}
+/* a manual constraint confirmed with its evidence, or not applicable with its reason (UW-16) */
+function ConfirmDialog({ k, onClose }: { k: Constraint; onClose: () => void }) {
+  const { t } = useT();
+  const W = t.wf;
+  const [ref, setRef] = useState(k.evidence?.reference ?? ''); const [until, setUntil] = useState(k.validUntil ?? ''); const [na, setNa] = useState(false); const [why, setWhy] = useState('');
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={k.title} submitLabel={W.confirm} canSubmit={na ? why.trim().length >= 10 : ref.trim().length >= 2}
+      onSubmit={async () => { await api('POST', `/site/work-package-constraints/${k.id}/confirm`, { body: { confirmed: !na, reference: na ? null : ref.trim(), validUntil: until || null, notApplicable: na, naReason: na ? why.trim() : null, expectedVersion: k.version } }); invalidate('workfronts'); }}>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={na} onChange={(e) => setNa(e.target.checked)} data-not-applicable />{W.notApplicable}</label>
+      {na ? <TextField label={W.naReason} value={why} onChange={setWhy} maxLength={500} /> : <>
+        <TextField label={W.evidenceRef} value={ref} onChange={setRef} maxLength={100} dir="ltr" hint={W.evidenceHint} />
+        <TextField label={W.validUntil} type="date" value={until} onChange={setUntil} dir="ltr" optional hint={W.validUntilHint} />
+      </>}
+    </FormDialog>
+  );
+}
+function ReasonDialog({ title, label, min, hint, onClose, onSubmit }: { title: string; label: string; min: number; hint?: string; onClose: () => void; onSubmit: (reason: string) => Promise<void> }) {
+  const { t } = useT();
+  const [reason, setReason] = useState('');
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={title} submitLabel={t.common.save} canSubmit={reason.trim().length >= min} onSubmit={() => onSubmit(reason.trim())}>
+      <TextField label={label} value={reason} onChange={setReason} maxLength={1000} hint={hint} />
+    </FormDialog>
+  );
+}
