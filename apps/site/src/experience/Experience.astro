@@ -10,7 +10,9 @@ import FieldDemo from './FieldDemo.astro';
 import ChapterNav from './ChapterNav.astro';
 import Delivery from './Delivery.astro';
 import HseQa from './HseQa.astro';
+import HseDemo from './HseDemo.astro';
 import Finance from './Finance.astro';
+import FinanceDemo from './FinanceDemo.astro';
 import People from './People.astro';
 import Library from './Library.astro';
 import Closing from './Closing.astro';
@@ -43,7 +45,9 @@ const numbers = ids.map((_, i) => n(i + 1, lang).padStart(2, lang === 'fa' ? '۰
     <Field lang={lang} id="xp-field" />
     <FieldDemo lang={lang} id="xp-field-try" />
     <HseQa lang={lang} id="xp-hse" />
+    <HseDemo lang={lang} id="xp-hse-try" />
     <Finance lang={lang} id="xp-finance" />
+    <FinanceDemo lang={lang} id="xp-finance-try" />
     <People lang={lang} id="xp-people" />
     <Library lang={lang} id="xp-library" />
     <Closing lang={lang} ids={{ ask: 'xp-ask', modules: 'xp-modules', industries: 'xp-industries', trust: 'xp-trust', finale: 'xp-finale' }} />

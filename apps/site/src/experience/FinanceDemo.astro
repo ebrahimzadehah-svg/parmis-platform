@@ -1,0 +1,138 @@
+---
+/* Interactive project cost explorer (website audit 1405/09/23 §9): select a cost account of the EPC project to compare
+   budget, commitments and actual cost, and see the operational records behind them — purchase orders, goods receipts,
+   internal machine hire, approved site labour. Budget, committed, actual, ETC, EAC and variance come from PAX's own cost
+   breakdown function (@pax/domain cbsReport); earned value uses the schedule progress the engine calculated
+   (epc-model.ts), so CPI = EV ÷ AC links cost to the same schedule. Figures in € million, synthetic. */
+import { cbsReport, type ActualCost, type Commitment, type CostAccount } from '@pax/domain';
+import type { Lang } from '../i18n/ui';
+import { ROWS, DATA_DATE } from './epc-model';
+
+interface Props { lang: Lang; id: string }
+const { lang, id } = Astro.props;
+const accounts: CostAccount[] = [
+  { id: 'E', code: '1000', name: 'Engineering', budget: 6.2, etcManual: null },
+  { id: 'P', code: '2000', name: 'Procurement', budget: 38.5, etcManual: null },
+  { id: 'C', code: '3000', name: 'Construction', budget: 41.0, etcManual: null },
+  { id: 'K', code: '4000', name: 'Commissioning', budget: 4.3, etcManual: null },
+];
+/* operational records (source module · reference · what) — synthetic */
+type Src = { id: string; acc: string; amount: number; module: string; ref: string; what: string };
+const commitmentsSrc: Src[] = [
+  { id: 'c1', acc: 'E', amount: 6.1, module: 'Contracts', ref: 'CT-2026-003', what: 'Engineering services contract' },
+  { id: 'c2', acc: 'P', amount: 11.4, module: 'Procurement', ref: 'PO-2026-0418', what: 'Compressor K-201' },
+  { id: 'c3', acc: 'P', amount: 7.9, module: 'Procurement', ref: 'PO-2026-0433', what: 'Exchangers E-201…E-206' },
+  { id: 'c4', acc: 'P', amount: 6.8, module: 'Procurement', ref: 'PO-2026-0441', what: 'Columns C-101/C-102' },
+  { id: 'c5', acc: 'P', amount: 5.6, module: 'Procurement', ref: 'PO-2026-0512', what: 'Pipe & fittings, lots 1–2' },
+  { id: 'c6', acc: 'P', amount: 2.2, module: 'Procurement', ref: 'PO-2026-0530', what: 'Structural steel PR-01…PR-05' },
+  { id: 'c7', acc: 'C', amount: 14.5, module: 'Contracts', ref: 'CT-2026-011', what: 'Civil & structural works contract' },
+  { id: 'c8', acc: 'C', amount: 9.8, module: 'Contracts', ref: 'CT-2026-014', what: 'Mechanical & piping works contract' },
+  { id: 'c9', acc: 'K', amount: 0.8, module: 'Contracts', ref: 'CT-2026-020', what: 'Commissioning support' },
+];
+const costsSrc: (Src & { date: string; commitment: string | null })[] = [
+  { id: 'a1', acc: 'E', amount: 6.0, module: 'Finance', ref: 'INV-2026-1188', what: 'Engineering invoices to date', date: '2026-11-30', commitment: 'c1' },
+  { id: 'a2', acc: 'P', amount: 9.1, module: 'Procurement', ref: 'GRN-2026-0904', what: 'Compressor milestone payments (casing, rotor)', date: '2026-11-20', commitment: 'c2' },
+  { id: 'a3', acc: 'P', amount: 7.1, module: 'Inventory', ref: 'GRN-2026-1102', what: 'Exchangers received on site (accrual)', date: '2026-12-10', commitment: 'c3' },
+  { id: 'a4', acc: 'P', amount: 6.8, module: 'Inventory', ref: 'GRN-2026-1121', what: 'Columns received on site', date: '2026-12-08', commitment: 'c4' },
+  { id: 'a5', acc: 'P', amount: 4.4, module: 'Inventory', ref: 'GRN-2026-1140', what: 'Pipe & fittings received (lots 1–2, part)', date: '2026-12-11', commitment: 'c5' },
+  { id: 'a6', acc: 'P', amount: 2.2, module: 'Inventory', ref: 'GRN-2026-1066', what: 'Structural steel received', date: '2026-11-27', commitment: 'c6' },
+  { id: 'a7', acc: 'C', amount: 8.9, module: 'Contracts', ref: 'ST-011-#10', what: 'Civil works statements 1–10 (approved)', date: '2026-11-30', commitment: 'c7' },
+  { id: 'a8', acc: 'C', amount: 3.6, module: 'Contracts', ref: 'ST-014-#4', what: 'Mechanical works statements 1–4 (approved)', date: '2026-11-30', commitment: 'c8' },
+  { id: 'a9', acc: 'C', amount: 1.3, module: 'Equipment', ref: 'IH-2026-11', what: 'Internal hire: crane CC-250 and fleet, Jan–Nov', date: '2026-11-30', commitment: null },
+  { id: 'a10', acc: 'C', amount: 2.4, module: 'Site · HR', ref: 'DR-2026-11', what: 'Direct labour from approved daily reports, Jan–Nov', date: '2026-11-30', commitment: null },
+];
+const commitments: Commitment[] = commitmentsSrc.map((c) => ({ id: c.id, accountId: c.acc, amount: c.amount, status: 'open' }));
+const costs: ActualCost[] = costsSrc.map((c) => ({ date: c.date, amount: c.amount, accountId: c.acc, commitmentId: c.commitment, advance: false }));
+const cbs = cbsReport(accounts, commitments, costs, { advancesInAc: false, asOf: DATA_DATE });
+const prog = (acc: string) => ROWS.find((r) => r.id === acc)!.actualPct;
+const rows = cbs.rows.map((r) => {
+  const ev = r.budget * prog(r.account.id);
+  return { id: r.account.id, code: r.account.code, name: r.account.name, budget: r.budget, committed: r.committed, actual: r.actual, etc: r.etc, eac: r.eac, variance: r.variance, ev, cpi: r.actual ? ev / r.actual : null, progress: prog(r.account.id),
+    records: [...commitmentsSrc.filter((c) => c.acc === r.account.id).map((c) => ({ ...c, kind: 'c' })), ...costsSrc.filter((c) => c.acc === r.account.id).map((c) => ({ ...c, kind: 'a' }))] };
+});
+const T = {
+  en: { kicker: 'Try it', title: 'Follow the money to its source.', lead: 'Select a cost account: budget, commitments and actual cost — and the purchase orders, receipts, machine hire and site labour behind them.', budget: 'Budget', committed: 'Committed', actual: 'Actual cost', ev: 'Earned value', eac: 'Forecast at completion', variance: 'Variance', cpi: 'CPI', prog: 'progress', records: 'Records behind the figures', comm: 'Commitment', cost: 'Actual cost', note: 'Synthetic project · € million · budget to EAC calculated by PAX’s cost breakdown, earned value from the schedule engine · nothing is sent', all: 'All accounts' },
+  fr: { kicker: 'À vous', title: 'Remontez chaque euro à sa source.', lead: 'Sélectionnez un compte de coûts : budget, engagements et coûts réels — et les commandes, réceptions, locations d’engins et heures du chantier qui les expliquent.', budget: 'Budget', committed: 'Engagé', actual: 'Coût réel', ev: 'Valeur acquise', eac: 'Prévision à terminaison', variance: 'Écart', cpi: 'CPI', prog: 'avancement', records: 'Pièces derrière les chiffres', comm: 'Engagement', cost: 'Coût réel', note: 'Projet fictif · M€ · budget à EAC calculés par la ventilation des coûts de PAX, valeur acquise du moteur de planification · rien n’est envoyé', all: 'Tous les comptes' },
+  fa: { kicker: 'خودتان امتحان کنید', title: 'هر هزینه را تا منبعش دنبال کنید.', lead: 'یک حساب هزینه را انتخاب کنید: بودجه، تعهدات و هزینه‌ی واقعی — و سفارش‌ها، رسیدها، اجاره‌ی ماشین‌آلات و نیروی کارگاه که پشت آن‌هاست.', budget: 'بودجه', committed: 'تعهدشده', actual: 'هزینه‌ی واقعی', ev: 'ارزش کسب‌شده', eac: 'پیش‌بینی در پایان', variance: 'انحراف', cpi: 'CPI', prog: 'پیشرفت', records: 'سندهای پشت عددها', comm: 'تعهد', cost: 'هزینه‌ی واقعی', note: 'پروژه‌ی ساختگی · میلیون یورو · بودجه تا EAC با تفکیک هزینه‌ی PAX، ارزش کسب‌شده از موتور برنامه‌ریزی · چیزی ارسال نمی‌شود', all: 'همه‌ی حساب‌ها' },
+}[lang];
+const n = (v: number, d = 1) => v.toLocaleString(lang === 'fa' ? 'fa-IR' : lang === 'fr' ? 'fr-FR' : 'en-GB', { minimumFractionDigits: d, maximumFractionDigits: d });
+const maxV = Math.max(...rows.map((r) => Math.max(r.budget, r.eac)));
+---
+<section class="xcd" id={id} aria-labelledby={`${id}-h`} data-cost-demo>
+  <div class="xcd__head"><p class="xp-kicker">{T.kicker}</p><h3 class="xcd__h" id={`${id}-h`}>{T.title}</h3><p class="xcd__lead">{T.lead}</p></div>
+  <div class="xcd__grid">
+    <div class="xcd__accs" role="group" aria-label={T.title}>
+      {rows.map((r, i) => (
+        <button type="button" class="xcd__acc" data-acc={r.id} aria-pressed={i === 2 ? 'true' : 'false'} aria-controls={`${id}-panel`}>
+          <span class="t"><b dir="ltr">{r.code} · {r.name}</b><em>{T.prog} {n(r.progress * 100, 0)}%</em></span>
+          <span class="bars" aria-hidden="true">
+            <i class="b" style={`width:${(r.budget / maxV) * 100}%`}></i><i class="c" style={`width:${(r.committed / maxV) * 100}%`}></i><i class="a" style={`width:${(r.actual / maxV) * 100}%`}></i>
+          </span>
+          <span class="v"><span>{T.budget} <b>{n(r.budget)}</b></span><span>{T.committed} <b>{n(r.committed)}</b></span><span>{T.actual} <b>{n(r.actual)}</b></span></span>
+        </button>
+      ))}
+      <p class="xcd__legend" aria-hidden="true"><span class="b"></span>{T.budget}<span class="c"></span>{T.committed}<span class="a"></span>{T.actual}</p>
+    </div>
+    <div class="xcd__panel" id={`${id}-panel`} aria-live="polite">
+      {rows.map((r, i) => (
+        <div class="xcd__p" data-panel={r.id} hidden={i !== 2}>
+          <h4 dir="ltr">{r.code} · {r.name}</h4>
+          <dl class="xcd__kpi">
+            <div><dt>{T.ev}</dt><dd>{n(r.ev)}</dd></div>
+            <div><dt>{T.cpi}</dt><dd>{r.cpi === null ? '—' : n(r.cpi, 2)}</dd></div>
+            <div><dt>{T.eac}</dt><dd>{n(r.eac)}</dd></div>
+            <div><dt>{T.variance}</dt><dd class:list={[r.variance < 0 && 'neg']}>{r.variance > 0 ? '+' : ''}{n(r.variance)}</dd></div>
+          </dl>
+          <h5>{T.records}</h5>
+          <ul class="xcd__rec">
+            {r.records.map((x) => <li><span class:list={['k', x.kind === 'c' ? 'kc' : 'ka']}>{x.kind === 'c' ? T.comm : T.cost}</span><span class="m">{x.module}</span><span class="w" dir="ltr"><b>{x.ref}</b> {x.what}</span><span class="n" dir="ltr">{n(x.amount)}</span></li>)}
+          </ul>
+        </div>
+      ))}
+    </div>
+  </div>
+  <p class="xcd__note">{T.note}</p>
+</section>
+
+<style>
+  .xcd { padding: 12vh max(5vw, 24px); background: #05080a; border-top: 1px solid var(--xp-line); }
+  @media (min-width: 1024px) { .xcd { padding-inline-end: 150px; } }
+  .xcd__head { max-width: 46rem; }
+  .xcd__h { margin: 10px 0 0; font-size: clamp(28px, 3.2vw, 48px); font-weight: 600; letter-spacing: -.03em; line-height: 1.08; color: var(--xp-fg); }
+  [dir="rtl"] .xcd__h { letter-spacing: 0; line-height: 1.3; }
+  .xcd__lead { margin: 14px 0 0; font-size: 17px; line-height: 1.55; color: #c4c4cc; }
+  .xcd__grid { margin-top: 36px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 24px; align-items: start; }
+  .xcd__accs { display: grid; gap: 10px; }
+  .xcd__acc { font: inherit; text-align: start; display: grid; gap: 10px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--xp-line); background: #0a0e10; color: #d4d4d8; cursor: pointer; }
+  .xcd__acc[aria-pressed="true"] { border-color: #22a690; background: #0b1513; }
+  .xcd__acc:focus-visible { outline: 2px solid var(--xp-beam); outline-offset: 2px; }
+  .xcd__acc .t { display: flex; justify-content: space-between; gap: 10px; } .xcd__acc .t b { color: #fafafa; font-weight: 600; } .xcd__acc .t em { font-style: normal; font-size: 12px; color: #a1a1aa; }
+  .bars { position: relative; height: 18px; } .bars i { position: absolute; inset-inline-start: 0; border-radius: 3px; }
+  .bars .b { top: 0; height: 18px; background: #1c2427; } .bars .c { top: 4px; height: 10px; background: #3f6f66; } .bars .a { top: 6px; height: 6px; background: #2dd4bf; }
+  .xcd__acc .v { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: #a1a1aa; } .xcd__acc .v b { color: #e4e4e7; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .xcd__legend { display: flex; align-items: center; gap: 6px 8px; font-size: 12px; color: #a1a1aa; margin: 4px 0 0; flex-wrap: wrap; }
+  .xcd__legend span { width: 14px; height: 8px; border-radius: 2px; margin-inline-start: 8px; } .xcd__legend .b { background: #1c2427; } .xcd__legend .c { background: #3f6f66; } .xcd__legend .a { background: #2dd4bf; }
+  .xcd__panel { border: 1px solid var(--xp-line); border-radius: 18px; background: #0a0e10; padding: 18px; color: #d4d4d8; }
+  .xcd__p h4 { margin: 0; font-size: 16px; color: #fafafa; }
+  .xcd__kpi { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 14px 0 0; }
+  .xcd__kpi div { background: #0d1214; border: 1px solid #1a1f21; border-radius: 10px; padding: 10px 12px; } .xcd__kpi dt { font-size: 12px; color: #a1a1aa; } .xcd__kpi dd { margin: 4px 0 0; font-size: 21px; font-weight: 600; color: #fafafa; font-variant-numeric: tabular-nums; }
+  .xcd__kpi dd.neg { color: #fca5a5; }
+  .xcd__p h5 { margin: 18px 0 8px; font-size: 12px; font-weight: 500; color: #a1a1aa; }
+  .xcd__rec { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .xcd__rec li { display: grid; grid-template-columns: 96px 92px 1fr 56px; gap: 10px; align-items: baseline; padding: 9px 10px; border-radius: 8px; background: #0d1214; font-size: 13px; }
+  .xcd__rec .k { font-size: 11px; padding: 2px 6px; border-radius: 5px; justify-self: start; } .xcd__rec .kc { background: #1c2a33; color: #93c5fd; } .xcd__rec .ka { background: #0f2a24; color: #5eead4; }
+  .xcd__rec .m { color: #a1a1aa; font-size: 12px; } .xcd__rec .w b { color: #e4e4e7; font-weight: 500; margin-inline-end: 6px; } .xcd__rec .n { text-align: end; color: #fafafa; font-variant-numeric: tabular-nums; }
+  .xcd__note { margin: 14px 0 0; font-size: 13px; color: #a1a1aa; }
+  @media (max-width: 960px) { .xcd__grid { grid-template-columns: 1fr; } }
+  @media (max-width: 560px) { .xcd { padding: 9vh 16px; } .xcd__kpi { grid-template-columns: 1fr 1fr; } .xcd__rec li { grid-template-columns: 1fr auto; } .xcd__rec .m { order: 3; } .xcd__rec .w { grid-column: 1 / -1; order: 4; } }
+</style>
+
+<script>
+  for (const root of document.querySelectorAll<HTMLElement>('[data-cost-demo]')) {
+    const btns = [...root.querySelectorAll<HTMLButtonElement>('[data-acc]')];
+    btns.forEach((b) => b.addEventListener('click', () => {
+      btns.forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      root.querySelectorAll<HTMLElement>('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== b.dataset.acc; });
+    }));
+  }
+</script>

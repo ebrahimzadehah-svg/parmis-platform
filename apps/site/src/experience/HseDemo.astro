@@ -1,0 +1,115 @@
+---
+/* Interactive inspection → nonconformance (website audit 1405/09/23 §9): the visitor records a scaffold inspection item by
+   item; a failed item raises a nonconformance that moves through its workflow — corrective action assigned, done,
+   verified and closed — one real button per step, with a timeline. Mirrors the HSEQ module's inspection and NCR flow;
+   simulated in the browser with synthetic data, nothing is sent. */
+import type { Lang } from '../i18n/ui';
+
+interface Props { lang: Lang; id: string }
+const { lang, id } = Astro.props;
+const T = {
+  en: { kicker: 'Try it', title: 'Inspect. Raise. Correct. Close.', lead: 'Record a scaffold inspection. If an item fails, a nonconformance opens and follows its approval workflow to closure.',
+    insp: 'Inspection · Scaffold SC-031 · Pipe rack PR-03', items: ['Base plates and sole boards', 'Guardrails at 1 m', 'Toe boards fitted', 'Access ladder secured', 'Inspection tag up to date'], pass: 'Pass', fail: 'Fail', complete: 'Complete inspection', reset: 'Start again',
+    flow: 'Nonconformance workflow', none: 'All items passed: no nonconformance. Mark an item as failed to see the workflow.', idle: 'Complete the inspection to see what follows.',
+    steps: ['Raised from the inspection', 'Corrective action assigned', 'Action completed on site', 'Verified and closed'], next: ['Assign corrective action', 'Mark action completed', 'Verify and close'], owner: 'Owner: scaffolding supervisor · due in 2 days',
+    state: { open: 'Open', closed: 'Closed', passed: 'Passed' }, note: 'Simulated in your browser · synthetic data · nothing is sent', ncr: 'NCR-2026-0187' },
+  fr: { kicker: 'À vous', title: 'Inspecter. Signaler. Corriger. Clore.', lead: 'Enregistrez une inspection d’échafaudage. Si un point échoue, une non-conformité s’ouvre et suit son circuit jusqu’à la clôture.',
+    insp: 'Inspection · Échafaudage SC-031 · Rack PR-03', items: ['Platines et madriers d’appui', 'Garde-corps à 1 m', 'Plinthes posées', 'Échelle d’accès fixée', 'Étiquette d’inspection à jour'], pass: 'Conforme', fail: 'Non conforme', complete: 'Terminer l’inspection', reset: 'Recommencer',
+    flow: 'Circuit de la non-conformité', none: 'Tous les points sont conformes : pas de non-conformité. Marquez un point non conforme pour voir le circuit.', idle: 'Terminez l’inspection pour voir la suite.',
+    steps: ['Ouverte depuis l’inspection', 'Action corrective attribuée', 'Action réalisée sur site', 'Vérifiée et close'], next: ['Attribuer l’action corrective', 'Marquer l’action réalisée', 'Vérifier et clore'], owner: 'Responsable : chef d’équipe échafaudage · échéance 2 jours',
+    state: { open: 'Ouverte', closed: 'Close', passed: 'Conforme' }, note: 'Simulé dans votre navigateur · données fictives · rien n’est envoyé', ncr: 'NC-2026-0187' },
+  fa: { kicker: 'خودتان امتحان کنید', title: 'بازرسی. ثبت. اصلاح. بستن.', lead: 'بازرسی یک داربست را ثبت کنید. اگر بندی رد شود، عدم‌انطباق باز می‌شود و مسیر تأییدش را تا بسته‌شدن طی می‌کند.',
+    insp: 'بازرسی · داربست SC-031 · پایپ‌رک PR-03', items: ['کف‌ستون و تخته‌ی زیرپایی', 'نرده‌ی محافظ در ارتفاع ۱ متر', 'پاخور نصب شده', 'نردبان دسترسی مهار شده', 'برچسب بازرسی به‌روز'], pass: 'قبول', fail: 'رد', complete: 'پایان بازرسی', reset: 'از نو',
+    flow: 'مسیر عدم‌انطباق', none: 'همه‌ی بندها قبول شدند: عدم‌انطباقی نیست. یک بند را رد کنید تا مسیر را ببینید.', idle: 'بازرسی را تمام کنید تا مرحله‌ی بعد را ببینید.',
+    steps: ['ثبت از بازرسی', 'اقدام اصلاحی واگذار شد', 'اقدام در کارگاه انجام شد', 'تأیید و بسته شد'], next: ['واگذاری اقدام اصلاحی', 'ثبت انجام اقدام', 'تأیید و بستن'], owner: 'مسئول: سرپرست داربست · مهلت ۲ روز',
+    state: { open: 'باز', closed: 'بسته', passed: 'قبول' }, note: 'شبیه‌سازی در مرورگر شما · داده‌ی ساختگی · چیزی ارسال نمی‌شود', ncr: 'NCR-2026-0187' },
+}[lang];
+---
+<section class="xhd" id={id} aria-labelledby={`${id}-h`} data-hse-demo data-t={JSON.stringify({ steps: T.steps, next: T.next, state: T.state, none: T.none, owner: T.owner, ncr: T.ncr, idle: T.idle })}>
+  <div class="xhd__head"><p class="xp-kicker">{T.kicker}</p><h3 class="xhd__h" id={`${id}-h`}>{T.title}</h3><p class="xhd__lead">{T.lead}</p></div>
+  <div class="xhd__grid">
+    <form class="xhd__form" data-form>
+      <header><b>{T.insp}</b></header>
+      <ol class="xhd__items">
+        {T.items.map((it, i) => (
+          <li><span>{it}</span>
+            <div class="xhd__pf" role="radiogroup" aria-label={it}>
+              <label><input type="radio" name={`i${i}`} value="pass" checked={i !== 2} /><span>{T.pass}</span></label>
+              <label class="f"><input type="radio" name={`i${i}`} value="fail" checked={i === 2} /><span>{T.fail}</span></label>
+            </div>
+          </li>
+        ))}
+      </ol>
+      <div class="xhd__actions"><button type="submit" class="xhd__btn xhd__btn--p">{T.complete}</button><button type="button" class="xhd__btn" data-reset>{T.reset}</button></div>
+    </form>
+    <div class="xhd__flow" aria-live="polite">
+      <header><b>{T.flow}</b><span class="xhd__st" data-st hidden></span></header>
+      <p class="xhd__msg" data-msg>{T.idle}</p>
+      <ol class="xhd__steps" data-steps hidden>{T.steps.map((s, i) => <li data-step={i}><i></i><span>{s}</span><time></time></li>)}</ol>
+      <p class="xhd__owner" data-owner hidden>{T.owner}</p>
+      <button type="button" class="xhd__btn xhd__btn--p" data-next hidden></button>
+    </div>
+  </div>
+  <p class="xhd__note">{T.note}</p>
+</section>
+
+<style>
+  .xhd { padding: 12vh max(5vw, 24px); background: #05080a; border-top: 1px solid var(--xp-line); }
+  @media (min-width: 1024px) { .xhd { padding-inline-end: 150px; } }
+  .xhd__head { max-width: 46rem; }
+  .xhd__h { margin: 10px 0 0; font-size: clamp(28px, 3.2vw, 48px); font-weight: 600; letter-spacing: -.03em; line-height: 1.08; color: var(--xp-fg); }
+  [dir="rtl"] .xhd__h { letter-spacing: 0; line-height: 1.3; }
+  .xhd__lead { margin: 14px 0 0; font-size: 17px; line-height: 1.55; color: #c4c4cc; }
+  .xhd__grid { margin-top: 36px; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+  .xhd__form, .xhd__flow { border: 1px solid var(--xp-line); border-radius: 18px; background: #0a0e10; padding: 18px; color: #d4d4d8; font-size: 14px; }
+  .xhd__form header, .xhd__flow header { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid #1a1f21; margin-bottom: 8px; }
+  .xhd__form header b, .xhd__flow header b { color: #fafafa; font-size: 15px; }
+  .xhd__items { list-style: none; margin: 0; padding: 0; }
+  .xhd__items li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid #141819; }
+  .xhd__pf { display: inline-flex; padding: 3px; border-radius: 10px; background: #0f1416; border: 1px solid var(--xp-line); flex: none; }
+  .xhd__pf label { position: relative; } .xhd__pf input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+  .xhd__pf span { display: inline-flex; align-items: center; height: 36px; padding: 0 12px; border-radius: 8px; font-size: 13px; color: #a1a1aa; }
+  .xhd__pf input:checked + span { background: #0f2a1d; color: #4ade80; } .xhd__pf .f input:checked + span { background: #3a1414; color: #fca5a5; }
+  .xhd__pf input:focus-visible + span { outline: 2px solid var(--xp-beam); outline-offset: 1px; }
+  .xhd__actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+  .xhd__btn { font: inherit; font-size: 14px; font-weight: 500; height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid #2a3236; background: transparent; color: #fafafa; cursor: pointer; }
+  .xhd__btn--p { background: #22a690; border-color: #22a690; color: #04110e; } .xhd__btn:focus-visible { outline: 2px solid var(--xp-beam); outline-offset: 2px; }
+  .xhd__st { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: #3a1414; color: #fca5a5; } .xhd__st[data-s="closed"], .xhd__st[data-s="passed"] { background: #0f2a1d; color: #4ade80; }
+  .xhd__msg { margin: 8px 0 0; color: #a1a1aa; }
+  .xhd__steps { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 0; }
+  .xhd__steps li { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: start; padding: 0 0 18px; position: relative; color: #71717a; }
+  .xhd__steps li::before { content: ''; position: absolute; inset-inline-start: 10px; top: 18px; bottom: 0; border-inline-start: 1.5px solid #27272a; } .xhd__steps li:last-child::before { display: none; }
+  .xhd__steps i { width: 14px; height: 14px; margin: 3px; border-radius: 50%; border: 2px solid #3f3f46; background: #0a0e10; }
+  .xhd__steps li.done { color: #e4e4e7; } .xhd__steps li.done i { border-color: #2dd4bf; background: #2dd4bf; } .xhd__steps li.done::before { border-color: #1d4a42; }
+  .xhd__steps time { font-size: 12px; color: #a1a1aa; font-variant-numeric: tabular-nums; }
+  .xhd__owner { margin: 0 0 12px; font-size: 13px; color: #a1a1aa; }
+  .xhd__note { margin: 14px 0 0; font-size: 13px; color: #a1a1aa; }
+  @media (max-width: 900px) { .xhd__grid { grid-template-columns: 1fr; } }
+  @media (max-width: 480px) { .xhd { padding: 9vh 16px; } .xhd__items li { flex-direction: column; align-items: flex-start; } }
+</style>
+
+<script>
+  for (const root of document.querySelectorAll<HTMLElement>('[data-hse-demo]')) {
+    const t = JSON.parse(root.dataset.t!) as { steps: string[]; next: string[]; state: Record<string, string>; none: string; owner: string; ncr: string; idle: string };
+    const form = root.querySelector<HTMLFormElement>('[data-form]')!;
+    const st = root.querySelector<HTMLElement>('[data-st]')!, msg = root.querySelector<HTMLElement>('[data-msg]')!;
+    const steps = root.querySelector<HTMLElement>('[data-steps]')!, owner = root.querySelector<HTMLElement>('[data-owner]')!, next = root.querySelector<HTMLButtonElement>('[data-next]')!;
+    let at = -1; const t0 = Date.UTC(2026, 11, 14, 9, 40);
+    const stamp = (k: number) => { const d = new Date(t0 + [0, 25, 26 * 60, 28 * 60][k] * 60000); const l = document.documentElement.lang; return d.toLocaleString(l === 'fa' ? 'fa-IR' : l === 'fr' ? 'fr-FR' : 'en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }); };
+    const paint = () => {
+      steps.querySelectorAll<HTMLElement>('[data-step]').forEach((li, k) => { li.classList.toggle('done', k <= at); li.querySelector('time')!.textContent = k <= at ? stamp(k) : ''; });
+      const closed = at >= t.steps.length - 1;
+      st.hidden = false; st.dataset.s = closed ? 'closed' : 'open'; st.textContent = `${t.ncr} · ${closed ? t.state.closed : t.state.open}`;
+      owner.hidden = at < 1; next.hidden = closed; next.textContent = t.next[at] ?? '';
+      if (!closed) next.focus({ preventScroll: true });
+    };
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const failed = [...form.querySelectorAll<HTMLInputElement>('input[value="fail"]:checked')].length;
+      if (!failed) { at = -1; steps.hidden = true; owner.hidden = true; next.hidden = true; st.hidden = false; st.dataset.s = 'passed'; st.textContent = t.state.passed; msg.hidden = false; msg.textContent = t.none; return; }
+      msg.hidden = true; steps.hidden = false; at = 0; paint();
+    });
+    next.addEventListener('click', () => { at = Math.min(t.steps.length - 1, at + 1); paint(); });
+    root.querySelector('[data-reset]')!.addEventListener('click', () => { form.reset(); at = -1; steps.hidden = true; owner.hidden = true; next.hidden = true; st.hidden = true; msg.hidden = false; msg.textContent = t.idle; });
+  }
+</script>

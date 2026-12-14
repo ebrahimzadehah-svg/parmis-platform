@@ -206,3 +206,36 @@ test('daily report demo: invalid input is explained, submit reaches project cont
   await expect(d.locator('[data-status]')).toHaveText('Returned to site');
   await expect(d.getByRole('button', { name: 'Correct and resubmit' })).toBeVisible();
 });
+
+/* Website audit §9: cost explorer (PAX cost breakdown + engine progress) and inspection → nonconformance workflow. */
+test('cost explorer: select an account, see its earned value, CPI, EAC and the operational records behind it', async ({ page }) => {
+  await page.goto('/en/');
+  const d = page.locator('#xp-finance-try');
+  await d.scrollIntoViewIfNeeded();
+  await expect(d.locator('[data-panel="C"]')).toBeVisible();
+  await d.locator('[data-acc="P"]').click();
+  await expect(d.locator('[data-acc="P"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(d.locator('[data-panel="C"]')).toBeHidden();
+  const p = d.locator('[data-panel="P"]');
+  await expect(p).toBeVisible();
+  await expect(p).toContainText('PO-2026-0418');
+  await expect(p).toContainText('GRN-2026-1102');
+  await expect(p.locator('dd').nth(1)).toHaveText(/^\d\.\d\d$/); // CPI from EV ÷ AC
+});
+
+test('inspection: a failed item raises a nonconformance that moves step by step to closed; all-pass raises none', async ({ page }) => {
+  await page.goto('/en/');
+  const d = page.locator('#xp-hse-try');
+  await d.scrollIntoViewIfNeeded();
+  await d.getByRole('button', { name: 'Complete inspection' }).click();
+  await expect(d.locator('[data-st]')).toHaveText('NCR-2026-0187 · Open');
+  for (const step of ['Assign corrective action', 'Mark action completed', 'Verify and close']) await d.getByRole('button', { name: step }).click();
+  await expect(d.locator('[data-st]')).toHaveText('NCR-2026-0187 · Closed');
+  await expect(d.locator('[data-step].done')).toHaveCount(4);
+  await expect(d.locator('[data-next]')).toBeHidden();
+  await d.getByRole('button', { name: 'Start again' }).click();
+  await d.getByRole('radiogroup', { name: 'Toe boards fitted' }).getByRole('radio', { name: 'Pass' }).check();
+  await d.getByRole('button', { name: 'Complete inspection' }).click();
+  await expect(d.locator('[data-st]')).toHaveText('Passed');
+  await expect(d.locator('[data-steps]')).toBeHidden();
+});
