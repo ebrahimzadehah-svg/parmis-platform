@@ -461,9 +461,11 @@ export class ContractsService {
       const x = await trx.selectFrom('con_certificates').selectAll().where('id', '=', x0.id).forUpdate().executeTakeFirst() as Row;
       if (x.state !== 'approved' || Number(x.version) !== b.expectedVersion) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile, or not approved');
       if (x.client_lines) throw new ProblemException(409, 'invalid-state', 'The client\'s decision is already recorded');
-      /* audit CD-02: the client's letters are recorded in the certificates' order (an earlier one first), on any of them */
-      const earlier = await trx.selectFrom('con_certificates').select(['number']).where('contract_id', '=', c.id).where('number', '<', Number(x.number)).where('state', '=', 'approved').where('client_lines', 'is', null).orderBy('number').executeTakeFirst() as Row | undefined;
-      if (earlier) throw new ProblemException(409, 'earlier-client-first', `Record the client's figure on certificate ${earlier.number} first`);
+      /* audit CD-02: the client's letters are recorded in the certificates' order, on any of them. A certificate the client
+         sends no letter for stands as claimed; once a later one carries the client's figure, an earlier one can no longer
+         take one (the books after it were computed from it) */
+      const later = await trx.selectFrom('con_certificates').select(['number']).where('contract_id', '=', c.id).where('number', '>', Number(x.number)).where('state', '=', 'approved').where('client_lines', 'is not', null).orderBy('number').executeTakeFirst() as Row | undefined;
+      if (later) throw new ProblemException(409, 'later-client-recorded', `Certificate ${later.number} already carries the client's figure`);
       const latest = await trx.selectFrom('con_certificates').select(['number', 'lines']).where('contract_id', '=', c.id).where('state', '=', 'approved').orderBy('number', 'desc').executeTakeFirst() as Row;
       const ours = json<CertificateLine[]>(x.lines, []);
       const booked = json<CertificateResult>(x.result, null as never);

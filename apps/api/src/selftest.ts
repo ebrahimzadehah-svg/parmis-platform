@@ -4697,13 +4697,14 @@ async function contractsSelftest(database: Database, mig: Kysely<any>, emails: s
     const lcert = async (done: string, end: string) => { const k = await con.createCertificate(ctxOf(eng), cl, { periodEnd: end, lines: [{ code: 'A', done }] }); const kv = async () => (await con.get(ctxOf(eng), cl)).certificates.find((x) => x.id === k.id)!.version; await con.submit(ctxOf(eng), k.id, { expectedVersion: await kv() }); await con.decideCertificate(ctxOf(mgr), k.id, { approve: true, expectedVersion: await kv() }); return k.id; };
     const l1 = await lcert('100', '2026-06-30'); const l2 = await lcert('300', '2026-07-31');
     const lv = async (id: string) => (await con.get(ctxOf(mgr), cl)).certificates.find((x) => x.id === id)!.version;
-    const outOfOrder = await slug(con.clientDecision(ctxOf(mgr), l2, { lines: [{ code: 'A', certified: '280', reason: 'cut' }], ref: 'L-2', expectedVersion: await lv(l2) }));
     const d1 = await con.clientDecision(ctxOf(mgr), l1, { lines: [{ code: 'A', certified: '80', reason: 'Joint survey 80' }], ref: 'L-1', expectedVersion: await lv(l1) });
     const afterD1 = (await con.get(ctxOf(mgr), cl)).certifiedToDate;
     const d2 = await con.clientDecision(ctxOf(mgr), l2, { lines: [{ code: 'A', certified: '280', reason: 'Joint survey 280' }], ref: 'L-2', expectedVersion: await lv(l2) });
+    /* scenario A: certificate 4 carries the client's figure, so certificate 3 (no letter, stands as claimed) can no longer take one */
+    const outOfOrder = await slug(con.clientDecision(ctxOf(mgr), c3.id, { lines: [{ code: 'A', certified: '900', reason: 'late' }], ref: 'EMP-L-16', expectedVersion: (await con.get(ctxOf(mgr), ca)).certificates.find((x) => x.id === c3.id)!.version }));
     const gl = await con.get(ctxOf(mgr), cl);
-    record('contracts (audit CD-02): a late client letter is recorded in order, on any certificate: D1 80 of 100 cuts 200 while certificate 2 stands (books 2,800); D2 280 then books nothing more (no double cut); the dispute says it was claimed again in certificate 2',
-      outOfOrder === 'earlier-client-first' && d1.correction === '-200' && afterD1 === '2800' && d2.correction === '0' && gl.certifiedToDate === '2800' && gl.disputes.find((x) => x.certificateId === l1)?.reclaimedIn === 2,
+    record('contracts (audit CD-02): a late client letter is recorded in order, on any certificate (an earlier one, once a later carries the client figure, is refused): D1 80 of 100 cuts 200 while certificate 2 stands (books 2,800); D2 280 then books nothing more (no double cut); the dispute says it was claimed again in certificate 2',
+      outOfOrder === 'later-client-recorded' && d1.correction === '-200' && afterD1 === '2800' && d2.correction === '0' && gl.certifiedToDate === '2800' && gl.disputes.find((x) => x.certificateId === l1)?.reclaimedIn === 2,
       JSON.stringify({ outOfOrder, d1: d1.correction, afterD1, d2: d2.correction, toDate: gl.certifiedToDate, disputes: gl.disputes.map((x) => [x.certified, x.reclaimedIn]) }));
 
     /* ---------- scenario B: a subcontractor, insurance 5 % only ---------- */
