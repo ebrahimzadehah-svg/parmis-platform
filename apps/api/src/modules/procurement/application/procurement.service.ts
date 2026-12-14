@@ -364,14 +364,21 @@ export class ProcurementService {
 
   /* ---------------------------------------------------------------- for inventory's receipts against an order */
   /* the approved order and its lines, locked in the receipt's transaction: the price and what is left to receive */
-  async lockForReceipt(trx: Kysely<any>, orderId: Buffer, lineIds: Buffer[]): Promise<{ order: { legalEntityId: string; projectId: string | null; supplierCode: string; supplierName: string | null; currency: string; buyer: string | null; hands: string[]; number: string | null; state: string }; lines: Map<string, { itemId: string | null; unitPrice: number; left: number }> }> {
+  async lockForReceipt(trx: Kysely<any>, orderId: Buffer, lineIds: Buffer[]): Promise<{ order: { legalEntityId: string; projectId: string | null; supplierCode: string; supplierName: string | null; currency: string; buyer: string | null; hands: string[]; number: string | null; state: string }; lines: Map<string, { itemId: string | null; unitPrice: number; left: number; received: number; invoiced: number; unit: string }> }> {
     const o = await trx.selectFrom('prc_orders').selectAll().where('id', '=', orderId).forUpdate().executeTakeFirst() as Row | undefined;
     if (!o) throw invalid('orderId', 'unknown', 'Unknown order');
     const ls = lineIds.length ? await trx.selectFrom('prc_order_lines').selectAll().where('order_id', '=', orderId).where('id', 'in', lineIds).orderBy('id').forUpdate().execute() as Row[] : [];
     return {
       order: { legalEntityId: fromBin(o.legal_entity_id), projectId: o.project_id ? fromBin(o.project_id) : null, supplierCode: o.supplier_code, supplierName: o.supplier_name ?? null, currency: o.currency, buyer: o.created_by ? fromBin(o.created_by) : null, hands: this.hands(o), number: o.number ?? null, state: o.state },
-      lines: new Map(ls.map((l) => [fromBin(l.id), { itemId: l.item_id ? fromBin(l.item_id) : null, unitPrice: n(l.unit_price), left: n(l.qty) - n(l.received_qty) }])),
+      lines: new Map(ls.map((l) => [fromBin(l.id), { itemId: l.item_id ? fromBin(l.item_id) : null, unitPrice: n(l.unit_price), left: n(l.qty) - n(l.received_qty), received: n(l.received_qty), invoiced: n(l.invoiced_qty), unit: l.unit as string }])),
     };
+  }
+  /* PRC-03 / INV-02, in one place (E-09 audit EXT-01): an order is received only while approved, and never by anyone
+     who created, edited or submitted it */
+  receiptDuty(order: { state: string; buyer: string | null; hands: string[] }, me: string): null | 'invalid-state' | 'four-eyes' {
+    if (order.state !== 'approved') return 'invalid-state';
+    if (dutyIssue({ step: 'accept-receipt', actor: me, buyer: order.buyer }) || order.hands.includes(me)) return 'four-eyes';
+    return null;
   }
   /* what a posted receipt (positive) or its reversal (negative) adds to the received quantity of an order line */
   async addReceived(trx: Kysely<any>, lineId: Buffer, qty: number): Promise<void> {

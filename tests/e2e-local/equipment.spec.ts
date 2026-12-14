@@ -399,6 +399,7 @@ test('external hire: the term on a service PO line, the idle alert, and hours re
   await page.locator('[data-hire-term]').click();
   let dlg = page.getByRole('dialog');
   await dlg.getByLabel('Idle alert after (days)').fill('3');
+  await dlg.getByLabel('Hire starts').fill('2026-11-01');
   await dlg.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('[data-hire-term-summary]')).toContainText('PO-0007');

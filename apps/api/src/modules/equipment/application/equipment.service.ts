@@ -4,7 +4,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { assignBlocked, assignmentsOverlap, fuelFits, fuelRates, localDay, meterSegment, inspectionResult, projectDetailCode, type InspectionItem, certState, currentCerts, doubleBooking, hireCharge, machineStatus, meterIssue, PERMIT_MAX_DAYS, pmState, type RateBand } from '@pax/domain';
+import { assignBlocked, assignmentsOverlap, fuelFits, hireUnitOf, fuelRates, localDay, meterSegment, inspectionResult, projectDetailCode, type InspectionItem, certState, currentCerts, doubleBooking, hireCharge, machineStatus, meterIssue, PERMIT_MAX_DAYS, pmState, type RateBand } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -769,7 +769,7 @@ export class EquipmentService {
     return days >= Number(term.idle_days) ? { days } : null;
   }
   /* the term of a hired machine, on an approved service line of its entity's purchase orders; a new one ends the old */
-  async saveExternalTerm(ctx: RequestContext, machineId: string, b: { orderLineId: string; unit: 'hour' | 'day' | 'month'; minimumUnits?: number | null; idlePct?: number; fuelBy: 'us' | 'supplier'; operatorBy: 'us' | 'supplier'; idleDays?: number }) {
+  async saveExternalTerm(ctx: RequestContext, machineId: string, b: { orderLineId: string; unit: 'hour' | 'day' | 'month'; minimumUnits?: number | null; idlePct?: number; fuelBy: 'us' | 'supplier'; operatorBy: 'us' | 'supplier'; idleDays?: number; from?: string }) {
     const db0 = this.database.tenant(ctx);
     const m = await this.machineRow(db0, machineId);
     const le = fromBin(m.legal_entity_id);
@@ -777,12 +777,22 @@ export class EquipmentService {
     if (m.ownership === 'own') throw conflict('not-hired', 'An own machine has no external hire: set its ownership to hired or leased', ['not-hired']);
     const line = (await this.procurement.serviceLines(r.db, le)).find((l) => l.lineId === b.orderLineId);
     if (!line) throw invalid('orderLineId', 'unknown', 'A service line of an approved purchase order of this company');
+    /* EXT-05: the term prices in the line's own unit */
+    if (hireUnitOf(line.unit) !== b.unit) throw invalid('unit', 'unit-mismatch', `The order line is priced per ${line.unit}: the term counts in that unit`);
     if (!(b.idlePct === undefined || (b.idlePct >= 0 && b.idlePct <= 100))) throw invalid('idlePct', 'range', 'Idle between 0 and 100%');
     return r.db.transaction().execute(async (trx) => {
       await this.machineRow(trx, machineId, true);
-      await trx.updateTable('eqp_external_terms').set((eb) => ({ state: 'ended', updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('machine_id', '=', m.id).where('state', '=', 'active').execute();
+      /* EXT-02: a new term starts today (the company's day); the old one ends the day before */
+      const T = b.from ?? await this.todayOf(trx, le);
+      const prev = await trx.selectFrom('eqp_external_terms').select(['id', 'from_day']).where('machine_id', '=', m.id).where('state', '=', 'active').executeTakeFirst() as Row | undefined;
+      if (prev?.from_day && day(prev.from_day)! >= T) throw invalid('from', 'order', 'A new term starts after the start of the current one');
+      /* EXT-02b: never inside a period the current term has already received (its receipts are not corrected once ended) */
+      const lastEnd = prev ? (await trx.selectFrom('eqp_external_receipts').select('period_end').where('term_id', '=', prev.id).orderBy('period_end', 'desc').limit(1).executeTakeFirst() as Row | undefined) : undefined;
+      if (lastEnd && day(lastEnd.period_end)! >= T) throw invalid('from', 'received', `The current term has received up to ${day(lastEnd.period_end)}: a new term starts after it`);
+      const yesterday = new Date(Date.parse(`${T}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+      await trx.updateTable('eqp_external_terms').set((eb) => ({ state: 'ended', to_day: yesterday, updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('machine_id', '=', m.id).where('state', '=', 'active').execute();
       const id = uuidv7();
-      await trx.insertInto('eqp_external_terms').values({ id: toBin(id), machine_id: m.id, order_id: toBin(line.orderId), order_line_id: toBin(line.lineId), unit: b.unit, minimum_units: b.minimumUnits ?? null, idle_pct: String(b.idlePct ?? 0), fuel_by: b.fuelBy, operator_by: b.operatorBy, idle_days: b.idleDays ?? 3, state: 'active', created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await trx.insertInto('eqp_external_terms').values({ id: toBin(id), machine_id: m.id, order_id: toBin(line.orderId), order_line_id: toBin(line.lineId), unit: b.unit, minimum_units: b.minimumUnits ?? null, idle_pct: String(b.idlePct ?? 0), fuel_by: b.fuelBy, operator_by: b.operatorBy, idle_days: b.idleDays ?? 3, state: 'active', from_day: T, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       await this.audit.record(trx, ctx, { action: 'equipment.external.term-saved', objectModule: 'equipment', objectType: 'machine', objectId: machineId, changes: { order: line.number, line: line.description, unit: b.unit } });
       return { id };
     });
@@ -806,13 +816,21 @@ export class EquipmentService {
       const lk = await this.procurement.lockForReceipt(trx, term.order_id, [term.order_line_id]);
       const line = lk.lines.get(fromBin(term.order_line_id));
       if (!line) throw conflict('no-line', 'The purchase order line of this term is gone', ['no-line']);
+      /* EXT-01, EXT-03: an approved order, received by nobody who prepared it (procurement's rule) */
+      const duty = this.procurement.receiptDuty(lk.order, r.me);
+      if (duty === 'invalid-state') throw conflict('invalid-state', 'Only an approved order is received', ['invalid-state']);
+      if (duty) throw denied('Who prepared the order does not confirm its receipt');
       const rate = { id: term.id, unit: term.unit, bands: JSON.stringify([{ from: '1900-01-01', rate: line.unitPrice, idlePct: n(term.idle_pct) }]), minimum_units: term.minimum_units };
-      const charge = await this.chargeFor(trx, m, rate, null, startsOn, endsOn, 4);
+      /* EXT-02: only the term's own days of the period */
+      const from = term.from_day && day(term.from_day)! > startsOn ? day(term.from_day)! : startsOn;
+      const charge = await this.chargeFor(trx, m, rate, null, from, endsOn, 4);
       const units = line.unitPrice > 0 ? Math.round((Number(charge.amount ?? 0) / line.unitPrice) * 10_000) / 10_000 : 0;
       const prior = await trx.selectFrom('eqp_external_receipts').select(['seq', 'units']).where('term_id', '=', term.id).where('period_start', '=', startsOn).execute() as Row[];
       const already = prior.reduce((t, x) => t + n(x.units), 0);
       const diff = Math.round((units - already) * 10_000) / 10_000;
       const res = { period: { startsOn, endsOn }, units, already, diff, amount: Math.round(diff * line.unitPrice * 100) / 100, unitPrice: line.unitPrice, currency: lk.order.currency, left: line.left, dryRun: !!b.dryRun };
+      /* EXT-04: a correction never takes the received quantity below what is invoiced */
+      if (line.received + diff < line.invoiced - 1e-9) throw conflict('below-invoiced', 'This correction would take the received quantity below what is already invoiced: correct it through a return in Procurement', ['below-invoiced']);
       if (diff > line.left + 1e-9) throw conflict('over-order', `The receipt (${diff}) is more than what is left on the order line (${line.left}): raise the order first`, ['over-order']);
       if (b.dryRun || Math.abs(diff) < 1e-4) return res;
       await this.procurement.addReceived(trx, term.order_line_id, diff);

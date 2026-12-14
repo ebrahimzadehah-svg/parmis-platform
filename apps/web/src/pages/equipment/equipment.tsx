@@ -708,11 +708,11 @@ function TermDialog({ machine, x, onClose }: { machine: Machine; x: External; on
   const E = t.eqp;
   const [line, setLine] = useState(x.term?.orderLineId ?? x.lines[0]?.lineId ?? ''); const [unit, setUnit] = useState(x.term?.unit ?? 'hour');
   const [min, setMin] = useState(x.term?.minimumUnits ? String(x.term.minimumUnits) : ''); const [idle, setIdle] = useState(String(x.term?.idlePct ?? 0));
-  const [fuel, setFuel] = useState(x.term?.fuelBy ?? 'us'); const [op, setOp] = useState(x.term?.operatorBy ?? 'supplier'); const [days, setDays] = useState(String(x.term?.idleDays ?? 3));
+  const [fuel, setFuel] = useState(x.term?.fuelBy ?? 'us'); const [op, setOp] = useState(x.term?.operatorBy ?? 'supplier'); const [days, setDays] = useState(String(x.term?.idleDays ?? 3)); const [from, setFrom] = useState(today());
   const s = useSubmit();
   return (
     <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.setTerm} description={E.termHelp} submitLabel={t.common.save} canSubmit={!!line && Number(days) >= 1}
-      onSubmit={() => s.run(async () => { await api('PUT', `/equipment/machines/${machine.id}/external`, { body: { orderLineId: line, unit, minimumUnits: min ? Number(min) : null, idlePct: Number(idle) || 0, fuelBy: fuel, operatorBy: op, idleDays: Number(days) } }); onClose(); })}>
+      onSubmit={() => s.run(async () => { await api('PUT', `/equipment/machines/${machine.id}/external`, { body: { orderLineId: line, unit, minimumUnits: min ? Number(min) : null, idlePct: Number(idle) || 0, fuelBy: fuel, operatorBy: op, idleDays: Number(days), from } }); onClose(); })}>
       <SelectField label={E.orderLine} value={line} onChange={setLine} options={x.lines.map((l) => ({ value: l.lineId, label: `${l.number} · ${l.supplier} · ${l.description} (${fmt.num(l.unitPrice)} ${l.currency}/${l.unit})` }))} />
       <div className="grid gap-2 sm:grid-cols-2">
         <SelectField label={E.rateUnit} value={unit} onChange={setUnit} options={(['hour', 'day', 'month'] as const).map((u) => ({ value: u, label: (E.rateUnits as Record<string, string>)[u] }))} />
@@ -721,6 +721,7 @@ function TermDialog({ machine, x, onClose }: { machine: Machine; x: External; on
         <SelectField label={E.operatorBy} value={op} onChange={setOp} options={(['us', 'supplier'] as const).map((w) => ({ value: w, label: (E.byWhom as Record<string, string>)[w] }))} />
         <TextField label={E.idlePct} value={idle} onChange={setIdle} inputMode="numeric" dir="ltr" />
         <TextField label={E.idleAfter} value={days} onChange={setDays} inputMode="numeric" dir="ltr" />
+        <TextField label={E.hireFrom} type="date" value={from} onChange={setFrom} dir="ltr" hint={E.hireFromHint} />
       </div>
     </FormDialog>
   );

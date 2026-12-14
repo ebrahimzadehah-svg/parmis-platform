@@ -6112,13 +6112,31 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
     const { id: hr1 } = await eq.saveMachine(ctxOf(mgr), null, { legalEntityId: le, code: 'ld-h1', name: 'Hired loader', machineClass: 'loader', ownership: 'hired' });
     await eq.assign(ctxOf(mgr), hr1, { projectId: pA, from: '2026-10-01' });
     const ownTerm = await slug(eq.saveExternalTerm(ctxOf(mgr), ex2, { orderLineId: plId, unit: 'hour', fuelBy: 'us', operatorBy: 'supplier' }));
-    await eq.saveExternalTerm(ctxOf(mgr), hr1, { orderLineId: plId, unit: 'hour', fuelBy: 'us', operatorBy: 'supplier', idleDays: 3 });
+    const wrongUnit = await slug(eq.saveExternalTerm(ctxOf(mgr), hr1, { orderLineId: plId, unit: 'month', fuelBy: 'us', operatorBy: 'supplier', from: '2026-10-01' }));
+    await eq.saveExternalTerm(ctxOf(mgr), hr1, { orderLineId: plId, unit: 'hour', fuelBy: 'us', operatorBy: 'supplier', idleDays: 3, from: '2026-10-01' });
     await eq.recordUsage(ctxOf(rec), hr1, { projectId: pA, day: '2026-11-10', work: 10 });
     const rc1 = await eq.receiveExternal(ctxOf(mgr), hr1, { date: '2026-11-15' });
     const received1 = Number((await mig.selectFrom('prc_order_lines').select('received_qty').where('id', '=', toBin(plId)).executeTakeFirst() as { received_qty: unknown }).received_qty);
     const rc2 = await eq.receiveExternal(ctxOf(mgr), hr1, { date: '2026-11-15' });
     await eq.recordUsage(ctxOf(rec), hr1, { projectId: pA, day: '2026-11-12', work: 5 });
     const overOrder = await slug(eq.receiveExternal(ctxOf(mgr), hr1, { date: '2026-11-15' }));
+    /* E-09 audit: the order's preparer never confirms its receipt (EXT-01); a closed order takes none (EXT-03) */
+    await mig.updateTable('prc_orders').set({ created_by: toBin(mgr) }).where('id', '=', toBin(poId)).execute();
+    const byBuyer = await slug(eq.receiveExternal(ctxOf(mgr), hr1, { date: '2026-11-15', dryRun: true }));
+    await mig.updateTable('prc_orders').set({ created_by: null, state: 'closed' }).where('id', '=', toBin(poId)).execute();
+    const closedOrder = await slug(eq.receiveExternal(ctxOf(mgr), hr1, { date: '2026-11-15', dryRun: true }));
+    await mig.updateTable('prc_orders').set({ state: 'approved' }).where('id', '=', toBin(poId)).execute();
+    /* EXT-02/02b: a new term never starts inside a period already received (Aban, to 21 Nov); from Azar (22 Nov) on another
+       line it counts only its own days: the 25 Nov hours (5), never Aban's */
+    const pl2 = uuidv7();
+    await mig.insertInto('prc_order_lines').values({ tenant_id: toBin(tid), id: toBin(pl2), order_id: toBin(poId), seq: 2, description: 'Loader hire, new rate', unit: 'h', qty: '100', unit_price: '2500' }).execute();
+    const insideReceived = await slug(eq.saveExternalTerm(ctxOf(mgr), hr1, { orderLineId: pl2, unit: 'hour', fuelBy: 'us', operatorBy: 'supplier', from: '2026-11-11' }));
+    await eq.saveExternalTerm(ctxOf(mgr), hr1, { orderLineId: pl2, unit: 'hour', fuelBy: 'us', operatorBy: 'supplier', from: '2026-11-22' });
+    await eq.recordUsage(ctxOf(rec), hr1, { projectId: pA, day: '2026-11-25', work: 5 });
+    const t2 = await eq.receiveExternal(ctxOf(mgr), hr1, { date: '2026-11-25', dryRun: true });
+    record('equipment (internal audit EXT-01..05): the order\'s preparer never confirms its receipt; a closed order takes none; a term mid-period counts only its own days; a term in another unit than its line is refused',
+      byBuyer === 'permission-denied' && closedOrder === 'invalid-state' && insideReceived === 'validation' && t2.units === 5 && t2.already === 0 && wrongUnit === 'validation',
+      JSON.stringify({ byBuyer, closedOrder, insideReceived, t2: [t2.units, t2.already], wrongUnit }));
     record('equipment (E-09): a hired machine\'s term sits on a service line of an approved order; accepted hours become its receipt on the line (10 h, 20,000); again nothing; past what is left on the order refused; an own machine has no external term',
       ownTerm === 'not-hired' && rc1.diff === 10 && rc1.amount === 20000 && received1 === 10 && rc2.diff === 0 && overOrder === 'over-order',
       JSON.stringify({ ownTerm, rc1, received1, rc2: rc2.diff, overOrder }));

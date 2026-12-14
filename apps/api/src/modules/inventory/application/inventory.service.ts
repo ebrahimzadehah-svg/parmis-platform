@@ -399,9 +399,10 @@ export class InventoryService {
       /* against an order: approved, never beyond what is left, at the order's price, and not accepted by its buyer */
       if (d.order_id) {
         const got = await this.procurement.lockForReceipt(trx, d.order_id, lines.map((l) => l.order_line_id as Buffer));
-        if (got.order.state !== 'approved') throw conflict('invalid-state', 'Only an approved order is received');
-        /* PRC-03: nobody who created, edited or submitted the order accepts its receipt */
-        if (dutyIssue({ step: 'accept-receipt', actor: p.me, buyer: got.order.buyer }) || got.order.hands.includes(p.me)) throw denied('Who prepared the order does not accept its receipt');
+        /* PRC-03: an approved order, and nobody who created, edited or submitted it accepts its receipt (procurement's rule) */
+        const duty = this.procurement.receiptDuty(got.order, p.me);
+        if (duty === 'invalid-state') throw conflict('invalid-state', 'Only an approved order is received');
+        if (duty) throw denied('Who prepared the order does not accept its receipt');
         const over: string[] = [];
         const want = new Map<string, number>();
         for (const l of lines) { const k = fromBin(l.order_line_id); want.set(k, (want.get(k) ?? 0) + n(l.qty)); }
