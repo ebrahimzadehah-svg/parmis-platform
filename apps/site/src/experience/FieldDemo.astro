@@ -1,0 +1,179 @@
+---
+/* Interactive daily report (website audit 1405/09/23 §9): the visitor fills a sample site report — quantity, crews,
+   equipment hours — submits it, and sees it arrive in project controls' "Progress for approval", where they approve or
+   return it. The activity, its quantity and its % are the same as in the schedule (epc-model.ts: C.30.20 at the data
+   date), so approving the default report gives exactly the film's 71 % → 80 %. Simulated in the browser: nothing is sent.
+   Real controls with validation messages; works without the cinematic chapter. */
+import type { Lang } from '../i18n/ui';
+import { APPROVAL } from './epc-model';
+
+interface Props { lang: Lang; id: string }
+const { lang, id } = Astro.props;
+const TOTAL = 420; // t of steel in PR-01…PR-05 (synthetic)
+const done = Math.round((APPROVAL.from / 100) * TOTAL);
+const today = Math.round(((APPROVAL.to - APPROVAL.from) / 100) * TOTAL);
+const T = {
+  en: { kicker: 'Try it', title: 'Send a daily report. Approve it.', lead: 'Fill in today’s report as the site engineer, then switch hats: project controls approves it and the schedule moves.',
+    report: 'Daily report · site engineer', date: 'Mon 14 Dec 2026 · NGP-T2', works: 'Works', doneBefore: 'Done before today', qty: 'Quantity today (t)', crews: 'Crews', trade: 'Trade', people: 'People', shift: 'Shift (h)',
+    equip: 'Equipment hours', worked: 'Worked (h)', idle: 'Idle (h)', weather: 'Weather', w: ['Dry', 'Rain', 'High wind'], submit: 'Submit for approval', reset: 'Start again',
+    queue: 'Project controls · progress for approval', empty: 'Nothing waiting. Submit the report to see it arrive here.', pending: 'Waiting for approval', approved: 'Approved · schedule updated', returned: 'Returned to site',
+    approve: 'Approve', ret: 'Return', manHours: 'Man-hours', machine: 'Machine hours', progress: 'Activity progress', resubmit: 'Correct and resubmit',
+    errQty: (max: number) => `Enter a quantity between 0 and ${max} t (what is left).`, errH: 'Hours must be between 0 and 24 for each machine.', errP: 'People must be between 0 and 200.', note: 'Simulated in your browser · synthetic data · nothing is sent', retReason: 'Returned: please attach the erection check sheet.' },
+  fr: { kicker: 'À vous', title: 'Envoyez un rapport journalier. Approuvez-le.', lead: 'Remplissez le rapport du jour comme l’ingénieur de chantier, puis changez de rôle : le pilotage de projet l’approuve et le planning avance.',
+    report: 'Rapport journalier · ingénieur chantier', date: 'Lun. 14 déc. 2026 · NGP-T2', works: 'Travaux', doneBefore: 'Réalisé avant aujourd’hui', qty: 'Quantité du jour (t)', crews: 'Équipes', trade: 'Métier', people: 'Effectif', shift: 'Poste (h)',
+    equip: 'Heures d’engins', worked: 'Travaillées (h)', idle: 'À l’arrêt (h)', weather: 'Météo', w: ['Sec', 'Pluie', 'Vent fort'], submit: 'Envoyer pour approbation', reset: 'Recommencer',
+    queue: 'Pilotage de projet · avancements à approuver', empty: 'Rien en attente. Envoyez le rapport pour le voir arriver ici.', pending: 'En attente d’approbation', approved: 'Approuvé · planning mis à jour', returned: 'Renvoyé au chantier',
+    approve: 'Approuver', ret: 'Renvoyer', manHours: 'Heures-homme', machine: 'Heures d’engins', progress: 'Avancement de l’activité', resubmit: 'Corriger et renvoyer',
+    errQty: (max: number) => `Saisissez une quantité entre 0 et ${max} t (le reste à faire).`, errH: 'Les heures doivent être entre 0 et 24 pour chaque engin.', errP: 'L’effectif doit être entre 0 et 200.', note: 'Simulé dans votre navigateur · données fictives · rien n’est envoyé', retReason: 'Renvoyé : joindre la fiche de contrôle de montage.' },
+  fa: { kicker: 'خودتان امتحان کنید', title: 'گزارش روزانه بفرستید. تأییدش کنید.', lead: 'گزارش امروز را به‌جای مهندس کارگاه پر کنید، بعد نقش را عوض کنید: کنترل پروژه تأییدش می‌کند و برنامه جلو می‌رود.',
+    report: 'گزارش روزانه · مهندس کارگاه', date: 'دوشنبه ۲۳ آذر ۱۴۰۵ · NGP-T2', works: 'کارها', doneBefore: 'انجام‌شده تا دیروز', qty: 'مقدار امروز (تن)', crews: 'نیروها', trade: 'حرفه', people: 'نفر', shift: 'شیفت (ساعت)',
+    equip: 'ساعت ماشین‌آلات', worked: 'کار (ساعت)', idle: 'بیکار (ساعت)', weather: 'هوا', w: ['خشک', 'باران', 'باد شدید'], submit: 'ارسال برای تأیید', reset: 'از نو',
+    queue: 'کنترل پروژه · پیشرفت‌های منتظر تأیید', empty: 'چیزی منتظر نیست. گزارش را بفرستید تا این‌جا برسد.', pending: 'منتظر تأیید', approved: 'تأیید شد · برنامه به‌روز شد', returned: 'به کارگاه برگشت',
+    approve: 'تأیید', ret: 'برگرداندن', manHours: 'نفرساعت', machine: 'ساعت ماشین', progress: 'پیشرفت فعالیت', resubmit: 'اصلاح و ارسال دوباره',
+    errQty: (max: number) => `مقداری بین ۰ و ${max.toLocaleString('fa-IR')} تن وارد کنید (باقی‌مانده‌ی کار).`, errH: 'ساعت هر ماشین باید بین ۰ و ۲۴ باشد.', errP: 'تعداد نفرات باید بین ۰ و ۲۰۰ باشد.', note: 'شبیه‌سازی در مرورگر شما · داده‌ی ساختگی · چیزی ارسال نمی‌شود', retReason: 'برگشت: برگه‌ی کنترل نصب را پیوست کنید.' },
+}[lang];
+const crews: [string, number][] = [['Steel erectors', 24], ['Riggers', 8], ['Welders', 12]];
+const machines: [string, number, number][] = [['Crawler crane CC-250', 9.5, 0.5], ['Telehandler TH-04', 8, 1]];
+---
+<section class="xfd" id={id} aria-labelledby={`${id}-h`} data-field-demo data-total={TOTAL} data-done={done}
+  data-t={JSON.stringify({ errQty: T.errQty(TOTAL - done), errH: T.errH, errP: T.errP, pending: T.pending, approved: T.approved, returned: T.returned, retReason: T.retReason, manHours: T.manHours, machine: T.machine, progress: T.progress })}>
+  <div class="xfd__head">
+    <p class="xp-kicker">{T.kicker}</p>
+    <h3 class="xfd__h" id={`${id}-h`}>{T.title}</h3>
+    <p class="xfd__lead">{T.lead}</p>
+  </div>
+  <div class="xfd__grid">
+    <form class="xfd__form" novalidate data-form>
+      <header><b>{T.report}</b><span>{T.date}</span></header>
+      <fieldset><legend>{T.works}</legend>
+        <p class="xfd__act" dir="ltr"><b>{APPROVAL.id}</b> {APPROVAL.name}</p>
+        <p class="xfd__done">{T.doneBefore}: <b dir="ltr">{done} t / {TOTAL} t · {APPROVAL.from}%</b></p>
+        <label class="xfd__f"><span>{T.qty}</span><input type="number" name="qty" inputmode="decimal" min="0" max={TOTAL - done} step="0.5" value={today} aria-describedby={`${id}-eq`} required /></label>
+        <p class="xfd__err" id={`${id}-eq`} data-err="qty" role="alert" hidden></p>
+      </fieldset>
+      <fieldset><legend>{T.crews}</legend>
+        <div class="xfd__rows">
+          {crews.map(([trade, n], i) => <label class="xfd__f xfd__f--row"><span dir="ltr">{trade}</span><input type="number" name={`p${i}`} inputmode="numeric" min="0" max="200" step="1" value={n} aria-label={`${T.people} — ${trade}`} /></label>)}
+          <label class="xfd__f xfd__f--row"><span>{T.shift}</span><input type="number" name="shift" inputmode="decimal" min="1" max="14" step="0.5" value="10" /></label>
+        </div>
+        <p class="xfd__err" data-err="p" role="alert" hidden></p>
+      </fieldset>
+      <fieldset><legend>{T.equip}</legend>
+        {machines.map(([m, w, idle], i) => (
+          <div class="xfd__mach"><span dir="ltr">{m}</span>
+            <label class="xfd__f"><span>{T.worked}</span><input type="number" name={`w${i}`} inputmode="decimal" min="0" max="24" step="0.5" value={w} /></label>
+            <label class="xfd__f"><span>{T.idle}</span><input type="number" name={`i${i}`} inputmode="decimal" min="0" max="24" step="0.5" value={idle} /></label>
+          </div>
+        ))}
+        <p class="xfd__err" data-err="h" role="alert" hidden></p>
+      </fieldset>
+      <label class="xfd__f"><span>{T.weather}</span><select name="weather">{T.w.map((w) => <option>{w}</option>)}</select></label>
+      <div class="xfd__actions"><button type="submit" class="xfd__btn xfd__btn--p" data-submit>{T.submit}</button><button type="button" class="xfd__btn" data-reset>{T.reset}</button></div>
+    </form>
+
+    <div class="xfd__desk" aria-live="polite">
+      <header><b>{T.queue}</b></header>
+      <p class="xfd__empty" data-empty>{T.empty}</p>
+      <article class="xfd__card" data-card hidden>
+        <div class="xfd__card-top"><b dir="ltr">DR-2026-0914 · {APPROVAL.id}</b><span class="xfd__st" data-status></span></div>
+        <p class="xfd__act" dir="ltr">{APPROVAL.name}</p>
+        <dl class="xfd__kv" data-kv></dl>
+        <div class="xfd__prog"><span data-prog-label></span><i><b data-prog-before></b><em data-prog-add></em></i></div>
+        <p class="xfd__reason" data-reason hidden></p>
+        <div class="xfd__actions" data-decide><button type="button" class="xfd__btn xfd__btn--p" data-approve>{T.approve}</button><button type="button" class="xfd__btn" data-return>{T.ret}</button></div>
+        <button type="button" class="xfd__btn" data-resubmit hidden>{T.resubmit}</button>
+      </article>
+    </div>
+  </div>
+  <p class="xfd__note">{T.note}</p>
+</section>
+
+<style>
+  .xfd { padding: 12vh max(5vw, 24px) 12vh; background: #05080a; border-top: 1px solid var(--xp-line); }
+  @media (min-width: 1024px) { .xfd { padding-inline-end: 150px; } }
+  .xfd__head { max-width: 46rem; }
+  .xfd__h { margin: 10px 0 0; font-size: clamp(28px, 3.2vw, 48px); font-weight: 600; letter-spacing: -.03em; line-height: 1.08; color: var(--xp-fg); }
+  [dir="rtl"] .xfd__h { letter-spacing: 0; line-height: 1.3; }
+  .xfd__lead { margin: 14px 0 0; font-size: 17px; line-height: 1.55; color: #c4c4cc; }
+  .xfd__grid { margin-top: 36px; display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 24px; align-items: start; }
+  .xfd__form, .xfd__desk { border: 1px solid var(--xp-line); border-radius: 18px; background: #0a0e10; padding: 18px; color: #d4d4d8; font-size: 14px; }
+  .xfd__form header, .xfd__desk header { display: flex; flex-direction: column; gap: 2px; padding-bottom: 12px; border-bottom: 1px solid #1a1f21; margin-bottom: 12px; }
+  .xfd__form header b, .xfd__desk header b { color: #fafafa; font-size: 15px; } .xfd__form header span { color: #a1a1aa; font-size: 12px; }
+  fieldset { border: 0; padding: 0; margin: 0 0 16px; } legend { font-size: 12px; color: #a1a1aa; margin-bottom: 8px; padding: 0; }
+  .xfd__act { margin: 0 0 4px; color: #fafafa; } .xfd__act b { color: #5eead4; font-weight: 600; margin-inline-end: 6px; }
+  .xfd__done { margin: 0 0 10px; color: #a1a1aa; font-size: 13px; } .xfd__done b { color: #e4e4e7; font-weight: 500; }
+  .xfd__f { display: grid; gap: 4px; } .xfd__f > span { font-size: 12px; color: #a1a1aa; }
+  .xfd__f input, .xfd__f select { font: inherit; font-size: 15px; color: #fafafa; background: #11171a; border: 1px solid #2a3236; border-radius: 10px; height: 44px; padding: 0 12px; width: 100%; font-variant-numeric: tabular-nums; }
+  .xfd__f input:focus-visible, .xfd__f select:focus-visible { outline: 2px solid var(--xp-beam); outline-offset: 1px; }
+  .xfd__f input[aria-invalid="true"] { border-color: #f87171; }
+  .xfd__rows { display: grid; gap: 8px; }
+  .xfd__f--row { grid-template-columns: 1fr 96px; align-items: center; } .xfd__f--row > span { font-size: 13px; color: #d4d4d8; }
+  .xfd__mach { display: grid; grid-template-columns: 1fr 96px 96px; gap: 8px; align-items: end; margin-bottom: 8px; } .xfd__mach > span { font-size: 13px; padding-bottom: 12px; }
+  .xfd__err { margin: 6px 0 0; color: #fca5a5; font-size: 13px; }
+  .xfd__actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+  .xfd__btn { font: inherit; font-size: 14px; font-weight: 500; height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid #2a3236; background: transparent; color: #fafafa; cursor: pointer; }
+  .xfd__btn--p { background: #22a690; border-color: #22a690; color: #04110e; }
+  .xfd__btn:focus-visible { outline: 2px solid var(--xp-beam); outline-offset: 2px; }
+  .xfd__empty { margin: 0; color: #a1a1aa; }
+  .xfd__card { border: 1px solid #1d4a42; border-radius: 14px; padding: 16px; background: #0b1513; animation: xfd-in .5s cubic-bezier(.2, .8, .2, 1); }
+  @keyframes xfd-in { from { opacity: 0; transform: translateY(14px); } }
+  .xfd__card-top { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; flex-wrap: wrap; } .xfd__card-top b { color: #fafafa; }
+  .xfd__st { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: #3a2f0b; color: #fcd34d; }
+  .xfd__st[data-s="approved"] { background: #0f2a1d; color: #4ade80; } .xfd__st[data-s="returned"] { background: #3a1414; color: #fca5a5; }
+  .xfd__kv { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
+  .xfd__kv :global(div) { background: #0a1210; border: 1px solid #16302b; border-radius: 10px; padding: 10px; } .xfd__kv :global(dt) { font-size: 12px; color: #a1a1aa; } .xfd__kv :global(dd) { margin: 4px 0 0; font-size: 20px; font-weight: 600; color: #fafafa; font-variant-numeric: tabular-nums; }
+  .xfd__prog { display: grid; gap: 6px; font-size: 13px; color: #d4d4d8; }
+  .xfd__prog i { position: relative; height: 10px; border-radius: 5px; background: #1c2427; overflow: hidden; display: block; }
+  .xfd__prog b { position: absolute; inset-block: 0; inset-inline-start: 0; background: #6b8c7e; } .xfd__prog em { position: absolute; inset-block: 0; background: #2dd4bf; transition: width .6s; }
+  .xfd__reason { color: #fca5a5; font-size: 13px; }
+  .xfd__note { margin: 14px 0 0; font-size: 13px; color: #a1a1aa; }
+  @media (prefers-reduced-motion: reduce) { .xfd__card { animation: none; } .xfd__prog em { transition: none; } }
+  @media (max-width: 900px) { .xfd__grid { grid-template-columns: 1fr; } }
+  @media (max-width: 480px) { .xfd { padding: 9vh 16px; } .xfd__kv { grid-template-columns: 1fr 1fr; } .xfd__mach { grid-template-columns: 1fr 80px 80px; } }
+</style>
+
+<script>
+  for (const root of document.querySelectorAll<HTMLElement>('[data-field-demo]')) {
+    const t = JSON.parse(root.dataset.t!) as Record<string, string>;
+    const total = Number(root.dataset.total), done = Number(root.dataset.done);
+    const form = root.querySelector<HTMLFormElement>('[data-form]')!;
+    const card = root.querySelector<HTMLElement>('[data-card]')!;
+    const status = root.querySelector<HTMLElement>('[data-status]')!;
+    const fmt = (v: number, d = 0) => v.toLocaleString(document.documentElement.lang === 'fa' ? 'fa-IR' : document.documentElement.lang, { maximumFractionDigits: d, minimumFractionDigits: d });
+    const val = (n: string) => Number((form.elements.namedItem(n) as HTMLInputElement).value);
+    const err = (k: string, msg: string | null, fields: string[]) => {
+      const p = root.querySelector<HTMLElement>(`[data-err="${k}"]`)!; p.hidden = !msg; p.textContent = msg ?? '';
+      fields.forEach((f) => (form.elements.namedItem(f) as HTMLInputElement).setAttribute('aria-invalid', String(Boolean(msg))));
+      return !msg;
+    };
+    let report: { q: number; mh: number; eh: number } | null = null;
+    const setStatus = (s: 'pending' | 'approved' | 'returned') => {
+      status.dataset.s = s; status.textContent = t[s];
+      root.querySelector<HTMLElement>('[data-decide]')!.hidden = s !== 'pending';
+      root.querySelector<HTMLElement>('[data-resubmit]')!.hidden = s !== 'returned';
+      const reason = root.querySelector<HTMLElement>('[data-reason]')!; reason.hidden = s !== 'returned'; reason.textContent = t.retReason;
+      const before = (done / total) * 100, add = ((report?.q ?? 0) / total) * 100;
+      root.querySelector<HTMLElement>('[data-prog-before]')!.style.width = `${before}%`;
+      const em = root.querySelector<HTMLElement>('[data-prog-add]')!; em.style.insetInlineStart = `${before}%`; em.style.width = s === 'approved' ? `${add}%` : '0%';
+      root.querySelector<HTMLElement>('[data-prog-label]')!.textContent = `${t.progress}: ${fmt(Math.round(before))}%${s === 'approved' ? ` → ${fmt(Math.round(before + add))}%` : ''}`;
+    };
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const q = val('qty'), people = [0, 1, 2].map((i) => val(`p${i}`)), hours = [0, 1].flatMap((i) => [val(`w${i}`), val(`i${i}`)]);
+      const ok = [
+        err('qty', Number.isFinite(q) && q >= 0 && q <= total - done ? null : t.errQty, ['qty']),
+        err('p', people.every((n) => Number.isInteger(n) && n >= 0 && n <= 200) ? null : t.errP, ['p0', 'p1', 'p2']),
+        err('h', hours.every((h) => Number.isFinite(h) && h >= 0 && h <= 24) && val('w0') + val('i0') <= 24 && val('w1') + val('i1') <= 24 ? null : t.errH, ['w0', 'i0', 'w1', 'i1']),
+      ].every(Boolean);
+      if (!ok) { form.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus(); return; }
+      report = { q, mh: people.reduce((a, b) => a + b, 0) * val('shift'), eh: val('w0') + val('w1') };
+      root.querySelector<HTMLElement>('[data-kv]')!.innerHTML = `<div><dt>t</dt><dd>${fmt(q, q % 1 ? 1 : 0)}</dd></div><div><dt>${t.manHours}</dt><dd>${fmt(report.mh)}</dd></div><div><dt>${t.machine}</dt><dd>${fmt(report.eh, 1)}</dd></div>`;
+      root.querySelector<HTMLElement>('[data-empty]')!.hidden = true; card.hidden = false;
+      setStatus('pending');
+    });
+    root.querySelector('[data-approve]')!.addEventListener('click', () => setStatus('approved'));
+    root.querySelector('[data-return]')!.addEventListener('click', () => setStatus('returned'));
+    root.querySelector('[data-resubmit]')!.addEventListener('click', () => { card.hidden = true; root.querySelector<HTMLElement>('[data-empty]')!.hidden = false; form.querySelector<HTMLInputElement>('[name="qty"]')!.focus(); });
+    root.querySelector('[data-reset]')!.addEventListener('click', () => { form.reset(); ['qty', 'p', 'h'].forEach((k) => err(k, null, [])); form.querySelectorAll('[aria-invalid]').forEach((f) => f.removeAttribute('aria-invalid')); card.hidden = true; root.querySelector<HTMLElement>('[data-empty]')!.hidden = false; report = null; });
+  }
+</script>

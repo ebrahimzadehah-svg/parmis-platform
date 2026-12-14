@@ -6,6 +6,7 @@ import Connected from './Connected.astro';
 import Controls from './Controls.astro';
 import ScheduleDemo from './ScheduleDemo.astro';
 import Field from './Field.astro';
+import FieldDemo from './FieldDemo.astro';
 import ChapterNav from './ChapterNav.astro';
 import Delivery from './Delivery.astro';
 import HseQa from './HseQa.astro';
@@ -40,6 +41,7 @@ const numbers = ids.map((_, i) => n(i + 1, lang).padStart(2, lang === 'fa' ? '۰
     <ScheduleDemo lang={lang} id="xp-controls-try" />
     <Delivery lang={lang} id="xp-delivery" />
     <Field lang={lang} id="xp-field" />
+    <FieldDemo lang={lang} id="xp-field-try" />
     <HseQa lang={lang} id="xp-hse" />
     <Finance lang={lang} id="xp-finance" />
     <People lang={lang} id="xp-people" />

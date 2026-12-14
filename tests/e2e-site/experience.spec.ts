@@ -175,3 +175,34 @@ test('modules: select one to see its status, scope, real connections and page; p
   }
   await expect(page.locator('.xo')).toContainText('Operational units');
 });
+
+/* Website audit §9: the daily report demo — validation, submit, approve (the schedule's 71 % → 80 %), return. */
+test('daily report demo: invalid input is explained, submit reaches project controls, approve moves the activity 71 → 80 %', async ({ page }) => {
+  await page.goto('/en/');
+  const d = page.locator('#xp-field-try');
+  await d.scrollIntoViewIfNeeded();
+  const qty = d.getByLabel('Quantity today (t)');
+  await qty.fill('500');
+  await d.getByRole('button', { name: 'Submit for approval' }).click();
+  await expect(d.locator('[data-err="qty"]')).toBeVisible();
+  await expect(qty).toHaveAttribute('aria-invalid', 'true');
+  await expect(qty).toBeFocused();
+  await expect(d.locator('[data-card]')).toBeHidden();
+  await qty.fill('38');
+  await d.getByRole('button', { name: 'Submit for approval' }).click();
+  await expect(d.locator('[data-err="qty"]')).toBeHidden();
+  await expect(d.locator('[data-status]')).toHaveText('Waiting for approval');
+  await expect(d.locator('[data-kv]')).toContainText('440'); // (24 + 8 + 12) people × 10 h
+  await d.getByRole('button', { name: 'Approve' }).click();
+  await expect(d.locator('[data-status]')).toHaveText('Approved · schedule updated');
+  await expect(d.locator('[data-prog-label]')).toHaveText('Activity progress: 71% → 80%');
+  // the same figure as the schedule chapter (engine output)
+  const [from, to] = await page.locator('#xp-controls').evaluate((el) => [el.dataset.updFrom, el.dataset.updTo]);
+  expect([from, to]).toEqual(['71', '80']);
+  await d.getByRole('button', { name: 'Start again' }).click();
+  await expect(d.locator('[data-card]')).toBeHidden();
+  await d.getByRole('button', { name: 'Submit for approval' }).click();
+  await d.getByRole('button', { name: 'Return' }).click();
+  await expect(d.locator('[data-status]')).toHaveText('Returned to site');
+  await expect(d.getByRole('button', { name: 'Correct and resubmit' })).toBeVisible();
+});
