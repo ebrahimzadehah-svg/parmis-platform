@@ -3,14 +3,14 @@
    readiness with evidence, release, at risk, split, suspension, close). Moves go through the "Move to…" menu, which works
    with a mouse, a keyboard and touch (UW-09). The server decides every rule (@pax/domain work-fronts.ts). */
 import { useState } from 'react';
-import { AlertTriangle, CalendarRange, Plus, Printer, ShieldAlert, Split, Users } from 'lucide-react';
-import { Badge, Button, CaseHero, EmptyState, KpiTile, Panel, ProgressBar, type Tone } from '@pax/ui';
+import { AlertTriangle, CalendarRange, Plus, Printer, ShieldAlert, Split, Users, Wand2 } from 'lucide-react';
+import { Badge, Button, CaseHero, cn, EmptyState, KpiTile, Panel, ProgressBar, type Tone } from '@pax/ui';
 import { expandTagRange, RNC_REASONS, type RncReason } from '@pax/domain';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
 import { navigate } from '@/lib/router';
-import { FormDialog, SelectField, TextField } from '@/lib/ui';
+import { FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
 import { PrintDocument, PrintSection, PrintSignatures } from '@/lib/print';
 import { QrCode } from '@/lib/qr';
 import { Shell } from '@/shell/shell';
@@ -19,7 +19,7 @@ import { useSite } from '../site/site';
 
 interface Crew { id: string; code: string; name: string; discipline: string | null; members: number; weekHours: number; availability: number; capacity: number; version: number }
 interface Pkg { id: string; projectId?: string; code: string; title: string; discipline: string | null; crewId: string | null; weekStart: string | null; status: string; suspended: boolean; suspendedReason: string | null; atRisk: boolean; estMh: number | null; rev: number; version: number; cells?: number; ready?: boolean; openConstraints?: number; lateConstraints?: number }
-interface Board { crews: Crew[]; packages: Pkg[]; kpi: { ppc: { last: number | null; lastWeek: string | null; average: number | null; reasons: { reason: RncReason; count: number }[] }; atRisk: number; suspended: number; lateConstraints: number; riskPending: number }; today: string; can: { plan: boolean; risk: boolean } }
+interface Board { crews: Crew[]; packages: Pkg[]; backlog?: { discipline: string | null; weeks: number | null; band: 'ok' | 'amber' | 'red' | null }[]; kpi: { ppc: { last: number | null; lastWeek: string | null; average: number | null; reasons: { reason: RncReason; count: number }[] }; atRisk: number; suspended: number; lateConstraints: number; riskPending: number }; today: string; can: { plan: boolean; risk: boolean } }
 interface Constraint { id: string; kind: string; title: string; source: string; documents?: string[] | null; mandatory: boolean; alwaysBlocking: boolean; state: string; evidence: { reference?: string | null; detail?: { key: string; ok: boolean; reason: string | null }[] } | null; validUntil: string | null; due: string; late: boolean; version: number }
 interface PrintFacts { project: { code: string; name: string; legalEntityId: string }; crew: { code: string; name: string; members: number } | null; works: { id: string; number: string; title: string; unit: string }[]; releasedAt: string | null }
 interface Card { package: Pkg & { riskReason: string | null; riskRequestedBy: string | null }; cells: { id: string; workItemId: string; componentId: string | null; placeKey: string; estMh: number | null }[]; constraints: Constraint[]; ready: boolean; today: string; can: { plan: boolean; risk: boolean }; sources?: { eng: boolean; sched: boolean; qc?: boolean }; print?: PrintFacts }
@@ -38,7 +38,7 @@ export function WorkFrontsBoard({ projectId }: { projectId: string }) {
   const [from0] = useState(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
   const from = weekOf(from0, lang);
   const r = useResource((signal) => api<Board>('GET', `/site/projects/${projectId}/work-fronts?from=${from}&weeks=4`, { signal }), [projectId, from], ['workfronts']);
-  const [dlg, setDlg] = useState<null | 'package' | 'crew' | { move: Pkg }>(null);
+  const [dlg, setDlg] = useState<null | 'package' | 'crew' | 'propose' | { move: Pkg }>(null);
   return (
     <Loaded r={r}>{(b) => {
       const weeks = [0, 1, 2, 3].map((i) => addDays(from, i * 7));
@@ -56,7 +56,12 @@ export function WorkFrontsBoard({ projectId }: { projectId: string }) {
             <KpiTile label={W.kpi.late} value={String(b.kpi.lateConstraints)} />
             <KpiTile label={W.kpi.atRisk} value={String(b.kpi.atRisk)} />
           </div>
-          {b.can.plan && <div className="mt-3 flex flex-wrap gap-2"><Button size="sm" onClick={() => setDlg('package')} data-new-package><Plus className="size-3.5" />{W.newPackage}</Button><Button size="sm" variant="secondary" onClick={() => setDlg('crew')} data-new-crew><Users className="size-3.5" />{W.newCrew}</Button></div>}
+          {(b.backlog?.length ?? 0) > 0 && <div className="mt-2 flex flex-wrap gap-2 text-xs" data-backlog>
+            {b.backlog!.map((x) => <span key={x.discipline ?? '-'} className={cn('rounded-md border px-2 py-1', x.band === 'red' ? 'border-danger text-danger' : x.band === 'amber' ? 'border-warning text-warning' : 'border-line text-fg-2')} data-backlog-band={x.band ?? ''}>
+              {fill(W.backlogOf, { d: x.discipline ?? W.allDisciplines, w: x.weeks === null ? '—' : fmt.qty(x.weeks) })}</span>)}
+            <span className="text-fg-3">{W.backlogHint}</span>
+          </div>}
+          {b.can.plan && <div className="mt-3 flex flex-wrap gap-2"><Button size="sm" onClick={() => setDlg('propose')} data-propose><Wand2 className="size-3.5" />{W.propose}</Button><Button size="sm" variant="secondary" onClick={() => setDlg('package')} data-new-package><Plus className="size-3.5" />{W.newPackage}</Button><Button size="sm" variant="secondary" onClick={() => setDlg('crew')} data-new-crew><Users className="size-3.5" />{W.newCrew}</Button></div>}
           <div className="mt-3 overflow-x-auto scroll-thin">
             <table className="w-full min-w-[56rem] border-separate border-spacing-1 text-sm" data-board>
               <thead><tr className="text-2xs text-fg-2"><th className="w-40 text-start font-medium">{W.crew}</th><th className="text-start font-medium">{W.bank}</th>{weeks.map((w) => <th key={w} className="text-start font-medium" data-week={w}>{fill(W.weekOf, { d: fmt.date(w) })}</th>)}</tr></thead>
@@ -75,6 +80,7 @@ export function WorkFrontsBoard({ projectId }: { projectId: string }) {
           {b.packages.length === 0 && <EmptyState icon={<CalendarRange className="size-5" />} title={W.empty} />}
           {dlg === 'package' && <NewPackageDialog projectId={projectId} crews={b.crews} weeks={weeks} onClose={() => setDlg(null)} />}
           {dlg === 'crew' && <CrewDialog projectId={projectId} onClose={() => setDlg(null)} />}
+          {dlg === 'propose' && <ProposeDialog projectId={projectId} crews={b.crews} weeks={weeks} onClose={() => setDlg(null)} />}
           {dlg && typeof dlg === 'object' && <MoveDialog p={dlg.move} crews={b.crews} weeks={weeks} onClose={() => setDlg(null)} />}
         </div>
       );
@@ -101,6 +107,48 @@ function Cards({ ps, onMove, can }: { ps: Pkg[]; onMove: (p: Pkg) => void; can: 
   );
 }
 
+/* WF-2 §3: the proposal for one work and part: the norm (set here when missing, sample if it is not the company's own),
+   the crew whose week sizes the packages, and the first week; the packages come back as drafts to accept on the board */
+interface MeasureItem { id: string; trackedBy: string; components: { id: string; code: string; name: string; holdPoint: boolean; active: boolean }[] }
+function ProposeDialog({ projectId, crews, weeks, onClose }: { projectId: string; crews: Crew[]; weeks: string[]; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const W = t.wf;
+  const toast = useToast();
+  const site = useSite(projectId);
+  const meas = useResource((signal) => api<{ items: MeasureItem[] }>('GET', `/site/projects/${projectId}/measurement`, { signal }), [projectId]);
+  const norms = useResource((signal) => api<{ items: { workItemId: string; componentId: string | null; mhPerCell: number; factor: number; sample: boolean }[] }>('GET', `/site/projects/${projectId}/norms`, { signal }), [projectId], ['workfronts']);
+  const keyed = (meas.data?.items ?? []).filter((m) => m.trackedBy !== 'quantity');
+  const names = new Map((site.data?.items ?? []).map((i) => [i.id, `${i.number} · ${i.title}`]));
+  const [work, setWork] = useState(''); const [part, setPart] = useState(''); const [crew, setCrew] = useState(crews[0]?.id ?? ''); const [week, setWeek] = useState(weeks[0] ?? '');
+  const [mh, setMh] = useState(''); const [factor, setFactor] = useState('1'); const [sample, setSample] = useState(true);
+  const item = keyed.find((m) => m.id === work);
+  const parts = (item?.components ?? []).filter((c) => c.active);
+  const norm = (norms.data?.items ?? []).find((x) => x.workItemId === work && (x.componentId ?? '') === (parts.length ? part : ''));
+  const ok = !!work && !!crew && (!parts.length || !!part) && (!!norm || Number(mh) > 0);
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={W.propose} description={W.proposeHelp} submitLabel={W.proposeGo} canSubmit={ok}
+      onSubmit={async () => {
+        if (!norm) await api('PUT', `/site/projects/${projectId}/norms`, { body: { workItemId: work, componentId: part || null, mhPerCell: Number(mh), factor: Number(factor) || 1, sample } });
+        const r = await api<{ packages: { code: string; blockedBy: string | null }[]; left: number }>('POST', `/site/projects/${projectId}/work-fronts/propose`, { body: { workItemId: work, componentId: part || null, crewId: crew, weekStart: week || null } });
+        toast(fill(W.proposed, { n: fmt.num(r.packages.length), b: fmt.num(r.packages.filter((x) => x.blockedBy).length) }));
+        invalidate('workfronts');
+      }}>
+      <SelectField label={W.work} value={work} onChange={(v) => { setWork(v); setPart(''); }} options={[{ value: '', label: '…' }, ...keyed.map((m) => ({ value: m.id, label: names.get(m.id) ?? m.id }))]} />
+      {parts.length > 0 && <SelectField label={W.part} value={part} onChange={setPart} options={[{ value: '', label: '…' }, ...parts.map((c) => ({ value: c.id, label: `${c.code} — ${c.name}${c.holdPoint ? ` (${W.holdPoint})` : ''}` }))]} />}
+      <div className="grid gap-2 sm:grid-cols-2">
+        <SelectField label={W.crew} value={crew} onChange={setCrew} options={crews.map((c) => ({ value: c.id, label: `${c.code} · ${c.name} (${fmt.qty(c.capacity)})` }))} />
+        <SelectField label={W.firstWeek} value={week} onChange={setWeek} options={[{ value: '', label: W.bank }, ...weeks.map((w) => ({ value: w, label: fill(W.weekOf, { d: fmt.date(w) }) }))]} />
+      </div>
+      {work && (!parts.length || part) && (norm
+        ? <p className="text-xs text-fg-2" data-norm>{fill(W.normIs, { n: fmt.num(norm.mhPerCell), f: fmt.num(norm.factor) })}{norm.sample && <Badge tone="warning" className="ms-1">{W.sample}</Badge>}</p>
+        : <div className="flex flex-col gap-2 rounded-lg border border-warning/50 p-2" data-norm-missing>
+            <p className="text-xs">{W.noNorm}</p>
+            <div className="grid gap-2 sm:grid-cols-2"><TextField label={W.mhPerCell} value={mh} onChange={setMh} inputMode="numeric" dir="ltr" /><TextField label={W.factor} value={factor} onChange={setFactor} inputMode="numeric" dir="ltr" /></div>
+            <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={sample} onChange={(e) => setSample(e.target.checked)} data-norm-sample /><span>{W.sampleHint}</span></label>
+          </div>)}
+    </FormDialog>
+  );
+}
 function NewPackageDialog({ projectId, crews, weeks, onClose }: { projectId: string; crews: Crew[]; weeks: string[]; onClose: () => void }) {
   const { t, fmt } = useT();
   const W = t.wf;
@@ -185,6 +233,7 @@ export function WorkPackagePage({ id }: { id: string }) {
               <CaseHero reference={<bdi dir="ltr">{p.code}</bdi>} kicker={fill(W.revN, { n: fmt.num(p.rev) })} title={p.title}
                 chips={<span className="flex flex-wrap gap-1" data-status={p.status}><Badge tone={STATUS_TONE[p.status] ?? 'neutral'}>{(W.statuses as Record<string, string>)[p.status] ?? p.status}</Badge>{p.suspended && <Badge tone="danger">{W.suspended}</Badge>}{p.atRisk && <Badge tone="warning">{W.atRisk}</Badge>}</span>}
                 actions={<div className="flex flex-wrap gap-2 print:hidden">{c.can.plan && <>
+                  {p.status === 'draft' && <><Button size="sm" onClick={() => act('draft', { accept: true, expectedVersion: v })} data-accept-draft>{W.acceptDraft}</Button><Button size="sm" variant="ghost" onClick={() => act('draft', { accept: false, expectedVersion: v })} data-discard-draft>{W.discardDraft}</Button></>}
                   {p.status === 'preparing' && <Button size="sm" disabled={!c.ready} onClick={() => act('release', { expectedVersion: v })} data-release>{c.ready ? W.release : fill(W.releaseN, { n: String(c.constraints.filter((x) => x.mandatory && x.state !== 'green' && x.state !== 'not-applicable').length) })}</Button>}
                   {p.status === 'preparing' && !c.ready && <Button size="sm" variant="secondary" onClick={() => setDlg('risk')} data-risk><ShieldAlert className="size-3.5" />{W.atRiskRelease}</Button>}
                   {p.status === 'preparing' && !c.ready && <Button size="sm" variant="ghost" onClick={() => act('split', { expectedVersion: v })} data-split><Split className="size-3.5" />{W.split}</Button>}

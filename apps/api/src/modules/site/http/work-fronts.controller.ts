@@ -22,6 +22,15 @@ export class WorkFrontsController {
   board(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Query(new ZodPipe(z.strictObject({ from: date, weeks: z.coerce.number().int().min(1).max(12).default(4) }))) q: { from: string; weeks: number }) { return this.wf.board(ctx, id, q); }
   @Post('projects/:id/work-fronts/evaluate') @Authenticated() @HttpCode(200)
   evaluate(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.wf.evaluate(ctx, id); }
+  /* WF-2: norms, the weekly proposal, and the technical office's decision on a proposed package */
+  @Get('projects/:id/norms') @Authenticated()
+  norms(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.wf.norms(ctx, id); }
+  @Put('projects/:id/norms') @Authenticated() @HttpCode(204)
+  async saveNorm(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ workItemId: uuid, componentId: uuid.nullable().optional(), mhPerCell: z.number().positive().max(100_000), factor: z.number().positive().max(10).optional(), sample: z.boolean().optional(), note: text(300).nullable().optional() }))) b: { workItemId: string; componentId?: string | null; mhPerCell: number; factor?: number; sample?: boolean; note?: string | null }) { await this.wf.saveNorm(ctx, id, b); }
+  @Post('projects/:id/work-fronts/propose') @Authenticated() @HttpCode(201)
+  propose(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ workItemId: uuid, componentId: uuid.nullable().optional(), crewId: uuid, weekStart: date.nullable().optional() }))) b: { workItemId: string; componentId?: string | null; crewId: string; weekStart?: string | null }) { return this.wf.propose(ctx, id, b); }
+  @Post('work-packages/:id/draft') @Authenticated() @HttpCode(200)
+  decideDraft(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ accept: z.boolean(), expectedVersion: version }))) b: { accept: boolean; expectedVersion: number }) { return this.wf.decideDraft(ctx, id, b); }
   @Get('projects/:id/work-fronts/documents') @Authenticated()
   documents(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.wf.documents(ctx, id); }
   @Post('projects/:id/crews') @Authenticated() @HttpCode(201)

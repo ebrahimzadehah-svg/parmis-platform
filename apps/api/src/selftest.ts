@@ -6463,6 +6463,28 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
     record('work fronts (WF-1 quality): a part after a hold point gives its package "hold points accepted" by itself, read from quality: the tag whose tray is accepted is ready, the other waits for TRY; the package is not released',
       !!k13 && k13.state === 'red' && det.includes('"key":"WQ-1","ok":true') && det.includes('"key":"WQ-2","ok":false,"reason":"hold:TRY"') && r13 === 'not-ready',
       JSON.stringify({ k13: k13?.state, ev: k13?.evidence, r13 }));
+
+    /* WF-2 (§3, §9.1): the proposal packs the cells left to a crew-week by the norm (1 × 44 × 0.85 = 37.4 mh, 14 mh a
+       cell → 2 cells a package); cells waiting for a hold point go to their own packages without a week; no norm, no
+       proposal; the technical office accepts or discards a proposed package */
+    await site.addTags(ctxOf(sm), pA, { workItemId: w4, range: 'WQ-3..WQ-6' });
+    const crew2 = await wf.saveCrew(ctxOf(to), pA, null, { code: 'c2', name: 'Small crew', members: 1, weekHours: 44 });
+    const noNorm = await slug(wf.propose(ctxOf(to), pA, { workItemId: w4, componentId: cTray, crewId: crew2.id, weekStart: T }));
+    await wf.saveNorm(ctxOf(to), pA, { workItemId: w4, componentId: cTray, mhPerCell: 14, sample: true });
+    await wf.saveNorm(ctxOf(to), pA, { workItemId: w4, componentId: cPull, mhPerCell: 10, factor: 1.4 });
+    const tray = await wf.propose(ctxOf(to), pA, { workItemId: w4, componentId: cTray, crewId: crew2.id, weekStart: T });
+    const pull = await wf.propose(ctxOf(to), pA, { workItemId: w4, componentId: cPull, crewId: crew2.id, weekStart: T });
+    const again = await wf.propose(ctxOf(to), pA, { workItemId: w4, componentId: cTray, crewId: crew2.id, weekStart: T });
+    const d0 = await wf.card(ctxOf(to), tray.packages[0]!.id);
+    const acc = await wf.decideDraft(ctxOf(to), tray.packages[0]!.id, { accept: true, expectedVersion: d0.package.version });
+    const d1 = await wf.card(ctxOf(to), tray.packages[1]!.id);
+    const dis = await wf.decideDraft(ctxOf(to), tray.packages[1]!.id, { accept: false, expectedVersion: d1.package.version });
+    const weeks2 = (await Promise.all(tray.packages.map((x) => wf.card(ctxOf(to), x.id)))).map((c) => c.package.weekStart);
+    record('work fronts (WF-2, 9.1): no norm, no proposal; 6 tags of 14 mh on a 37.4 mh crew-week give 3 packages of 2 in consecutive weeks; pulling (10 × 1.4) waits for the tray hold point: its 4 free tags go to packages marked hold:TRY without a week; proposed again, nothing is left; a proposal is accepted (preparing) or discarded',
+      noNorm === 'no-norm' && tray.capacity === 37.4 && tray.sample && tray.packages.map((x) => x.cells).join() === '2,2,2' && weeks2[0] === T && weeks2[1] !== T && !!weeks2[2]
+        && pull.mhPerCell === 14 && pull.left === 4 && pull.packages.every((x) => x.blockedBy === 'hold:TRY') && pull.packages.map((x) => x.cells).join() === '2,2'
+        && again.left === 0 && again.packages.length === 0 && d0.package.status === 'draft' && acc.status === 'preparing' && dis.status === 'cancelled',
+      JSON.stringify({ noNorm, tray, pull: pull.packages, left: again.left, weeks2, acc, dis }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

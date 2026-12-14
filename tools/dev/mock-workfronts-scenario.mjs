@@ -24,6 +24,7 @@ function fresh() {
       { id: 'wp-2', projectId: P1, code: 'WF-0002', title: 'سینی‌کشی ردیف ۳', discipline: 'electrical', crewId: 'cr-1', weekStart: today(), status: 'released', suspended: false, suspendedReason: null, atRisk: false, estMh: 60, rev: 2, version: 3, riskRequestedBy: null, riskReason: null, cells: [cell('T3')] },
     ],
     /* WF-1c (§9.7): five packages released for the week before last; four closed complete in it, one with "materials" */
+    norms: [],
     past: ['a', 'b', 'c', 'd', 'e'].map((x, i) => ({ id: `wp-past-${x}`, weekStart: addDays(today(), -14), closedOn: addDays(today(), -12), complete: i < 4, missReason: i < 4 ? null : 'materials' })),
     constraints: [{ id: 'k-1', packageId: 'wp-1', kind: 'scaffold', title: 'داربست مسیر ۵', source: 'manual', mandatory: true, alwaysBlocking: false, state: 'manual-unconfirmed', evidence: null, validUntil: null, cells: [`${W1}|-|C7`, `${W1}|-|C15`], version: 1 }],
   };
@@ -55,6 +56,7 @@ export function workFrontsRoutes() {
     ['POST', /^\/__e2e\/wf\/reset$/, () => { fresh(); return [204, null]; }],
     ['POST', /^\/__e2e\/wf\/role$/, (u, raw) => { S.role = body(raw).role; return [204, null]; }],
     ['GET', /^\/site\/projects\/[^/]+\/work-fronts(\?|$)/, () => [200, { crews: S.crews.map((c) => ({ ...c, capacity: capacity(c) })), packages: S.packages.filter((p) => !['closed', 'cancelled'].includes(p.status)).map(view),
+      backlog: [{ discipline: 'electrical', ...dom.readyBacklog(S.packages.filter((p) => ['released', 'in-progress'].includes(p.status)).map((p) => p.estMh ?? 0), S.crews.map(capacity)) }],
       kpi: { ppc: ppcKpi(), atRisk: S.packages.filter((p) => p.atRisk).length, suspended: S.packages.filter((p) => p.suspended).length, lateConstraints: S.packages.map(view).reduce((t, p) => t + p.lateConstraints, 0), riskPending: S.packages.filter((p) => p.status === 'risk-pending').length },
       today: today(), can: { plan: true, risk: S.role === 'manager' } }]],
     ['POST', /^\/site\/projects\/[^/]+\/crews$/, (u, raw) => { const b = body(raw); const c = { id: nid('cr'), code: b.code.toUpperCase(), name: b.name, discipline: b.discipline ?? null, members: b.members, weekHours: b.weekHours ?? 44, availability: b.availability ?? 0.85, version: 1 }; S.crews.push(c); return [201, { id: c.id }]; }],
@@ -102,6 +104,27 @@ export function workFrontsRoutes() {
       if (p.cells.length && !b.missReason) return [422, { type: 'https://pax/problems/reason-needed', title: 'Work is left', status: 422, slug: 'reason-needed', errors: [{ path: 'missReason', message: `${p.cells.length} cells left` }] }];
       p.status = 'closed'; p.version += 1; p.missReason = b.missReason ?? null; S.past.push({ id: p.id, weekStart: p.weekStart ?? today(), closedOn: today(), complete: !p.cells.length, missReason: p.missReason });
       return [200, { done: 0, left: p.cells.length, carried: null, complete: !p.cells.length }]; }],
+    /* WF-2: norms and the proposal (the tag work wi-3 of the site mock: PT-101..PT-130), with the real packing rule */
+    ['GET', /^\/site\/projects\/[^/]+\/norms$/, () => [200, { items: S.norms, can: { plan: S.role === 'planner' || S.role === 'manager' } }]],
+    ['PUT', /^\/site\/projects\/[^/]+\/norms$/, (u, raw) => { const b = body(raw); S.norms = S.norms.filter((x) => !(x.workItemId === b.workItemId && x.componentId === (b.componentId ?? null)));
+      S.norms.push({ workItemId: b.workItemId, componentId: b.componentId ?? null, mhPerCell: b.mhPerCell, factor: b.factor ?? 1, sample: !!b.sample }); return [204, null]; }],
+    ['POST', /^\/site\/projects\/[^/]+\/work-fronts\/propose$/, (u, raw) => { const b = body(raw);
+      const norm = S.norms.find((x) => x.workItemId === b.workItemId && x.componentId === (b.componentId ?? null));
+      if (!norm) return [422, { type: 'https://pax/problems/no-norm', title: 'No norm', status: 422, slug: 'no-norm', errors: [] }];
+      const crew = S.crews.find((c) => c.id === b.crewId); const mh = norm.mhPerCell * norm.factor;
+      const taken = new Set(S.packages.filter((x) => !['closed', 'cancelled'].includes(x.status)).flatMap((x) => x.cells.map((c) => c.cellKey)));
+      const left = Array.from({ length: 30 }, (_, i) => `PT-${101 + i}`).filter((k) => !taken.has(`${b.workItemId}|${b.componentId ?? '-'}|${k}`));
+      const prop = dom.proposePackages(left.map((k) => ({ cell: { workItemId: b.workItemId, componentId: b.componentId ?? null, key: k }, mh })), capacity(crew));
+      let week = b.weekStart ?? null; const out = [];
+      prop.forEach((pp, i) => {
+        const code = `WF-${String(S.packages.length + 1).padStart(4, '0')}`; const np = { id: `wp-${code.toLowerCase()}`, projectId: P1, code, title: `PT ${i + 1}/${prop.length}`, discipline: crew.discipline, crewId: crew.id, weekStart: week, status: 'draft', suspended: false, suspendedReason: null, atRisk: false, estMh: pp.mh, rev: 1, version: 1,
+          cells: pp.cells.map((c) => ({ workItemId: c.workItemId, componentId: c.componentId, placeKey: c.key, cellKey: dom.scopeCellKey(c), estMh: mh })) };
+        S.packages.push(np); out.push({ id: np.id, code: np.code, cells: pp.cells.length, mh: pp.mh, blockedBy: null });
+        if (week) week = addDays(week, 7);
+      });
+      return [201, { packages: out, left: left.length, mhPerCell: mh, capacity: capacity(crew), sample: norm.sample }]; }],
+    ['POST', /^\/site\/work-packages\/[^/]+\/draft$/, (u, raw) => { const p = S.packages.find((x) => x.id === u.split('/')[3]); const b = body(raw);
+      if (p.status !== 'draft') return problem(409, 'invalid-state', 'Only a proposal', ['invalid-state']); p.status = b.accept ? 'preparing' : 'cancelled'; p.version += 1; return [200, { status: p.status }]; }],
     /* the weekly plan of project controls with the packages as commitments (PackagePlanRegistry) */
     ['GET', /^\/project-controls\/projects\/[^/]+\/plans$/, () => [200, { items: [], canEdit: false, packageWeeks: plansOf() }]],
     ['GET', /^\/project-controls\/projects\/[^/]+\/schedule$/, () => [200, { schedule: { version: 1, startDate: addDays(today(), -60), calendar: 'all', holidays: [], deadline: null, dataDate: today(), calculatedAt: null, finish: null }, activities: [] }]],

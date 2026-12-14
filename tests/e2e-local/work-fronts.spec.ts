@@ -190,3 +190,39 @@ test('WF-1 quality: prior work read from quality shows the cells whose hold poin
   await expect(row.locator('[data-confirm-constraint]')).toHaveCount(0);
   await expect(page.locator('[data-release]')).toBeDisabled();
 });
+
+test('WF-2: a proposal asks for the norm first (sample), packs 30 tags of 14 mh into crew-weeks of 224.4 (16 + 14) as drafts; one is accepted, one discarded', async ({ page }) => {
+  await page.goto(`/?lang=en#/p/${P1}?tab=fronts`);
+  /* §4.3: one released package of 60 mh against a crew-week of 224.4 is 0.27 weeks of ready work: red */
+  await expect(page.locator('[data-backlog-band="red"]')).toContainText('0.27 weeks of ready work');
+  await page.locator('[data-propose]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Work').selectOption('wi-3');
+  await dlg.getByLabel('Part').selectOption('cp-m');
+  await expect(dlg.locator('[data-norm-missing]')).toBeVisible();
+  await expect(dlg.getByRole('button', { name: 'Propose' })).toBeDisabled();
+  await dlg.getByLabel('Man-hours per cell').fill('14');
+  await expect(dlg.locator('[data-norm-sample]')).toBeChecked();
+  await dlg.getByRole('button', { name: 'Propose' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText('2 packages proposed (0 waiting for a hold point)')).toBeVisible();
+  await expect(page.locator('[data-package="WF-0003"]')).toBeVisible();
+  await expect(page.locator('[data-package="WF-0004"]')).toBeVisible();
+  /* the norm is kept: a second proposal shows it, marked sample, and finds nothing left */
+  await page.locator('[data-propose]').click();
+  await dlg.getByLabel('Work').selectOption('wi-3');
+  await dlg.getByLabel('Part').selectOption('cp-m');
+  await expect(dlg.locator('[data-norm]')).toContainText('14');
+  await expect(dlg.locator('[data-norm]')).toContainText('sample');
+  await dlg.getByRole('button', { name: 'Propose' }).click();
+  await expect(page.getByText('0 packages proposed (0 waiting for a hold point)')).toBeVisible();
+  await page.goto('/?lang=en#/wp/wp-wf-0003');
+  await expect(page.locator('[data-status="draft"]')).toBeVisible();
+  await expect(page.locator('[data-scope]')).toContainText('16');
+  await page.locator('[data-accept-draft]').click();
+  await expect(page.locator('[data-status="preparing"]')).toBeVisible();
+  await page.goto('/?lang=en#/wp/wp-wf-0004');
+  await expect(page.locator('[data-scope]')).toContainText('14');
+  await page.locator('[data-discard-draft]').click();
+  await expect(page.locator('[data-status="cancelled"]')).toBeVisible();
+});

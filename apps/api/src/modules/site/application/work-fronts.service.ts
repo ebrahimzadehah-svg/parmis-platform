@@ -9,7 +9,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { autoResume, crewCapacity, drawingsVerdict, holdPointsVerdict, predecessorsVerdict, type WfSourceVerdict, crewLoad, isMet, localDay, manualState, mustSuspend, packagePlans, packageReadiness, ppc, releaseIssue, RNC_REASONS, type RncReason, type WeeklyPlan, scopeCellKey, splitBlocked, type ScopeCell, type WfConstraint, type WfConstraintKind } from '@pax/domain';
+import { autoResume, crewCapacity, drawingsVerdict, holdPointsVerdict, predecessorsVerdict, type WfSourceVerdict, crewLoad, isMet, localDay, manualState, mustSuspend, packagePlans, packageReadiness, ppc, proposePackages, readyBacklog, releaseIssue, RNC_REASONS, type RncReason, type WeeklyPlan, scopeCellKey, splitBlocked, type ScopeCell, type WfConstraint, type WfConstraintKind } from '@pax/domain';
 import { hasEntitlement, systemContext, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -157,7 +157,7 @@ export class WorkFrontsService {
   }
 
   /* ---------------------------------------------------------------- packages */
-  async createPackage(ctx: RequestContext, projectId: string, b: { title: string; discipline?: string | null; crewId?: string | null; weekStart?: string | null; estMh?: number | null; areaLocationId?: string | null }) {
+  async createPackage(ctx: RequestContext, projectId: string, b: { title: string; discipline?: string | null; crewId?: string | null; weekStart?: string | null; estMh?: number | null; areaLocationId?: string | null }, status: 'preparing' | 'draft' = 'preparing') {
     const s = await this.needRight(ctx, projectId, 'plan');
     const me = this.me(ctx);
     if ((b.title?.trim().length ?? 0) < 3) throw invalid('title', 'required', 'Name the package');
@@ -165,9 +165,95 @@ export class WorkFrontsService {
       const id = uuidv7();
       const code = await this.numbering.next(trx, { documentType: 'site.work-package', scope: { projectId: s.p.id, operationalUnitId: null, legalEntityId: s.p.legalEntityId, orgUnitId: null }, date: await this.today(trx, s.p.legalEntityId), vars: {}, owner: { module: 'site', type: 'work-package', id },
         fallback: { scope: { type: 'project', id: s.p.id }, pattern: 'WF-{SEQ:4}', reset: 'never', calendar: 'persian', assignOn: 'submit' } });
-      await trx.insertInto('site_work_packages').values({ id: toBin(id), project_id: toBin(s.p.id), code, title: b.title.trim(), discipline: b.discipline?.trim() || null, crew_id: b.crewId ? toBin(b.crewId) : null, week_start: b.weekStart || null, est_mh: b.estMh === null || b.estMh === undefined ? null : String(b.estMh), area_location_id: b.areaLocationId ? toBin(b.areaLocationId) : null, status: 'preparing', created_by: toBin(me), updated_by: toBin(me) }).execute();
+      await trx.insertInto('site_work_packages').values({ id: toBin(id), project_id: toBin(s.p.id), code, title: b.title.trim(), discipline: b.discipline?.trim() || null, crew_id: b.crewId ? toBin(b.crewId) : null, week_start: b.weekStart || null, est_mh: b.estMh === null || b.estMh === undefined ? null : String(b.estMh), area_location_id: b.areaLocationId ? toBin(b.areaLocationId) : null, status, created_by: toBin(me), updated_by: toBin(me) }).execute();
       await this.audit.record(trx, ctx, { action: 'site.workfront.created', objectModule: 'site', objectType: 'work-package', objectId: id, changes: { code } });
       return { id, code };
+    });
+  }
+
+  /* ---------------------------------------------------------------- WF-2: norms and the proposal */
+  /* §7: man-hours per cell of a work and part, with the conditions' factor; a sample norm is shown as such */
+  async norms(ctx: RequestContext, projectId: string) {
+    const s = await this.needRight(ctx, projectId, 'view');
+    const rows = await this.db(ctx).selectFrom('site_norms').selectAll().where('project_id', '=', toBin(projectId)).execute() as Row[];
+    return { items: rows.map((r) => ({ id: fromBin(r.id), workItemId: fromBin(r.work_item_id), componentId: r.component_id ? fromBin(r.component_id) : null, mhPerCell: n(r.mh_per_cell), factor: n(r.factor), sample: Boolean(r.sample), note: (r.note ?? null) as string | null })), can: { plan: await s.can('plan') } };
+  }
+  async saveNorm(ctx: RequestContext, projectId: string, b: { workItemId: string; componentId?: string | null; mhPerCell: number; factor?: number; sample?: boolean; note?: string | null }) {
+    await this.needRight(ctx, projectId, 'plan');
+    const me = this.me(ctx);
+    const db = this.db(ctx);
+    const m = await this.site.measureOf(db, projectId, b.workItemId);
+    if (!m) throw invalid('workItemId', 'unknown', 'A work of this project');
+    if (b.componentId && !m.components.some((c) => c.id === b.componentId)) throw invalid('componentId', 'unknown', 'A part of this work');
+    if (!(b.mhPerCell > 0) || (b.factor !== undefined && !(b.factor > 0))) throw invalid('mhPerCell', 'positive', 'Man-hours and factor are above zero');
+    const key = b.componentId ?? '-';
+    const cur = await db.selectFrom('site_norms').select('id').where('project_id', '=', toBin(projectId)).where('work_item_id', '=', toBin(b.workItemId)).where('component_key', '=', key).executeTakeFirst() as Row | undefined;
+    const vals = { mh_per_cell: String(b.mhPerCell), factor: String(b.factor ?? 1), sample: !!b.sample, note: b.note?.trim() || null, updated_by: toBin(me) };
+    if (cur) await db.updateTable('site_norms').set((eb) => ({ ...vals, version: eb('version', '+', 1) })).where('id', '=', cur.id).execute();
+    else await db.insertInto('site_norms').values({ id: toBin(uuidv7()), project_id: toBin(projectId), work_item_id: toBin(b.workItemId), component_id: b.componentId ? toBin(b.componentId) : null, component_key: key, ...vals, created_by: toBin(me) }).execute();
+    await this.audit.record(db, ctx, { action: 'site.workfront.norm-saved', objectModule: 'site', objectType: 'norm', objectId: `${b.workItemId}|${key}`, changes: { mhPerCell: b.mhPerCell, factor: b.factor ?? 1, sample: !!b.sample } });
+  }
+  /* §3 / §9.1: the cells of a work and part not done and in no package, in place order, with their norm, natural group
+     (the parent row or the tag's place) and, from quality, the hold point they wait for; packed to the crew's week and
+     saved as draft packages for the technical office to accept (the week of each clean one follows the last) */
+  async propose(ctx: RequestContext, projectId: string, b: { workItemId: string; componentId?: string | null; crewId: string; weekStart?: string | null }) {
+    const s = await this.needRight(ctx, projectId, 'plan');
+    const db = this.db(ctx);
+    const m = await this.site.measureOf(db, projectId, b.workItemId);
+    if (!m || m.trackedBy === 'quantity') throw invalid('workItemId', 'not-keyed', 'A work measured by place or tag');
+    if (m.components.length && !m.components.some((c) => c.id === b.componentId)) throw invalid('componentId', 'required', 'Pick the part of the work');
+    const comp = m.components.length ? b.componentId! : null;
+    const crew = await db.selectFrom('site_crews').selectAll().where('id', '=', toBin(b.crewId)).where('project_id', '=', toBin(projectId)).executeTakeFirst() as Row | undefined;
+    if (!crew) throw invalid('crewId', 'unknown', 'A crew of this project');
+    const norm = await db.selectFrom('site_norms').selectAll().where('project_id', '=', toBin(projectId)).where('work_item_id', '=', toBin(b.workItemId)).where('component_key', '=', comp ?? '-').executeTakeFirst() as Row | undefined;
+    if (!norm) throw new ProblemException(422, 'no-norm', 'Set the norm of this work and part first', {}, [{ path: 'norm', message: 'no-norm' }]);
+    const mh = Math.round(n(norm.mh_per_cell) * n(norm.factor) * 1000) / 1000;
+    const done = new Set((await this.site.doneCells(db, projectId, b.workItemId)).filter((d) => d.componentId === comp).map((d) => d.place));
+    const taken = new Set((await db.selectFrom('site_package_cells as c').innerJoin('site_work_packages as w', 'w.id', 'c.package_id').select('c.cell_key').where('c.project_id', '=', toBin(projectId)).where('c.work_item_id', '=', toBin(b.workItemId)).where('w.status', 'not in', ['closed', 'cancelled']).execute() as Row[]).map((r) => r.cell_key as string));
+    const left = m.places.filter((p) => !done.has(p.id) && !taken.has(scopeCellKey({ workItemId: b.workItemId, componentId: comp, key: p.id })));
+    /* the natural group: a location's parent row, a tag's place */
+    const groupOf = new Map<string, string>();
+    if (left.length && left[0]!.kind === 'location') {
+      const locs = await db.selectFrom('site_locations as l').leftJoin('site_locations as p', 'p.id', 'l.parent_id').select(['l.id', 'p.code as parent']).where('l.project_id', '=', toBin(projectId)).execute() as Row[];
+      for (const l of locs) if (l.parent) groupOf.set(fromBin(l.id), l.parent as string);
+    } else if (left.length) {
+      const tags = await db.selectFrom('site_tags as t').innerJoin('site_locations as l', 'l.id', 't.location_id').select(['t.id', 'l.code']).where('t.work_item_id', '=', toBin(b.workItemId)).execute() as Row[];
+      for (const t of tags) groupOf.set(fromBin(t.id), t.code as string);
+    }
+    /* from quality: the cells whose earlier hold point is not accepted wait for it */
+    const waits = new Map<string, string>();
+    if ((await this.sources(ctx)).qc && comp) {
+      const acc = await this.cellsReg.quality!.acceptedCellsOf(db, projectId, b.workItemId);
+      for (const d of holdPointsVerdict(left.map((p) => ({ componentId: comp, placeId: p.id, code: p.code })), m.components, acc).detail) if (!d.ok && d.reason) waits.set(d.key, d.reason);
+    }
+    const capacity = crewCapacity(Number(crew.members), n(crew.week_hours), n(crew.availability));
+    const proposal = proposePackages(left.map((p) => ({ cell: { workItemId: b.workItemId, componentId: comp, key: p.code }, mh, group: groupOf.get(p.id) ?? null, blockedBy: waits.get(p.code) ?? null })), capacity).slice(0, 30);
+    const part = m.components.find((c) => c.id === comp);
+    const out: { id: string; code: string; cells: number; mh: number; blockedBy: string | null }[] = [];
+    let week = b.weekStart ?? null;
+    for (const [i, pp] of proposal.entries()) {
+      const title = `${m.number}${part ? ` ${part.code}` : ''} · ${i + 1}/${proposal.length}${pp.blockedBy ? ` · ${pp.blockedBy}` : ''}`;
+      const c = await this.createPackage(ctx, projectId, { title, discipline: (crew.discipline ?? null) as string | null, crewId: b.crewId, weekStart: pp.blockedBy ? null : week }, 'draft');
+      await this.setScope(ctx, c.id, { cells: pp.cells.map((x) => ({ workItemId: x.workItemId, componentId: x.componentId, placeKey: x.key, estMh: mh })), expectedVersion: 1 });
+      if (!pp.blockedBy && week) week = new Date(Date.parse(`${week}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
+      out.push({ id: c.id, code: c.code, cells: pp.cells.length, mh: pp.mh, blockedBy: pp.blockedBy });
+    }
+    await this.audit.record(db, ctx, { action: 'site.workfront.proposed', objectModule: 'site', objectType: 'project', objectId: s.p.id, changes: { workItemId: b.workItemId, componentId: comp, packages: out.length, left: left.length } });
+    return { packages: out, left: left.length, mhPerCell: mh, capacity, sample: Boolean(norm.sample) };
+  }
+  /* the technical office accepts a proposed package (draft → preparing) or discards it (cancelled, its cells freed) */
+  async decideDraft(ctx: RequestContext, packageId: string, b: { accept: boolean; expectedVersion: number }) {
+    const db = this.db(ctx);
+    const p0 = await this.pkg(db, packageId);
+    await this.needRight(ctx, fromBin(p0.project_id), 'plan');
+    const me = this.me(ctx);
+    return db.transaction().execute(async (trx) => {
+      const p = await this.pkg(trx, packageId, true);
+      if (Number(p.version) !== b.expectedVersion) throw conflict('version-conflict', 'Changed meanwhile; reload');
+      if (p.status !== 'draft') throw conflict('invalid-state', 'Only a proposed package is accepted or discarded', ['invalid-state']);
+      await trx.updateTable('site_work_packages').set((eb) => ({ status: b.accept ? 'preparing' : 'cancelled', updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', p.id).execute();
+      await this.audit.record(trx, ctx, { action: b.accept ? 'site.workfront.accepted' : 'site.workfront.discarded', objectModule: 'site', objectType: 'work-package', objectId: packageId, changes: {} });
+      return { status: b.accept ? 'preparing' : 'cancelled' };
     });
   }
 
@@ -545,6 +631,8 @@ export class WorkFrontsService {
     return {
       crews: crews.map((c) => ({ id: fromBin(c.id), code: c.code as string, name: c.name as string, discipline: (c.discipline ?? null) as string | null, members: Number(c.members), weekHours: n(c.week_hours), availability: n(c.availability), capacity: capacity.find((x) => x.id === fromBin(c.id))!.capacity, version: Number(c.version) })),
       packages: items,
+      /* §4.3: weeks of ready work per discipline (ready or released packages ÷ the discipline's crews' weekly capacity) */
+      backlog: [...new Set(crews.map((c) => (c.discipline ?? '') as string))].map((d) => ({ discipline: d || null, ...readyBacklog(items.filter((i) => (i.discipline ?? '') === d && (['released', 'in-progress'].includes(i.status) || (i.status === 'preparing' && i.ready))).map((i) => i.estMh ?? 0), crews.filter((c) => (c.discipline ?? '') === d).map((c) => capacity.find((x) => x.id === fromBin(c.id))!.capacity)) })),
       kpi: { ppc: ppcOf(await this.packagePlansOf(db, projectId, s.p.legalEntityId, 12)), atRisk: items.filter((i) => i.atRisk).length, suspended: items.filter((i) => i.suspended).length, lateConstraints: items.reduce((t, i) => t + i.lateConstraints, 0), riskPending: items.filter((i) => i.status === 'risk-pending').length },
       today: T, can: { plan: await s.can('plan'), risk: await s.can('risk') },
     };
