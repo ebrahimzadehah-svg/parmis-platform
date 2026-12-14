@@ -99,3 +99,4 @@ export * from './inventory';
 export * from './procurement';
 export * from './measurement';
 export * from './equipment';
+export * from './work-fronts';
