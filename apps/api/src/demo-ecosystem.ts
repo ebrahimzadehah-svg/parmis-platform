@@ -252,6 +252,56 @@ export async function topUpEcosystemRoles(app: INestApplicationContext, database
   }
 }
 
+/* ADR-094 on staging (COR-1): demo-epc gets what a company sets up before writing letters, synthetic only and only if
+   missing (repeatable): the correspondence module granted; the operations manager writes letters of EPC-01; the quality
+   engineer keeps the secretariat; the administrator manages correspondence and is a signatory allowed to bind the
+   company, with a synthetic signature and stamp (drawn shapes, no real person's mark). */
+export async function topUpEcosystemCorrespondence(app: INestApplicationContext, database: Database, mig: Kysely<any>) {
+  const { PlatformService } = await import('./modules/platform/public-api');
+  const { CompanyService } = await import('./modules/company-core/public-api');
+  const { DocumentsService } = await import('./modules/documents/public-api');
+  const { CorrespondenceService } = await import('./modules/correspondence/public-api');
+  const { RoleTemplateService } = await import('./modules/company-core/application/role-template.service');
+  const platform = app.get(PlatformService); const company = app.get(CompanyService); const docs = app.get(DocumentsService); const cor = app.get(CorrespondenceService);
+  const slug = 'demo-epc';
+  const t = await mig.selectFrom('plat_tenants').select('id').where('slug', '=', slug).executeTakeFirst();
+  if (!t) { console.log(`ecosystem correspondence: ${slug} not built, skipped`); return; }
+  const tid = fromBin(t.id);
+  const sys: RequestContext = systemContext('demo-ecosystem', 'demo', tid);
+  const byEmail = async (email: string) => { const u = await mig.selectFrom('idn_users').select('id').where('email_normalized', '=', email).executeTakeFirst(); return u ? fromBin(u.id) : null; };
+  const admin = await byEmail(`${slug}.admin@example.invalid`); const ops = await byEmail(`${slug}.ops@example.invalid`); const qc = await byEmail(`${slug}.qc@example.invalid`);
+  if (!admin || !ops || !qc) { console.log('ecosystem correspondence: people missing, skipped'); return; }
+  const snap = await platform.snapshot(tid);
+  if (snap?.modules.correspondence?.state !== 'enabled') {
+    await platform.addOverride(tid, { kind: 'grant', key: 'correspondence', expiresAt: null, reason: 'Demonstration company: correspondence tested on staging (synthetic)' } as never);
+    console.log('ecosystem correspondence: correspondence granted');
+  }
+  await app.get(RoleTemplateService).sync(tid);
+  const members = await company.listMembers(sys);
+  const mid = (u: string) => members.find((m) => m.userId === u)!.id;
+  const p = await database.tenant(sys).selectFrom('core_projects').select('id').where('code', '=', 'EPC-01').executeTakeFirst();
+  if (!p) { console.log('ecosystem correspondence: EPC-01 missing, stopped'); return; }
+  const pid = fromBin(p.id);
+  const ensureRole = async (u: string, roleKey: string, scope: { type: 'company' | 'project'; id: string | null }, reason: string) => {
+    const has = (await company.listAssignments(sys, mid(u))).some((a) => a.roleKey === roleKey && a.scope.type === scope.type && (a.scope.id ?? null) === scope.id);
+    if (!has) { await company.assignRole(sys, { membershipId: mid(u), roleKey, scope, reason }, admin); console.log(`ecosystem correspondence: ${roleKey} given`); }
+    else console.log(`ecosystem correspondence: ${roleKey} kept`);
+  };
+  await ensureRole(ops, 'letter-writer', { type: 'project', id: pid }, 'Writes the letters of EPC-01 (demonstration)');
+  await ensureRole(qc, 'secretariat', { type: 'company', id: null }, 'Keeps the secretariat (demonstration)');
+  await ensureRole(admin, 'correspondence-manager', { type: 'company', id: null }, 'Signs letters and keeps the secretariat settings (demonstration)');
+  const as: RequestContext = { requestId: 'demo-ecosystem', actor: { kind: 'user', userId: admin, channel: 'ui' }, tenantId: tid, locale: 'en', startedAt: Date.now() };
+  const le = fromBin((await database.tenant(sys).selectFrom('core_projects').select('legal_entity_id').where('id', '=', p.id).executeTakeFirstOrThrow()).legal_entity_id);
+  const s = await cor.settings(as, le);
+  if (s.signatories.some((x) => x.userId === admin)) { console.log('ecosystem correspondence: signatory kept'); return; }
+  const png = (b64: string) => new Uint8Array(Buffer.from(b64, 'base64'));
+  const stampFile = await docs.upload(as, 'stamp-synthetic.png', png('iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAYAAAA5ZDbSAAACkklEQVR4nO2WwW0bQRAEGYkjUbAKx2EJ/FGAQfNud6Z7eqsAPQ+cruJJejwAAABq+fP193v3j3rTsVTEJLoYZVRiF6EOSOwi1LEIXYQ6DqGLUMcgdBEq4YQuZoLECTdaMlnU5NtbSBKTtGWZZBnJ2z7ilPGn7PzFcYMfB20+YuQbovfHDrtBlIvob+0CMV7GDyhmtJ/Rxzcy0tPIo4WM8jXqWCNGeBtxpDHW/qyPG4StR8ujhmLn0u6gAGyc2hwSiNyt/IADkDombg8Sz7y9fUhcE7eXVt/E1dDmncAaWrwTV0u5fwJrKfVPXA/KOhDYg5IOxPView8Ce9EeuGQFvGVbE95eT7Z1Ia4vBA5nuQ2/nr1Z7kNcfwgcDoHDIXA4txvxD9YMbnci7hwIHA6BXzht0zGBP/lblbpt30OmXImbuG/fQ6YQeNdDhtyJm7Zx30OGEJjA8RsvP9R6/SInBH7CGxwcmF/RBN70kCEEDg/8JDnuEwITeNNDxqTGfULgF07bdFzgRAgcTklgInuw1InA/iw1IrA/BA6HwOGUBiayli19COzLljYE9qUlMJE1bO1CYD+2NuEt9mJ7DwJ7UdKDyB6UdSCwB6UdiKyl3D+BtbT4J7KGNu8E1tDqnci9tPv+5AOJvAeZawL3IPPMW1yP3LH8gGBs3NocEoSdU7uDBmPp8tOjiPwea4/Wxw1ghL8RRxoyytuoYw0Y6Wvk0QJGexp9fAPj/VwZYD1kM3FeosYsEusi7lt7kSP23xk5cugLx22+O3ja6FN2/pOV8e4CkrddJklG0patrIpRCpp8eyu7RFWKm3CjPVUS/ydY9bnHohBOWAHqGIRtQh2HsE2oYxG2EXVAojZC1AMhJgDk8QMTRt54qnZvTAAAAABJRU5ErkJggg=='));
+  const sigFile = await docs.upload(as, 'signature-synthetic.png', png('iVBORw0KGgoAAAANSUhEUgAAAMgAAABQCAYAAABcbTqwAAABv0lEQVR4nO3WQW7jMBAEQD/Cj83vkxORwLAjiSI1M1QVkONC091hsI8HAAAAAAAAAAAAAAAAAAAAAADAtZ7Pr++9P9G3rkTviR0Zx2Bj6T25s4/DYH30ntzIgYy136zedT/QzJGM9Znek7tiIGO9p/fkZpRrrG1Rvev+gNlFGuq92b/EHskAVxZorF96LyCiNGPF9B753ZKiy4r+fpTo3NHfLyFLQXcbK0veLHeklK2Yu4yVMWPGm0JlLWT1R5I5W+bbLlWhiAo3HlUh05AbMwbbq8JITaVbt1TKcvrW7AE/qTRSU/HmVxUznLq5UtCm4kiN22N0314tcOWRmooZKt78qitDpeCVbt1SKUulW7cs+Ug+3Zfpxh4VMlW48ailHsmqj6PJnC3zbWct8UhWfxxNtox6H/2PJrjLSE2WrHrfkTe6oLuN1ETnjv5+lKGPZGZZ/31z9ZGaqPx6H/jfrRml3X2gv678Q+GP0q+u/LMLNNB70b3ftfuuDvaUebRQA23Te4yuLvaONepnYv5S9B7ncB9GiqP3QgwUw+MoxEBx9F6IgWLovSADxdA7AAAAAAAAAAAAAAAAAAAAAEAVP8CHmBvr2yIUAAAAAElFTkSuQmCC'));
+  const { id: stampId } = await cor.saveStamp(as, { legalEntityId: le, name: 'Company seal (synthetic)', fileId: stampFile.id });
+  await cor.saveSignatory(as, { legalEntityId: le, userId: admin, title: 'Managing director (synthetic)', mayBind: true, stampId, fileId: sigFile.id });
+  console.log('ecosystem correspondence: signatory, signature and stamp set');
+}
+
 /* A synthetic company only for the staging browser test of the library (AUD-LIB-010): rebuilt before each run, so the
    test always covers a first adoption and a template nobody adopted. Only this synthetic company and its three
    synthetic people are removed; nothing else is touched. */
