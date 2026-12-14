@@ -119,4 +119,31 @@ describe('WF-1b readiness from other modules', () => {
     const two = [{ id: 'a', code: 'A', holdPoint: true }, { id: 'b', code: 'B', holdPoint: true }, { id: 'c', code: 'C', holdPoint: false }];
     expect(holdPointsVerdict([{ componentId: 'c', placeId: 'x', code: 'X' }], two, new Set(['b|x'])).detail[0]!.reason).toBe('hold:A');
   });
+  it('§9.1: 60 cables of 14 mh, tray missing on 12, a crew-week of 224.4 → 3 clean packages of 16 and one of 12 with "tray"; backlog 672 ÷ 224.4 = 2.99 weeks, green', async () => {
+    const { proposePackages, readyBacklog, crewCapacity } = await import('../src/work-fronts');
+    const cap = crewCapacity(6, 44);
+    const cells = Array.from({ length: 60 }, (_, i) => ({ cell: cable(i + 1), mh: 14, blockedBy: i >= 48 ? 'tray' : null }));
+    const r = proposePackages(cells, cap);
+    expect(r.map((p) => [p.cells.length, p.blockedBy])).toEqual([[16, null], [16, null], [16, null], [12, 'tray']]);
+    expect(r[0]!.mh).toBe(224);
+    expect(r[1]!.cells[0]).toEqual(cable(17));
+    expect(r[3]!.cells.map((c) => c.key)).toEqual(Array.from({ length: 12 }, (_, i) => `C${49 + i}`));
+    expect(readyBacklog(r.filter((p) => !p.blockedBy).map((p) => p.mh), [cap])).toEqual({ weeks: 2.99, band: 'ok' });
+    expect(readyBacklog([224], [cap]).band).toBe('amber');
+    expect(readyBacklog([100], [cap]).band).toBe('red');
+    expect(readyBacklog([100], []).weeks).toBeNull();
+    expect(readyBacklog([448.8], [cap])).toEqual({ weeks: 2, band: 'ok' });
+  });
+  it('§3: a natural group is kept whole when it fits; a group above a crew-week is cut by cells', async () => {
+    const { proposePackages } = await import('../src/work-fronts');
+    const g = (n: number, group: string) => ({ cell: cable(n), mh: 50, group });
+    /* rows of 3 × 50 = 150 mh; capacity 224: row A fits, row B would pass 224 → new package (not 4 + 2) */
+    const r = proposePackages([g(1, 'A'), g(2, 'A'), g(3, 'A'), g(4, 'B'), g(5, 'B'), g(6, 'B')], 224);
+    expect(r.map((p) => p.cells.length)).toEqual([3, 3]);
+    const big = proposePackages(Array.from({ length: 6 }, (_, i) => g(i + 1, 'R')), 224);
+    expect(big.map((p) => p.cells.length)).toEqual([4, 2]);
+    expect(proposePackages([g(1, 'A')], 0)).toEqual([]);
+    /* exactly a crew-week: rows of 100 + 100 + 50 fill 250 with no new package */
+    expect(proposePackages([{ ...g(1, 'A'), mh: 100 }, { ...g(2, 'B'), mh: 100 }, { ...g(3, 'C'), mh: 50 }], 250).map((p) => p.cells.length)).toEqual([3]);
+  });
 });

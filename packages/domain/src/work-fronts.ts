@@ -161,3 +161,46 @@ export function holdPointsVerdict(cells: readonly { componentId: string | null; 
   });
   return { state: detail.every((d) => d.ok) ? 'green' : 'red', detail };
 }
+
+/* WF-2 §3 / §9.1, the weekly proposal of packages (deterministic): the cells left, in the order given (schedule, then
+   place order), are packed into packages up to one crew-week of man-hours. A natural group (a row, a tray route, a
+   system) is kept whole when it fits; a group larger than a crew-week is cut by cells. Cells without a constraint come
+   first; cells with one go to separate packages, one set per constraint label, so the clean work is never held back. */
+export interface WfProposalCell { cell: ScopeCell; mh: number; group?: string | null; blockedBy?: string | null }
+export interface WfProposedPackage { cells: ScopeCell[]; mh: number; blockedBy: string | null }
+export function proposePackages(cells: readonly WfProposalCell[], capacityMh: number): WfProposedPackage[] {
+  if (!(capacityMh > 0)) return [];
+  const pack = (list: readonly WfProposalCell[], blockedBy: string | null): WfProposedPackage[] => {
+    const out: WfProposedPackage[] = [];
+    let cur: WfProposalCell[] = []; let mh = 0;
+    const close = () => { if (cur.length) out.push({ cells: cur.map((c) => c.cell), mh: Math.round(mh * 100) / 100, blockedBy }); cur = []; mh = 0; };
+    /* the natural groups, in order of first appearance; a cell without a group is a group of its own */
+    const groups: WfProposalCell[][] = [];
+    const at = new Map<string, number>();
+    for (const c of list) {
+      if (!c.group) { groups.push([c]); continue; }
+      const i = at.get(c.group);
+      if (i === undefined) { at.set(c.group, groups.length); groups.push([c]); } else groups[i]!.push(c);
+    }
+    for (const g of groups) {
+      const gmh = g.reduce((t, c) => t + c.mh, 0);
+      if (mh + gmh <= capacityMh) { cur.push(...g); mh += gmh; continue; }
+      if (gmh <= capacityMh) { close(); cur.push(...g); mh = gmh; continue; }
+      for (const c of g) { if (cur.length && mh + c.mh > capacityMh) close(); cur.push(c); mh += c.mh; }
+    }
+    close();
+    return out;
+  };
+  const free = cells.filter((c) => !c.blockedBy);
+  const labels = [...new Set(cells.filter((c) => c.blockedBy).map((c) => c.blockedBy!))];
+  return [...pack(free, null), ...labels.flatMap((l) => pack(cells.filter((c) => c.blockedBy === l), l))];
+}
+
+/* WF-2 §4.3, the ready backlog of a discipline: man-hours of packages ready or released ÷ the weekly capacity of its
+   crews, in weeks; target 2 weeks (below amber, below 1 red). No crew of the discipline: no figure. */
+export function readyBacklog(packagesMh: readonly number[], crewsCapacity: readonly number[], target = 2): { weeks: number | null; band: 'ok' | 'amber' | 'red' | null } {
+  const cap = crewsCapacity.reduce((t, x) => t + x, 0);
+  if (!(cap > 0)) return { weeks: null, band: null };
+  const weeks = Math.round((packagesMh.reduce((t, x) => t + x, 0) / cap) * 100) / 100;
+  return { weeks, band: weeks >= target ? 'ok' : weeks >= 1 ? 'amber' : 'red' };
+}
