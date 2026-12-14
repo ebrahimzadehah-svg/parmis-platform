@@ -188,6 +188,8 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
 
     /* 18. Equipment P0 (EQUIPMENT.md) */
     await equipmentSelftest(app, mig, selftestEmails, selftestTenants);
+    /* work fronts WF-1a (WORK-FRONTS.md, WORK-FRONTS-WF1-UI.md) */
+    await workFrontsSelftest(app, mig, selftestEmails, selftestTenants);
     /* 18. Correspondence and secretariat (ADR-094, COR-1) */
     await correspondenceSelftest(app, mig, selftestEmails, selftestTenants);
   } catch (e) {
@@ -6171,6 +6173,111 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
     record('equipment (E-09): a hired machine\'s term sits on a service line of an approved order; accepted hours become its receipt on the line (10 h, 20,000); again nothing; past what is left on the order refused; an own machine has no external term',
       ownTerm === 'not-hired' && rc1.diff === 10 && rc1.amount === 20000 && received1 === 10 && rc2.diff === 0 && overOrder === 'over-order',
       JSON.stringify({ ownTerm, rc1, received1, rc2: rc2.diff, overOrder }));
+  } finally {
+    await app.close();
+    for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }
+  }
+}
+
+
+/* Work fronts WF-1a (docs/research/rnd/WORK-FRONTS.md; WORK-FRONTS-WF1-UI.md §10): the scope held once in the database
+   (UW-03/10), release blocked or at risk with a second person and never for an always-blocking constraint (UW-11), auto
+   suspension and resumption (UW-12), the crew-week above 120% (UW-17), the split of blocked cells (9.7) */
+async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
+  const keys = ['site'];
+  const prev = await mig.selectFrom('plat_modules').select(['key', 'availability']).where('key', 'in', keys).execute();
+  for (const k of keys) if (!['beta', 'ga'].includes(String(prev.find((p) => p.key === k)?.availability))) await mig.updateTable('plat_modules').set({ availability: 'beta' }).where('key', '=', k).execute();
+  const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
+  const slug = async (p: Promise<unknown>) => { try { await p; return 'ok'; } catch (e) { return (e as { slug?: string }).slug ?? String((e as Error).message); } };
+  try {
+    const { IdentityService } = await import('./modules/identity/public-api');
+    const { CompanyService } = await import('./modules/company-core/public-api');
+    const { RoleTemplateService } = await import('./modules/company-core/application/role-template.service');
+    const { SiteService } = await import('./modules/site/public-api');
+    const { WorkFrontsService } = await import('./modules/site/application/work-fronts.service');
+    const { localDay } = await import('@pax/domain');
+    const identity = app.get(IdentityService); const platform = app.get(PlatformService); const company = app.get(CompanyService);
+    const site = app.get(SiteService); const wf = app.get(WorkFrontsService);
+    const stamp = Date.now();
+    const tid = await platform.createTenant({ slug: `selftest-wf-${stamp}`, displayName: 'Selftest work fronts', kind: 'sandbox', country: 'IR', locale: 'fa', timezone: 'Asia/Tehran', currency: 'IRR', createdVia: 'test' } as never);
+    tenants.push(tid);
+    await platform.subscribe(tid, [{ code: 'internal-all' }], 'active', 'selftest'); await platform.activateTenant(tid, 'selftest');
+    const user = async (label: string) => { const email = `selftest+wf${label}${stamp}@example.invalid`; emails.push(email); return identity.createUser(email, `WF ${label}`, `${randomToken(18)} long enough`); };
+    const [admin, sm, to] = [await user('admin'), await user('sm'), await user('to')];
+    await company.setupCompany(tid, { name: 'Selftest WF', country: 'IR', currency: 'IRR', locale: 'fa', timezone: 'Asia/Tehran' }, admin);
+    for (const key of keys) await platform.addOverride(tid, { kind: 'grant', key, expiresAt: null, reason: 'selftest work fronts' });
+    await app.get(RoleTemplateService).sync(tid);
+    const sys = { ...anonymousContext('selftest-wf'), actor: { kind: 'system' as const, channel: 'system' as const, process: 'selftest' }, tenantId: tid };
+    for (const u of [sm, to]) await company.activate(tid, u, []);
+    const members = await company.listMembers(sys);
+    const mid = (u: string) => members.find((m) => m.userId === u)!.id;
+    const ctxOf = (u: string) => ({ ...anonymousContext('selftest-wf'), actor: { kind: 'user' as const, userId: u, channel: 'ui' as const }, tenantId: tid });
+    const le = (await company.listLegalEntities(sys))[0]!.id;
+    const pA = await company.createProject(ctxOf(admin), { code: 'WF', name: 'Work fronts project', legalEntityId: le }, admin);
+    await company.assignRole(sys, { membershipId: mid(sm), roleKey: 'site-manager', scope: { type: 'company', id: null } as never, reason: 'selftest' }, admin);
+    await company.assignRole(sys, { membershipId: mid(to), roleKey: 'technical-office', scope: { type: 'project', id: pA } as never, reason: 'selftest' }, admin);
+    const w1 = uuidv7();
+    await site.saveItems(ctxOf(sm), pA, { items: [{ id: w1, number: 'C-100', title: 'Cable pulling, unit 100', unit: 'm', quantity: null, activityId: null, weight: 1, unitId: null, active: true }] } as never);
+    const cells = (from: number, to2: number) => Array.from({ length: to2 - from + 1 }, (_, i) => ({ workItemId: w1, componentId: null, placeKey: `C${from + i}`, estMh: 14 }));
+    const T = localDay('IR');
+    const crew = await wf.saveCrew(ctxOf(to), pA, null, { code: 'c1', name: 'Cable crew 1', members: 6, weekHours: 44 });
+    const mk = async (title: string, c: ReturnType<typeof cells>) => { const p = await wf.createPackage(ctxOf(to), pA, { title, crewId: crew.id, weekStart: T }); await wf.setScope(ctxOf(to), p.id, { cells: c, expectedVersion: 1 }); return p.id; };
+    const ver = async (id: string) => (await wf.card(ctxOf(to), id)).package.version;
+
+    /* UW-03/10: a released package holds its cells; a second release of one of them is refused, also when both start at once */
+    const p1 = await mk('Route 1', cells(1, 3));
+    const r1 = await slug(wf.release(ctxOf(to), p1, await ver(p1)));
+    const p2 = await mk('Route 1 again', cells(3, 4));
+    const r2 = await slug(wf.release(ctxOf(to), p2, await ver(p2)));
+    const p3 = await mk('Race A', cells(9, 9)); const p4 = await mk('Race B', cells(9, 9));
+    const [ra, rb] = await Promise.all([slug(wf.release(ctxOf(to), p3, await ver(p3))), slug(wf.release(ctxOf(to), p4, await ver(p4)))]);
+    const board = await wf.board(ctxOf(to), pA, { from: T, weeks: 2 });
+    record('work fronts (UW-03/10): a released package holds its cells in the database: another package with one of them is refused, and of two releases at once exactly one passes; crew capacity 6 × 44 × 0.85 = 224.4',
+      r1 === 'ok' && r2 === 'scope-taken' && [ra, rb].sort().join(',') === 'ok,scope-taken' && board.crews[0]?.capacity === 224.4,
+      JSON.stringify({ r1, r2, ra, rb, cap: board.crews[0]?.capacity }));
+
+    /* UW-11: an always-blocking permit is never released, not even at risk; a risk needs 20+ characters and another person */
+    const p5 = await mk('Hot work', cells(20, 21));
+    await wf.addConstraint(ctxOf(to), p5, { kind: 'permit', title: 'Hot work permit', alwaysBlocking: true });
+    const r5 = await slug(wf.release(ctxOf(to), p5, await ver(p5)));
+    const risk5 = await slug(wf.requestRisk(ctxOf(to), p5, { reason: 'The permit is booked for Saturday morning', expectedVersion: await ver(p5) }));
+    const p6 = await mk('Scaffold work', cells(30, 31));
+    await wf.addConstraint(ctxOf(to), p6, { kind: 'scaffold', title: 'Scaffold on route 3' });
+    const short = await slug(wf.requestRisk(ctxOf(to), p6, { reason: 'tomorrow', expectedVersion: await ver(p6) }));
+    await wf.requestRisk(ctxOf(to), p6, { reason: 'Scaffold tagged tomorrow at 7; work starts at 9', expectedVersion: await ver(p6) });
+    const selfDecide = await slug(wf.decideRisk(ctxOf(to), p6, { approve: true, expectedVersion: await ver(p6) }));
+    await wf.decideRisk(ctxOf(sm), p6, { approve: true, expectedVersion: await ver(p6) });
+    const c6 = await wf.card(ctxOf(to), p6);
+    record('work fronts (UW-11, decision 1): a red mandatory constraint blocks the release; an always-blocking permit is refused even at risk; a risk needs 20+ characters and is decided by another (the site manager), the package then released at risk',
+      r5 === 'not-ready' && risk5 === 'always-blocking' && short === 'validation' && selfDecide === 'permission-denied' && c6.package.status === 'released' && c6.package.atRisk,
+      JSON.stringify({ r5, risk5, short, selfDecide, status: c6.package.status, atRisk: c6.package.atRisk }));
+
+    /* UW-12: a permit expiring after release suspends the package; renewed, it resumes by itself (not at risk) */
+    const p7 = await mk('Electrical', cells(40, 41));
+    const k7 = await wf.addConstraint(ctxOf(to), p7, { kind: 'permit', title: 'Electrical permit 0987' });
+    await wf.confirmConstraint(ctxOf(to), k7.id, { confirmed: true, reference: 'PTW-0987', validUntil: T, expectedVersion: 1 });
+    const r7 = await slug(wf.release(ctxOf(to), p7, await ver(p7)));
+    const yesterday = new Date(Date.parse(`${T}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+    await mig.updateTable('site_package_constraints').set({ valid_until: yesterday }).where('id', '=', toBin(k7.id)).execute();
+    await wf.evaluate(ctxOf(to), pA, [p7]);
+    const s7 = (await wf.card(ctxOf(to), p7)).package;
+    const kv = (await wf.card(ctxOf(to), p7)).constraints.find((x) => x.id === k7.id)!.version;
+    const in30 = new Date(Date.parse(`${T}T00:00:00Z`) + 30 * 86_400_000).toISOString().slice(0, 10);
+    await wf.confirmConstraint(ctxOf(to), k7.id, { confirmed: true, reference: 'PTW-0987-R1', validUntil: in30, expectedVersion: kv });
+    const s7b = (await wf.card(ctxOf(to), p7)).package;
+    record('work fronts (UW-12, E4): a permit expiring after the release suspends the package by itself; renewed, the package resumes by itself (it was not released at risk)',
+      r7 === 'ok' && s7.suspended && !s7b.suspended && s7b.status === 'released', JSON.stringify({ r7, suspended: s7.suspended, resumed: !s7b.suspended }));
+
+    /* UW-17: a crew-week above 120% needs its reason; 9.7: a 20-cell package with tray missing on two routes splits 18 / 2 */
+    const p8 = await wf.createPackage(ctxOf(to), pA, { title: 'Big week', estMh: 300 });
+    const next = new Date(Date.parse(`${T}T00:00:00Z`) + 14 * 86_400_000).toISOString().slice(0, 10);
+    const over = await slug(wf.move(ctxOf(to), p8.id, { crewId: crew.id, weekStart: next, expectedVersion: 1 }));
+    const overOk = await slug(wf.move(ctxOf(to), p8.id, { crewId: crew.id, weekStart: next, overCapacityReason: 'Two extra fitters join that week', expectedVersion: 1 }));
+    const p9 = await mk('Route 5', cells(51, 70));
+    await wf.addConstraint(ctxOf(to), p9, { kind: 'predecessor', title: 'Tray on routes 5b and 5c', cells: [`${w1}|-|C57`, `${w1}|-|C65`] });
+    const sp = await wf.split(ctxOf(to), p9, await ver(p9));
+    record('work fronts (UW-17, 9.7): a crew-week at 134% is refused without a reason and saved with one; a 20-cell package with tray missing on two routes splits into 18 kept and 2 in a -B package',
+      over === 'over-capacity' && overOk === 'ok' && sp.kept === 18 && sp.moved === 2 && sp.code.endsWith('-B'), JSON.stringify({ over, overOk, sp }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }
