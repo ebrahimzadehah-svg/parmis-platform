@@ -1,0 +1,125 @@
+{
+ "url": "https://staging.pax-parmis.fr/en/",
+ "viewport": "1440x900",
+ "cpu": "1x",
+ "network": "unthrottled",
+ "cache": "warm",
+ "scenarios": {
+  "trackpad": {
+   "seconds": 22.9,
+   "reachedEnd": true,
+   "pageHeightPx": 25726,
+   "frames": 1357,
+   "fps": 59.4,
+   "frameMs": {
+    "p50": 16.7,
+    "p95": 16.8,
+    "p99": 16.8,
+    "max": 83.3
+   },
+   "over25ms": "0.7%",
+   "over50ms": "0.1%",
+   "longFrames": 1,
+   "longFrameBlockingMs": 0,
+   "worstLongFrames": [
+    {
+     "d": 55,
+     "b": 0,
+     "sl": 0,
+     "scripts": []
+    }
+   ],
+   "mainThreadMsPerSec": {
+    "script": 3,
+    "style": 47.4,
+    "layout": 4.6,
+    "task": 127.5
+   },
+   "styleRecalcs": 2047,
+   "layouts": 421,
+   "inputToMoveMs": {
+    "n": 19,
+    "median": 18,
+    "p95": 85
+   },
+   "jsHeapMB": 1.6,
+   "domNodes": 7068
+  },
+  "wheel": {
+   "seconds": 47.6,
+   "reachedEnd": true,
+   "pageHeightPx": 25726,
+   "frames": 2827,
+   "fps": 59.4,
+   "frameMs": {
+    "p50": 16.7,
+    "p95": 16.8,
+    "p99": 16.8,
+    "max": 83.3
+   },
+   "over25ms": "0.9%",
+   "over50ms": "0%",
+   "longFrames": 1,
+   "longFrameBlockingMs": 20,
+   "worstLongFrames": [
+    {
+     "d": 83,
+     "b": 20,
+     "sl": 0,
+     "scripts": []
+    }
+   ],
+   "mainThreadMsPerSec": {
+    "script": 1.3,
+    "style": 13.6,
+    "layout": 1.7,
+    "task": 64.8
+   },
+   "styleRecalcs": 3035,
+   "layouts": 328,
+   "inputToMoveMs": {
+    "n": 44,
+    "median": 119,
+    "p95": 137
+   },
+   "jsHeapMB": 1.5,
+   "domNodes": 6955
+  },
+  "keys": {
+   "seconds": 27.6,
+   "reachedEnd": false,
+   "pageHeightPx": 25726,
+   "frames": 1652,
+   "fps": 59.8,
+   "frameMs": {
+    "p50": 16.7,
+    "p95": 16.8,
+    "p99": 16.8,
+    "max": 50.1
+   },
+   "over25ms": "0.2%",
+   "over50ms": "0.1%",
+   "longFrames": 1,
+   "longFrameBlockingMs": 7,
+   "worstLongFrames": [
+    {
+     "d": 70,
+     "b": 7,
+     "sl": 0,
+     "scripts": []
+    }
+   ],
+   "mainThreadMsPerSec": {
+    "script": 2.9,
+    "style": 62,
+    "layout": 4.5,
+    "task": 162.7
+   },
+   "styleRecalcs": 2732,
+   "layouts": 447,
+   "inputToMoveMs": null,
+   "jsHeapMB": 1.7,
+   "domNodes": 7028
+  }
+ }
+}

@@ -1,0 +1,110 @@
+{
+ "url": "https://staging.pax-parmis.fr/en/",
+ "viewport": "1440x900",
+ "cpu": "4x",
+ "network": "unthrottled",
+ "cache": "warm",
+ "scenarios": {
+  "trackpad": {
+   "seconds": 22.9,
+   "reachedEnd": true,
+   "pageHeightPx": 25726,
+   "frames": 1297,
+   "fps": 56.6,
+   "frameMs": {
+    "p50": 16.7,
+    "p95": 33.3,
+    "p99": 33.4,
+    "max": 66.6
+   },
+   "over25ms": "5.5%",
+   "over50ms": "0.2%",
+   "longFrames": 2,
+   "longFrameBlockingMs": 4,
+   "worstLongFrames": [
+    {
+     "d": 69,
+     "b": 0,
+     "sl": 1,
+     "scripts": []
+    },
+    {
+     "d": 62,
+     "b": 4,
+     "sl": 42,
+     "scripts": [
+      "FrameRequestCallback:8"
+     ]
+    }
+   ],
+   "mainThreadMsPerSec": {
+    "script": 6.2,
+    "style": 104.5,
+    "layout": 10.9,
+    "task": 291.8
+   },
+   "styleRecalcs": 1898,
+   "layouts": 385,
+   "inputToMoveMs": {
+    "n": 19,
+    "median": 18,
+    "p95": 76
+   },
+   "jsHeapMB": 1.5,
+   "domNodes": 6936
+  },
+  "keys": {
+   "seconds": 29.9,
+   "reachedEnd": false,
+   "pageHeightPx": 25726,
+   "frames": 1765,
+   "fps": 59.1,
+   "frameMs": {
+    "p50": 16.7,
+    "p95": 16.8,
+    "p99": 33.3,
+    "max": 100
+   },
+   "over25ms": "1.1%",
+   "over50ms": "0.1%",
+   "longFrames": 4,
+   "longFrameBlockingMs": 43,
+   "worstLongFrames": [
+    {
+     "d": 96,
+     "b": 42,
+     "sl": 2,
+     "scripts": [
+      "DOMWindow.onscroll:8",
+      "FrameRequestCallback:81"
+     ]
+    },
+    {
+     "d": 58,
+     "b": 0,
+     "sl": 1,
+     "scripts": [
+      "FrameRequestCallback:17"
+     ]
+    },
+    {
+     "d": 54,
+     "b": 0,
+     "sl": 41,
+     "scripts": []
+    }
+   ],
+   "mainThreadMsPerSec": {
+    "script": 9.8,
+    "style": 188.8,
+    "layout": 14.6,
+    "task": 442.4
+   },
+   "styleRecalcs": 2998,
+   "layouts": 505,
+   "inputToMoveMs": null,
+   "jsHeapMB": 1.6,
+   "domNodes": 7027
+  }
+ }
+}
