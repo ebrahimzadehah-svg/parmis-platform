@@ -31,6 +31,7 @@ interface Contract {
   initialAmount: string; startsOn: string | null; endsOn: string | null; signedOn: string | null; allowancePct: string; version: number; pricesHidden: boolean; decimals: number; booksConnected: boolean;
   ceiling: string; certifiedToDate: string; remaining: string; deductionsToDate: { code: string; kind: DeductionKind; amount: string }[];
   items: Item[]; rules: Rule[]; revisions: Revision[]; certificates: Cert[]; disputes?: Dispute[];
+  expectedLoss?: null | { state: 'no-forecast' } | { state: 'no-rate'; currency: string } | { state: 'ok'; currency: string; eac: string; revenue: string; loss: string; dataDate: string | null };
   revenueMethod?: 'billing' | 'output'; positions?: { periodEnd: string; asset: string; liability: string; voucherId: string | null }[];
   can: { manage: boolean; revise: boolean; approveRevision: boolean; prepare: boolean; approve: boolean; rules: boolean };
 }
@@ -150,6 +151,9 @@ export function ContractPage({ id }: { id: string }) {
                 <HeroFact label={C.remaining}><span className="num">{fmt.dec(c.remaining)}</span></HeroFact>
                 <HeroFact label={C.next}>{open ? <button type="button" className="text-start text-accent hover:underline" onClick={() => setCert(open.id)} data-next>{fill(C.nextCert, { n: fmt.num(open.number), s: C.states[open.state] })}</button> : <span className="text-fg-2">{c.state === 'draft' ? C.nextSign : C.nextNone}</span>}</HeroFact>
               </>} />
+            {/* §7.4: the project's cost at completion above the revenue of its client contracts: the whole loss at once */}
+            {c.expectedLoss?.state === 'ok' && Number(c.expectedLoss.loss) > 0 && <p className="mb-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger" role="alert" data-expected-loss>{fill(C.recon.loss, { e: fmt.dec(c.expectedLoss.eac), r: fmt.dec(c.expectedLoss.revenue), l: fmt.dec(c.expectedLoss.loss), c: c.expectedLoss.currency, d: c.expectedLoss.dataDate ? fmt.date(c.expectedLoss.dataDate) : '—' })}</p>}
+            {c.expectedLoss?.state === 'no-rate' && <p className="mb-3 text-xs text-fg-2" data-loss-no-rate>{fill(C.recon.lossNoRate, { c: c.expectedLoss.currency })}</p>}
             <div className="mb-3"><Segmented ariaLabel={C.title} value={tab} onChange={(v) => setTab(v as typeof tab)} options={[{ value: 'certificates', label: C.tabs.certificates }, { value: 'items', label: C.tabs.items }, { value: 'rules', label: C.tabs.rules }, { value: 'revisions', label: C.tabs.revisions }, ...(c.projectId ? [{ value: 'site', label: C.site.tab }] : [])]} /></div>
             {tab === 'items' && <ItemsPanel c={c} />}
             {tab === 'site' && c.projectId && <><ReconcilePanel c={c} /><SitePanel c={c} /></>}
@@ -380,7 +384,7 @@ function ClientDialog({ x, onClose }: { x: Cert; onClose: () => void }) {
    (B), claimed (C), certified (D); what the contract does not pay yet, the client's cut, billing ahead of the work (red) and
    the contract asset or liability. The figures are the server's. */
 interface Four { code: string; linked: boolean; physical: string | null; billable: string | null; claimed: string; certified: string; unbilledWork?: string; clientCut: string; overBilled?: string }
-interface Recon { asOf: string; complete: boolean; lines: Four[]; unlinked: { claimed: string; certified: string; clientCut: string }; pending: { number: number; amount: string | null } | null; total: { physical: string; billable: string; claimed: string; certified: string; unbilledWork: string; clientCut: string; overBilled: string; contractAsset: string; contractLiability: string } }
+interface Recon { asOf: string; complete: boolean; retention?: string; assetWithRetention?: string; lines: Four[]; unlinked: { claimed: string; certified: string; clientCut: string }; pending: { number: number; amount: string | null } | null; total: { physical: string; billable: string; claimed: string; certified: string; unbilledWork: string; clientCut: string; overBilled: string; contractAsset: string; contractLiability: string } }
 function ReconcilePanel({ c }: { c: Contract }) {
   const { t, fmt } = useT();
   const R = t.con.recon;
@@ -412,6 +416,8 @@ function ReconcilePanel({ c }: { c: Contract }) {
           {Number(d.total.contractLiability) > 0
             ? <span data-liability>{R.liability}: <span className="num font-medium">{fmt.dec(d.total.contractLiability)}</span> {c.currency}</span>
             : <span data-asset>{R.asset}: <span className="num font-medium">{fmt.dec(d.total.contractAsset)}</span> {c.currency}</span>}
+          {Number(d.retention ?? 0) > 0 && <><span data-retention>{R.retention}: <span className="num font-medium">{fmt.dec(d.retention!)}</span> {c.currency}</span>
+            <span data-asset-total>{R.assetWithRetention}: <span className="num font-medium">{fmt.dec(d.assetWithRetention ?? d.retention!)}</span> {c.currency}</span></>}
           {!d.complete && <span className="text-xs text-fg-2" data-recon-partial>{R.partial}</span>}
           {d.pending && <span className="text-xs text-fg-2" data-recon-pending>{fill(R.pending, { n: fmt.num(d.pending.number), a: d.pending.amount === null ? '—' : fmt.dec(d.pending.amount), c: c.currency })}</span>}
         </div>

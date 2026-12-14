@@ -9,7 +9,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { billable, cellKey, localDay, positionRoles, reconcileContract, workCredit, type ContractReconciled, certifyIssue, type PayRule, certificate, certificateRoles, contractCeiling, projectDetailCode, ruleIssue, type CertificateLine, type CertificateResult, type ContractDirection, type ContractItem, type ContractKind, type DeductionKind, type DeductionRule } from '@pax/domain';
+import { billable, cellKey, expectedLoss, localDay, positionRoles, reconcileContract, retentionHeld, type ExpectedLoss, workCredit, type ContractReconciled, certifyIssue, type PayRule, certificate, certificateRoles, contractCeiling, projectDetailCode, ruleIssue, type CertificateLine, type CertificateResult, type ContractDirection, type ContractItem, type ContractKind, type DeductionKind, type DeductionRule } from '@pax/domain';
 import { hasEntitlement, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -19,7 +19,7 @@ import { PlatformService } from '../../platform/public-api';
 import { FinanceService } from '../../finance/public-api';
 import { SiteService } from '../../site/public-api';
 import { QualityService } from '../../quality/public-api';
-import { ProgressCellService } from '../../project-controls/public-api';
+import { CostFeed, ProgressCellService } from '../../project-controls/public-api';
 
 type Row = Record<string, any>;
 const P = { view: 'contracts.contract.view', manage: 'contracts.contract.manage', revise: 'contracts.revision.approve', prepare: 'contracts.certificate.prepare', approve: 'contracts.certificate.approve', rates: 'contracts.rates.view' } as const;
@@ -49,6 +49,7 @@ export class ContractsService {
     @Inject(SiteService) private readonly site: SiteService,
     @Inject(QualityService) private readonly quality: QualityService,
     @Inject(ProgressCellService) private readonly cells: ProgressCellService,
+    @Inject(CostFeed) private readonly costs: CostFeed,
   ) {}
 
   private me(ctx: RequestContext) { if (ctx.actor.kind !== 'user') throw denied('Contracts are kept by people'); return ctx.actor.userId; }
@@ -290,17 +291,18 @@ export class ContractsService {
     /* audit POS-02: as of a date, the certificates of periods ended by then, and the client's figures recorded by then */
     if (asOf !== null) q = q.where('period_end', '<=', asOf);
     const rows = await q.orderBy('number').execute() as Row[];
-    const lines: Record<string, string> = {}; const deductions: Record<string, string> = {}; let gross = new Decimal(0);
+    const lines: Record<string, string> = {}; const deductions: Record<string, string> = {}; let gross = new Decimal(0); let retention = new Decimal(0);
     const add = (r: CertificateResult | null) => {
       if (!r) return;
       for (const l of r.lines) lines[l.code] = new Decimal(lines[l.code] ?? 0).plus(l.current).toString();
       for (const d of r.deductions) deductions[d.code] = new Decimal(deductions[d.code] ?? 0).plus(d.current).toString();
       gross = gross.plus(r.gross.current);
+      retention = retention.plus(retentionHeld(r.deductions));
     };
     /* audit note on DEF-210: the day a client figure was recorded is the company's own day, not UTC's */
     const country = asOf === null ? null : (((await db.selectFrom('core_legal_entities').select('country').where('id', '=', c.legal_entity_id).executeTakeFirst()) as Row | undefined)?.country as string | undefined) ?? null;
     for (const x of rows) { add(json<CertificateResult>(x.result, null as never)); if (x.client_result && (asOf === null || (x.client_decided_at && localDay(country, new Date(x.client_decided_at).getTime()) <= asOf))) add(json<CertificateResult>(x.client_result, null as never)); }
-    return { lines, deductions, gross: gross.toString() };
+    return { lines, deductions, gross: gross.toString(), retention: retention.toString() };
   }
   private async engineInput(db: Kysely<any>, c: Row, beforeNumber: number | null) {
     const items = (await db.selectFrom('con_items').selectAll().where('contract_id', '=', c.id).orderBy('sort').execute() as Row[])
@@ -613,6 +615,7 @@ export class ContractsService {
       /* F-11b §4.4: how revenue is recognised, and the positions booked (output method) */
       revenueMethod: c.revenue_method ?? 'billing', positions: hidePrices ? [] : positions.map((p) => ({ periodEnd: day(p.period_end), asset: D(p.asset), liability: D(p.liability), voucherId: p.voucher_id ? fromBin(p.voucher_id) : null })),
       decimals: await this.decimalsOf(r.db, le, c.currency), booksConnected: await this.withFinance(ctx, r.db, le),
+      expectedLoss: await this.lossOf(ctx, r.db, c),
       ceiling: D(ceiling), certifiedToDate: last ? D(this.toDate(approved)) : '0', remaining: new Decimal(ceiling).minus(last ? this.toDate(approved) : 0).toString(),
       deductionsToDate: lastResult && !hidePrices ? lastResult.deductions.map((d) => ({ code: d.code, kind: d.kind, amount: d.cumulative })) : [],
       items: items.map((i) => ({ id: fromBin(i.id), code: i.code, description: i.description, unit: i.unit, quantity: D(i.quantity), unitPrice: hidePrices ? null : D(i.unit_price), payRule: (i.pay_rule ?? null) as PayRule | null, lumpSum: !!i.lump_sum, fromRevision: !!i.revision_id,
@@ -747,7 +750,21 @@ export class ContractsService {
     /* a submitted certificate has no result stored yet: the engine computes what it adds over what is booked */
     const out = sent ? certificate({ ...(await this.engineInput(db, c, null)), lines: json<CertificateLine[]>(sent.lines, []) }) : null;
     const pending = sent ? { number: Number(sent.number), amount: out && 'result' in out ? out.result.gross.current : null } : null;
-    return { asOf, lines, total: tot, unlinked: { ...other, clientCut: Decimal.max(0, new Decimal(other.claimed).minus(other.certified)).toString() }, complete: allLinked, pending };
+    /* §7.4: the retention the client keeps is a contract asset until the right to it is unconditional; the books keep it on
+       its own role, the report adds it to the contract asset */
+    const retention = money(new Decimal(bk.retention));
+    return { asOf, lines, total: tot, retention, assetWithRetention: money(new Decimal(tot.contractAsset).plus(retention)), unlinked: { ...other, clientCut: Decimal.max(0, new Decimal(other.claimed).minus(other.certified)).toString() }, complete: allLinked, pending };
+  }
+  /* §7.4 expected loss: the project's cost at completion against the revenue of its signed contracts with the client; only
+     for a signed contract with the client on a project, and only for a reader who may see the project's cost */
+  private async lossOf(ctx: RequestContext, db: Kysely<any>, c: Row): Promise<ExpectedLoss | null> {
+    if (c.direction !== 'client' || !c.project_id || c.state === 'draft') return null;
+    const f = await this.costs.forecastOf(ctx, fromBin(c.project_id));
+    if (!f) return null;
+    const cs = await db.selectFrom('con_contracts').select(['id', 'currency', 'initial_amount']).where('project_id', '=', c.project_id).where('direction', '=', 'client').where('state', '!=', 'draft').execute() as Row[];
+    const revs = cs.length ? await db.selectFrom('con_revisions').select(['contract_id', 'amount_change']).where('contract_id', 'in', cs.map((x) => x.id)).where('state', '=', 'approved').execute() as Row[] : [];
+    const revenue = cs.map((x) => ({ currency: String(x.currency), amount: contractCeiling(String(x.initial_amount), revs.filter((v) => fromBin(v.contract_id) === fromBin(x.id)).map((v) => String(v.amount_change))) }));
+    return expectedLoss({ eac: f.eac, base: f.currency, rates: f.rates, dataDate: f.dataDate, revenue });
   }
   async siteQuantities(ctx: RequestContext, id: string, asOf: string) {
     const { c, r } = await this.contractRights(ctx, id);

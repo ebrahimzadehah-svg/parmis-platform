@@ -2,7 +2,7 @@
    will read progress and earned value through here. */
 export { SCHEDULE_ENGINE, ScheduleService } from './application/schedule.service';
 /* ADR-070: the recorded costs of a legal entity's projects, read by finance for its vouchers */
-export { CostFeed, type FedProjectCost } from './application/cost-feed';
+export { CostFeed, type FedProjectCost, type ProjectForecast } from './application/cost-feed';
 /* PC-x: site and quality register how their cells are read (project controls imports neither) */
 export { ProgressCellRegistry, ProgressCellService, type QualityCellSource, type SiteCellSource } from './application/progress-cells';
 /* WF-1c: site registers its work packages as weekly commitments (PPC on the package) */

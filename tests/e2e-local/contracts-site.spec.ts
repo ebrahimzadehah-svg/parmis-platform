@@ -110,6 +110,28 @@ test('F-11b: the Site tab shows the four numbers; billing ahead of the work is a
   await expect(r.locator('[data-recon-pending]')).toContainText('Certificate 6 is with the client: 1,200');
   await expect(r.locator('[data-asset]')).toHaveCount(0);
   await expect(r.locator('[data-recon-partial]')).toBeVisible();
+  /* §7.4: the retention the client keeps is shown as a contract asset beside the position */
+  await expect(r.locator('[data-retention]')).toContainText('150');
+  await expect(r.locator('[data-asset-total]')).toContainText('150');
+});
+
+test('§7.4: the project\'s cost at completion above the client contracts\' revenue is a red expected-loss warning; a currency without a rate is said', async ({ page, request }) => {
+  await request.post(`${MOCK}/v1/__e2e/con-reset`);
+  await page.goto(`/?lang=en#/contracts/${CA}`);
+  await expect(page.locator('[data-ceiling]')).toBeVisible();
+  await expect(page.locator('[data-expected-loss]')).toHaveCount(0);
+  await request.post(`${MOCK}/v1/__e2e/con-loss`, { data: { state: 'ok', currency: 'IRR', eac: '11000', revenue: '10000', loss: '1000', dataDate: '2026-07-31' } });
+  await page.reload();
+  await expect(page.locator('[data-expected-loss]')).toContainText('1,000');
+  await expect(page.locator('[data-expected-loss]')).toContainText('11,000');
+  await request.post(`${MOCK}/v1/__e2e/con-loss`, { data: { state: 'ok', currency: 'IRR', eac: '9000', revenue: '10000', loss: '0', dataDate: '2026-07-31' } });
+  await page.reload();
+  await expect(page.locator('[data-ceiling]')).toBeVisible();
+  await expect(page.locator('[data-expected-loss]')).toHaveCount(0);
+  await request.post(`${MOCK}/v1/__e2e/con-loss`, { data: { state: 'no-rate', currency: 'USD' } });
+  await page.reload();
+  await expect(page.locator('[data-loss-no-rate]')).toContainText('USD');
+  await request.post(`${MOCK}/v1/__e2e/con-reset`);
 });
 
 test('F-11b: the output method books the period\'s position; once booked, the method is fixed', async ({ page, request }) => {

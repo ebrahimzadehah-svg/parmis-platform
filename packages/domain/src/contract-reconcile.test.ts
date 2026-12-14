@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { positionChange, positionRoles, reconcileContract as reconcile } from './contract-reconcile';
+import { expectedLoss, positionChange, positionRoles, reconcileContract as reconcile, retentionHeld } from './contract-reconcile';
 
 describe('reconciling the four numbers of a contract (F-11b)', () => {
   it('§7.4 EPC: A 175,000 (budget weights), claimed 175,000, certified 162,500 → client cut 12,500 and a contract asset of 12,500', () => {
@@ -38,5 +38,26 @@ describe('the voucher of the position (F-11b §4.4)', () => {
   });
   it('no change, no lines', () => {
     expect(positionRoles({ contractAsset: '5', contractLiability: '0' }, { contractAsset: '5', contractLiability: '0' })).toEqual([]);
+  });
+});
+
+describe('retention held and expected loss (§7.4)', () => {
+  it('sums only the retention deductions', () => {
+    expect(retentionHeld([{ kind: 'retention', current: '150' }, { kind: 'insurance', current: '75' }, { kind: 'retention', current: '40' }, { kind: 'vat', current: '10' }])).toBe('190');
+    expect(retentionHeld([])).toBe('0');
+  });
+  it('no forecast, no warning', () => {
+    expect(expectedLoss({ eac: null, base: 'EUR', rates: {}, revenue: [{ amount: '100', currency: 'EUR' }] })).toEqual({ state: 'no-forecast' });
+  });
+  it('a loss when the cost at completion is above the revenue, in the cost currency', () => {
+    const r = expectedLoss({ eac: '12000', base: 'EUR', rates: { USD: 0.9 }, dataDate: '2026-12-01', revenue: [{ amount: '10000', currency: 'EUR' }, { amount: '1000', currency: 'USD' }] });
+    expect(r).toEqual({ state: 'ok', currency: 'EUR', eac: '12000', revenue: '10900', loss: '1100', dataDate: '2026-12-01' });
+  });
+  it('no loss when the revenue covers the cost', () => {
+    const r = expectedLoss({ eac: '9000', base: 'EUR', rates: {}, revenue: [{ amount: '10000', currency: 'EUR' }] });
+    expect(r.state === 'ok' && r.loss).toBe('0');
+  });
+  it('a currency without a rate is said, never guessed', () => {
+    expect(expectedLoss({ eac: '9000', base: 'EUR', rates: {}, revenue: [{ amount: '10000', currency: 'IRR' }] })).toEqual({ state: 'no-rate', currency: 'IRR' });
   });
 });

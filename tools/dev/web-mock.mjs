@@ -255,13 +255,13 @@ const CON_A = 'c0000000-0000-7000-8000-0000000000a1';
 const CON_RES1 = { lines: [{ code: 'A', done: '150', amount: '1500', previous: '0', current: '1500', over: false }], gross: { cumulative: '1500', previous: '0', current: '1500' },
   deductions: [['RET', 'retention', '150'], ['INS', 'insurance', '75'], ['ADV', 'advance', '300'], ['WHT', 'wht', '45'], ['VAT', 'vat', '150']].map(([code, kind, a]) => ({ code, kind, cumulative: a, previous: '0', current: a })), net: '1080' };
 const CON_LINKS0 = () => [{ itemCode: 'A', workItemId: 'wk-conc', componentIds: null, placeIds: null, factor: '25', shares: null }];
-let conLinks = CON_LINKS0(); let conLastLinks = null; let conDir = 'client'; let conClient = null; let conDisputes = []; let conMethod = 'billing'; let conPositions = []; let conLastPosition = null;
+let conLinks = CON_LINKS0(); let conLastLinks = null; let conDir = 'client'; let conClient = null; let conDisputes = []; let conMethod = 'billing'; let conPositions = []; let conLastPosition = null; let conLoss = null;
 const conContract = () => ({ id: CON_A, code: 'C-A', title: 'قرارداد اصلی ساختمان', direction: conDir, kind: 'unit-price', state: 'signed', legalEntityId: 'le1', projectId: P1, partyCode: 'EMP-1', partyName: 'کارفرمای نمونه', currency: 'IRR',
   initialAmount: '10000', startsOn: '2026-05-01', endsOn: null, signedOn: '2026-05-01', allowancePct: '0', version: 4, pricesHidden: false, decimals: 0, booksConnected: true, ceiling: '10000', certifiedToDate: '1500', remaining: '8500',
   deductionsToDate: CON_RES1.deductions.map((d) => ({ code: d.code, kind: d.kind, amount: d.cumulative })),
   items: [{ id: 'i1', code: 'A', description: 'بتن‌ریزی', unit: 'm3', quantity: '1000', unitPrice: '10', lumpSum: false, payRule: 'measured', fromRevision: false, doneToDate: '150', amountToDate: '1500' }],
   rules: [{ code: 'RET', kind: 'retention', ratePct: '10', cap: null }, { code: 'INS', kind: 'insurance', ratePct: '5', cap: null }, { code: 'ADV', kind: 'advance', ratePct: '20', cap: '2000' }, { code: 'WHT', kind: 'wht', ratePct: '3', cap: null }, { code: 'VAT', kind: 'vat', ratePct: '10', cap: null }],
-  revisions: [], disputes: conDisputes, revenueMethod: conMethod, positions: conPositions,
+  revisions: [], disputes: conDisputes, revenueMethod: conMethod, positions: conPositions, expectedLoss: conLoss,
   certificates: [
     { id: 'cert-1', number: 1, periodEnd: '2026-06-30', state: 'approved', claimRef: null, clientLines: conClient?.lines ?? null, clientRef: conClient?.ref ?? null, siteSnapshot: { asOf: '2026-06-30', at: '2026-07-02T08:00:00Z', hash: 'a'.repeat(64), lines: [{ code: 'A', rule: 'measured', quantity: '150', waitingAcceptance: 0, issues: [] }] }, lines: [{ code: 'A', done: '150' }], grossToDate: '1500', net: '1080', voucherId: 'v-con-1', version: 3, preparedByMe: false, decisionNote: null },
     { id: 'cert-2', number: 2, periodEnd: '2026-07-31', state: 'draft', claimRef: null, lines: [{ code: 'A', done: '400' }], grossToDate: null, net: null, voucherId: null, version: 1, preparedByMe: true, decisionNote: null },
@@ -358,7 +358,8 @@ const routes = [
   ['PUT', /^\/contracts\/c0000000-0000-7000-8000-0000000000a1\/revenue-method$/, (_u, raw) => { conMethod = JSON.parse(raw || '{}').method; return [200, { ok: true }]; }],
   ['POST', /^\/contracts\/c0000000-0000-7000-8000-0000000000a1\/positions$/, (_u, raw) => { conLastPosition = JSON.parse(raw || '{}'); conPositions = [...conPositions, { periodEnd: conLastPosition.periodEnd, asset: '0', liability: '400', voucherId: 'v-pos' }]; return [200, { asset: '0', liability: '400', change: '-400', voucherId: 'v-pos', booksConnected: true }]; }],
   ['GET', /^\/__mock\/con-last-position$/, () => [200, conLastPosition ?? {}]],
-  ['POST', /^\/__e2e\/con-reset$/, () => { conLastLinks = null; conLinks = CON_LINKS0(); conDir = 'client'; conClient = null; conDisputes = []; conMethod = 'billing'; conPositions = []; conLastPosition = null; return [204, null]; }],
+  ['POST', /^\/__e2e\/con-reset$/, () => { conLastLinks = null; conLinks = CON_LINKS0(); conDir = 'client'; conClient = null; conDisputes = []; conMethod = 'billing'; conPositions = []; conLastPosition = null; conLoss = null; return [204, null]; }],
+  ['POST', /^\/__e2e\/con-loss$/, (_u, raw) => { conLoss = raw ? JSON.parse(raw) : null; return [204, null]; }],
   ['POST', /^\/contracts\/certificates\/cert-1\/client-decision$/, (_u, raw) => { conClient = JSON.parse(raw || '{}'); conDisputes = (conClient.lines ?? []).filter((l) => Number(l.certified) < 150).map((l) => ({ id: 'dsp-1', certificateId: 'cert-1', itemCode: l.code, claimed: '150', certified: l.certified, amount: String((150 - Number(l.certified)) * 10), reason: l.reason, state: 'open', resolution: null })); return [200, { voucherId: 'v-con-k', correction: String(-(150 - Number(conClient.lines[0].certified)) * 10), booksConnected: true }]; }],
   ['GET', /^\/__mock\/con-client$/, () => [200, conClient ?? {}]],
   ['POST', /^\/contracts\/disputes\/dsp-1\/settle$/, (_u, raw) => { const b = JSON.parse(raw || '{}'); conDisputes = conDisputes.map((d) => ({ ...d, state: b.state, resolution: b.resolution })); return [204, null]; }],
@@ -367,7 +368,7 @@ const routes = [
   ['GET', /^\/contracts\/c0000000-0000-7000-8000-0000000000a1\/reconcile/, () => [200, { asOf: '2026-07-31', complete: false,
     lines: [{ code: 'A', linked: true, physical: '3600', billable: '3750', claimed: '4000', certified: '4000', unbilledWork: '0', clientCut: '0', overBilled: '400', contractAsset: '0', contractLiability: '400' }, { code: 'B', linked: false, physical: null, billable: null, claimed: '500', certified: '450', clientCut: '50' }],
     total: { physical: '3600', billable: '3750', claimed: '4000', certified: '4000', unbilledWork: '0', clientCut: '0', overBilled: '400', contractAsset: '0', contractLiability: '400' },
-    unlinked: { claimed: '500', certified: '450', clientCut: '50' }, pending: { number: 6, amount: '1200' } }]],
+    unlinked: { claimed: '500', certified: '450', clientCut: '50' }, pending: { number: 6, amount: '1200' }, retention: '150', assetWithRetention: '150' }]],
   ['GET', /^\/contracts\/c0000000-0000-7000-8000-0000000000a1\/site/, () => [200, { asOf: '2026-07-31', lines: [{ code: 'A', rule: 'measured', quantity: '375', waitingAcceptance: 2, issues: [] }] }]],
   ['PUT', /^\/contracts\/certificates\/[^/]+$/, () => [204, null]],
   ['POST', /^\/contracts\/certificates\/[^/]+\/(submit|decision)$/, () => [200, { voucherId: null, booksConnected: true }]],

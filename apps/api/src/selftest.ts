@@ -1843,6 +1843,17 @@ async function projectControlsSelftest(database: Database, mig: Kysely<any>, ema
     const pts = (await call('GET', url(pA), { token: pl })).json().schedule.progressPoints as { dataDate: string; currency: string | null; bac: number | null; ev: number | null; ac: number | null; eac: number | null }[];
     const pt = pts.find((x) => x.dataDate === '2026-01-20');
     record('evm: a progress save keeps the earned value of its data date (AC without the advance, BAC from the accounts)', p9.statusCode === 200 && pt?.currency === 'EUR' && pt.ac === 4900 && (pt.bac ?? 0) > 12000 && (pt.ev ?? 0) > 0 && pt.eac !== null, JSON.stringify(pt));
+    {
+      /* contracts §7.4: the expected-loss warning reads the project's latest cost at completion through project controls'
+         public CostFeed, with its cost currency and rates; a member without the cost right reads nothing */
+      const { CostFeed } = await import('./modules/project-controls/public-api');
+      const feed = app.get(CostFeed);
+      const cx = (u: string) => ({ ...anonymousContext('selftest-pcf'), actor: { kind: 'user' as const, userId: u, channel: 'ui' as const }, tenantId: t1 });
+      const latest = pts.filter((x) => x.eac !== null).sort((x, y) => x.dataDate.localeCompare(y.dataDate)).at(-1);
+      const [fPl, fMb] = [await feed.forecastOf(cx(planner.id), pA), await feed.forecastOf(cx(member.id), pA)];
+      record('cost (contracts §7.4): the cost at completion is read for the expected-loss warning with its currency and rates (EUR, USD at 0.9); a project member without the cost right reads nothing',
+        !!latest && fPl?.currency === 'EUR' && Number(fPl.eac) === latest.eac && fPl.dataDate === latest.dataDate && fPl.rates.USD === 0.9 && fMb === null, JSON.stringify({ fPl, fMb, latest }));
+    }
     const mpts = (await call('GET', url(pA), { token: mb })).json().schedule.progressPoints as { ev: number | null }[];
     record('evm: earned value figures are hidden from those who may not see costs', mpts.every((x) => x.ev === null));
     /* closing the reporting period (PC-8) */
@@ -4735,6 +4746,11 @@ async function contractsSelftest(database: Database, mig: Kysely<any>, emails: s
     record('contracts (audit RC-01): lines not linked to the site stay out of the position: certified 10,000 in their own row, no billing ahead of the work, no contract liability',
       !rcA.complete && rcA.unlinked.certified === gk.certifiedToDate && rcA.total.certified === '0' && rcA.total.overBilled === '0' && rcA.total.contractLiability === '0',
       JSON.stringify({ unlinked: rcA.unlinked, total: rcA.total, toDate: gk.certifiedToDate }));
+    /* §7.4: the retention the client keeps (10 % of the 10,000 certified, as booked) is shown as a contract asset; with no
+       cost forecast on the project there is no expected-loss warning */
+    record('contracts (§7.4): the retention held, 10 % of the 10,000 certified as booked, is reported beside the contract asset; a project without a cost forecast gives no expected-loss warning',
+      rcA.retention === '1000' && Number(rcA.assetWithRetention) === Number(rcA.total.contractAsset) + 1000 && gk.expectedLoss === null,
+      JSON.stringify({ retention: rcA.retention, withRetention: rcA.assetWithRetention, loss: gk.expectedLoss }));
     const settled = await slug(con.settleDispute(ctxOf(mgr), gk.disputes[0]!.id, { state: 'withdrawn', resolution: 'Accepted the joint survey' }));
     record('contracts F-11b: a dispute is settled once, with how it was settled', settled === 'ok' && (await con.get(ctxOf(mgr), ca)).disputes[0]?.state === 'withdrawn' && (await slug(con.settleDispute(ctxOf(mgr), gk.disputes[0]!.id, { state: 'resolved', resolution: 'again' }))) === 'invalid-state');
 

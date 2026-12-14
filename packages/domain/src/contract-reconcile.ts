@@ -52,3 +52,30 @@ export function positionRoles(previous: Pick<ContractReconciled, 'contractAsset'
   put('contract-revenue', asset.minus(liability), false);
   return out;
 }
+
+/* Retention held (PROGRESS-TO-PAYMENT.md §7.4): until the right to it is unconditional (acceptance and the guarantee period),
+   the retention the client keeps is a contract asset, not a receivable (IFRS 15 §107, Iranian standard 43). The books keep
+   it on its own role (retention-receivable); the report adds it to the contract asset. Sums the retention deductions booked. */
+export function retentionHeld(deductions: { kind: string; current: string }[]): string {
+  return deductions.filter((d) => d.kind === 'retention').reduce((t, d) => t.plus(d.current || 0), new Decimal(0)).toString();
+}
+
+/* Expected loss (§7.4; IAS 37 onerous contracts, Iranian standard 9 before it): when the project's cost at completion (EAC)
+   is above the revenue of its contracts with the client, the whole loss is recognised at once. Here it is a warning only:
+   the provision is the accountant's decision. Everything is compared in the project's cost currency with its own rates
+   (units of the base for one unit of each currency); a currency without a rate is said, never guessed. */
+export type ExpectedLoss =
+  | { state: 'no-forecast' }
+  | { state: 'no-rate'; currency: string }
+  | { state: 'ok'; currency: string; eac: string; revenue: string; loss: string; dataDate: string | null };
+export function expectedLoss(x: { eac: string | null; base: string; rates: Record<string, number>; dataDate?: string | null; revenue: { amount: string; currency: string }[] }): ExpectedLoss {
+  if (x.eac === null || x.eac === '') return { state: 'no-forecast' };
+  let revenue = new Decimal(0);
+  for (const r of x.revenue) {
+    const rate = r.currency === x.base ? 1 : x.rates[r.currency];
+    if (rate === undefined || rate === null || !(rate > 0)) return { state: 'no-rate', currency: r.currency };
+    revenue = revenue.plus(new Decimal(r.amount || 0).times(rate));
+  }
+  const loss = Decimal.max(0, new Decimal(x.eac).minus(revenue));
+  return { state: 'ok', currency: x.base, eac: new Decimal(x.eac).toString(), revenue: revenue.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toString(), loss: loss.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toString(), dataDate: x.dataDate ?? null };
+}
