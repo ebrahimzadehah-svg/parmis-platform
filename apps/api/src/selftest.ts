@@ -2782,6 +2782,8 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     record('quality: after its new round is accepted the hold point is released; first-time pass counts the first round only',
       !!ir3.id && reg1.inspections.find((x) => x.id === ir2.id)?.round === 2 && reg1.indicators.firstTimePass === 0, String(reg1.indicators.firstTimePass));
     /* ---------- Q-x (ADR-093): acceptance by location and part (after the first-time pass check: its inspections count there) ---------- */
+    /* audit POS-05: the site-linked contract's position is booked again once the books are set up (below), on the same site data */
+    let positionWithBooks: (() => Promise<void>) | null = null;
     if (qx) {
       const { w3, w4, cTerm, cMount, cPurl, rowA, t1, t2, t3 } = qx;
       await q.savePlan(ctxOf(rep2), W, { workItemId: w3, points: [{ type: 'H', title: 'Loop check and termination' }] });
@@ -2902,20 +2904,33 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       /* audit POS-01: the end of November is stored without books (the terminations' acceptance came later: only the purlins,
          10); today's change is from the last position that reached the books, none, so all 50, not 40 */
       const nov = await con.bookPosition(ctxOf(sup), cq, { periodEnd: '2026-11-30' });
-      const pos = await con.bookPosition(ctxOf(sup), cq, { periodEnd: todayIso });
-      const again = await slug(con.bookPosition(ctxOf(sup), cq, { periodEnd: todayIso }));
-      const back = await slug(con.setRevenueMethod(ctxOf(sup), cq, { method: 'billing', expectedVersion: await cqv() }));
-      const gPos = await con.get(ctxOf(planner), cq);
-      record('contracts F-11b: the output method books the contract position of a period: a period stored without books (10 at the end of November) leaves the books owed the whole position, so today books 50, not 40 (audit POS-01); once per period, never a period not ended; only a contract with the client takes the method, which stays once a position is booked',
-        byPlanner === 'permission-denied' && notOutput === 'not-output-method' && subOutput === 'validation' && future === 'validation' && nov.asset === '10' && nov.voucherId === null && pos.asset === '50' && pos.change === '50' && again === 'period-booked' && back === 'positions-booked' && gPos.revenueMethod === 'output' && gPos.positions.length === 2 && gPos.positions[1]!.asset === '50',
-        JSON.stringify({ byPlanner, notOutput, subOutput, future, nov, pos, again, back, positions: gPos.positions }));
+      positionWithBooks = async () => {
+        const { FinanceService: Fin } = await import('./modules/finance/public-api');
+        const finB = app.get(Fin);
+        const pos = await con.bookPosition(ctxOf(sup), cq, { periodEnd: todayIso });
+        const again = await slug(con.bookPosition(ctxOf(sup), cq, { periodEnd: todayIso }));
+        const back = await slug(con.setRevenueMethod(ctxOf(sup), cq, { method: 'billing', expectedVersion: await cqv() }));
+        const gPos = await con.get(ctxOf(planner), cq);
+        record('contracts F-11b: the output method books the contract position of a period: a period stored without books (10 at the end of November) leaves the books owed the whole position, so today books 50, not 40 (audit POS-01); once per period, never a period not ended; only a contract with the client takes the method, which stays once a position is booked',
+          byPlanner === 'permission-denied' && notOutput === 'not-output-method' && subOutput === 'validation' && future === 'validation' && nov.asset === '10' && nov.voucherId === null && pos.asset === '50' && pos.change === '50' && again === 'period-booked' && back === 'positions-booked' && gPos.revenueMethod === 'output' && gPos.positions.length === 2 && gPos.positions[1]!.asset === '50',
+          JSON.stringify({ byPlanner, notOutput, subOutput, future, nov, pos, again, back, positions: gPos.positions }));
+        /* audit POS-05: with the books connected the position reaches them: one balanced voucher, Dr contract asset 111208 50,
+           Cr contract revenue 411010 50, on the project; the position keeps the voucher */
+        const pv = pos.voucherId ? await finB.voucher(ctxOf(pm), pos.voucherId) : null;
+        const sum = (k: 'debit' | 'credit') => (pv?.lines ?? []).reduce((t, l) => t + Number(l[k]), 0);
+        const pvSet = (pv?.lines ?? []).map((l) => `${l.account}:${Number(l.debit)}:${Number(l.credit)}`).sort().join();
+        const onDims = (pv?.lines ?? []).every((l) => (l.details ?? []).some((d) => typeof d === 'string' && d.startsWith('PRJ-')));
+        record('contracts F-11b (audit POS-05): with the books connected the period\'s position reaches them as one balanced voucher: contract asset 111208 debit 50, contract revenue 411010 credit 50, both on the project; the stored position keeps its voucher',
+          pos.booksConnected && !!pv && pvSet === '111208:50:0,411010:0:50' && sum('debit') === sum('credit') && onDims && !!gPos.positions[1]?.voucherId,
+          JSON.stringify({ booksConnected: pos.booksConnected, lines: pv?.lines.map((l) => [l.account, l.debit, l.credit, l.details]), stored: gPos.positions[1] }));
+        await mig.updateTable('site_report_quantities').set({ status: 'draft' }).where('report_id', '=', toBin(rq)).execute();
+        await site.remove(ctxOf(rep), rq);
+      };
       record('contracts F-11b: a submitted certificate keeps its site column frozen as of its period end, with a hash', !!snapC && snapC.asOf === '2099-12-31' && snapC.lines.find((l) => l.code === 'T')?.quantity === '4' && /^[0-9a-f]{64}$/.test(snapC.hash), JSON.stringify(snapC));
       record('contracts F-11b-0: lines bill from the site: terminations unit-complete 4 (the fifth waits for acceptance), purlins measured 2; nothing before the day was reported; a period ending before the acceptance bills no terminations (5 waiting) but the purlins (no hold); one part at one place is billed by one line only',
         twice === 'cell-twice' && ln(sq, 'T')?.quantity === '4' && ln(sq, 'T')?.waitingAcceptance === 1 && ln(sq, 'R')?.quantity === '2' && ln(sqEarly, 'T')?.quantity === '0' && ln(sqEarly, 'R')?.quantity === '0' && ln(sqMid, 'T')?.quantity === '0' && ln(sqMid, 'T')?.waitingAcceptance === 5 && ln(sqMid, 'R')?.quantity === '2',
         JSON.stringify({ twice, sq: sq.lines, early: sqEarly.lines, mid: sqMid.lines }));
       await q.cancelInspection(ctxOf(sup), qc2.id, 'selftest');
-      await mig.updateTable('site_report_quantities').set({ status: 'draft' }).where('report_id', '=', toBin(rq)).execute();
-      await site.remove(ctxOf(rep), rq);
     }
     /* a nonconformity through its disposition to its closing */
     const n1 = await q.raiseNcr(ctxOf(sup), W, { ...work, source: 'site', severity: 'minor', title: 'Honeycombing on the east face', requirement: 'Spec 03 30 00 §3.8' });
@@ -3334,6 +3349,7 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     record('finance: the books start from the Iranian chart of the earlier version and a Persian fiscal year of twelve periods',
       fchart.items.length > 300 && fchart.items.find((a) => a.code === '111001')?.postable === true && fyrs.items[0]?.startsOn === '2026-03-21' && fyrs.items[0]?.periods.length === 12, `${fchart.items.length}`);
     record('finance: the books are set up once', (await slug(fin.setup(ctxOf(pm), le, { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 0, firstYear: 1405, template: 'standard' }))) === 'invalid-state');
+    if (positionWithBooks) await (positionWithBooks as () => Promise<void>)();
     await fin.saveAccount(ctxOf(pm), le, { code: '211001', name: 'حساب‌های پرداختنی تجاری', details: ['required', 'optional', 'optional', 'optional'] });
     await fin.saveDetail(ctxOf(planner), le, { code: 'S-001', name: 'Steel Co', type: 'party' });
     const L = (account: string, debit: string, credit: string, details: (string | null)[] = []) => ({ account, debit, credit, details });
