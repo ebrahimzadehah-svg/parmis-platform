@@ -238,3 +238,38 @@ test('WF-2 §9.6: the released package shows earned against present hours with i
   await page.goto('/?lang=en#/wp/wp-1');
   await expect(page.locator('[data-productivity]')).toHaveCount(0);
 });
+
+test('WF-3: a pasted schedule with a size outside the catalogue is refused by row; fixed, revision 1 lists the cables with their cut lengths; revision 2 shows what changed', async ({ page }) => {
+  await page.goto(`/?lang=en#/p/${P1}?tab=fronts`);
+  await page.locator('[data-cables-link]').click();
+  await expect(page).toHaveURL(/#\/cables\//);
+  const paste = page.locator('[data-paste]');
+  await paste.fill('tag,from,to,size,route,design\nK1,MCC-1,P-101,CAB4X16,T1,410\nK2,MCC-1,P-101,CAB9X9,T1,330');
+  await page.locator('[data-import-go]').click();
+  await expect(page.locator('[data-import-errors]')).toContainText('K2:not-in-catalogue');
+  await paste.fill('K1\tMCC-1\tP-101\tCAB4X16\tT1\t410\nK2\tMCC-1\tP-999\tCAB4X16\tT1\t330\nK3\tMCC-1\tP-101\tCAB4X16\tT1\t290');
+  await expect(page.locator('[data-import-go]')).toContainText('Import 3 cables');
+  await page.locator('[data-import-go]').click();
+  await expect(page.locator('[data-cable]')).toHaveCount(3);
+  await expect(page.locator('[data-cable="K1"]')).toContainText('413');
+  await expect(page.locator('[data-warnings]')).toContainText('K2 unknown end');
+  await paste.fill('K1\tMCC-1\tP-101\tCAB4X16\tT1\t420\nK3\tMCC-1\tP-101\tCAB4X16\tT1\t290\nK4\tMCC-1\tP-101\tCAB4X16\tT2\t100');
+  await page.locator('[data-import-go]').click();
+  await expect(page.locator('[data-diff]')).toContainText('1 added, 1 removed, 1 changed');
+  await expect(page.locator('[data-cable="K2"]')).toHaveClass(/line-through/);
+});
+
+test('WF-3 §9.2: the package shows its cutting plan on two drums with no waste; who prepared it cannot approve it; another person approves it', async ({ page, request, baseURL }) => {
+  await page.goto('/?lang=en#/wp/wp-2');
+  const plan = page.locator('[data-cut-plan]');
+  await expect(plan.locator('[data-drum]')).toHaveCount(2);
+  await expect(plan).toContainText('2 drums, 2 new, 0 m waste');
+  await expect(plan.locator('[data-unplaced]')).toHaveCount(0);
+  await page.locator('[data-save-plan]').click();
+  await expect(page.locator('[data-approve-plan]')).toBeDisabled();
+  await request.post(api(baseURL, '/__e2e/wf/role'), { data: { role: 'manager' } });
+  await page.reload();
+  await page.locator('[data-approve-plan]').click();
+  await expect(page.getByText('Plan approved: the length is reserved on each drum')).toBeVisible();
+  await expect(plan).toContainText('plan 1 approved');
+});

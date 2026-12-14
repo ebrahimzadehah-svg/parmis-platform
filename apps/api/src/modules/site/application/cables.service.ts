@@ -138,7 +138,7 @@ export class CablesService {
     const rules = cables.length ? await this.rulesOf(db, projectId, fromBin(cables[0]!.work_item_id)) : { ...DEFAULT_CUT_RULES, longestDrum: 1000 };
     const plan = planCutting(todo.map((c) => ({ tag: c.tag as string, size: fromBin(c.item_id), cut: n(c.cut_length) })), units.map((u) => ({ id: u.id, size: u.itemId, left: freeFor(u), opened: u.left < u.nominal - 1e-6 })), rules.minRemnant);
     const serial = new Map(units.map((u) => [u.id, u.serial]));
-    return { plan: { ...plan, drums: plan.drums.map((d) => ({ ...d, serial: serial.get(d.drumId) ?? d.drumId })) }, noSize: cables.filter((c) => !c.item_id).map((c) => c.tag as string), cut: cables.filter((c) => c.state !== 'planned').map((c) => c.tag as string) };
+    return { plan: { ...plan, drums: plan.drums.map((d) => ({ ...d, serial: serial.get(d.drumId) ?? d.drumId })) }, lengths: Object.fromEntries(todo.map((c) => [c.tag as string, n(c.cut_length)])), noSize: cables.filter((c) => !c.item_id).map((c) => c.tag as string), cut: cables.filter((c) => c.state !== 'planned').map((c) => c.tag as string) };
   }
   async savePlan(ctx: RequestContext, packageId: string) {
     const db = this.db(ctx);

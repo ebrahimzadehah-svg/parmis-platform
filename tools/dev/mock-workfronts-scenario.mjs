@@ -24,7 +24,7 @@ function fresh() {
       { id: 'wp-2', projectId: P1, code: 'WF-0002', title: 'سینی‌کشی ردیف ۳', discipline: 'electrical', crewId: 'cr-1', weekStart: today(), status: 'released', suspended: false, suspendedReason: null, atRisk: false, estMh: 60, rev: 2, version: 3, riskRequestedBy: null, riskReason: null, cells: [cell('T3')] },
     ],
     /* WF-1c (§9.7): five packages released for the week before last; four closed complete in it, one with "materials" */
-    norms: [],
+    norms: [], cables: [], revisions: [], cutPlans: [],
     past: ['a', 'b', 'c', 'd', 'e'].map((x, i) => ({ id: `wp-past-${x}`, weekStart: addDays(today(), -14), closedOn: addDays(today(), -12), complete: i < 4, missReason: i < 4 ? null : 'materials' })),
     constraints: [{ id: 'k-1', packageId: 'wp-1', kind: 'scaffold', title: 'داربست مسیر ۵', source: 'manual', mandatory: true, alwaysBlocking: false, state: 'manual-unconfirmed', evidence: null, validUntil: null, cells: [`${W1}|-|C7`, `${W1}|-|C15`], version: 1 }],
   };
@@ -104,6 +104,32 @@ export function workFrontsRoutes() {
       if (p.cells.length && !b.missReason) return [422, { type: 'https://pax/problems/reason-needed', title: 'Work is left', status: 422, slug: 'reason-needed', errors: [{ path: 'missReason', message: `${p.cells.length} cells left` }] }];
       p.status = 'closed'; p.version += 1; p.missReason = b.missReason ?? null; S.past.push({ id: p.id, weekStart: p.weekStart ?? today(), closedOn: today(), complete: !p.cells.length, missReason: p.missReason });
       return [200, { done: 0, left: p.cells.length, carried: null, complete: !p.cells.length }]; }],
+    /* WF-3: the cable schedule of the tag work wi-3 and the cutting plan of wp-2 (§9.2: five cables on drums of 1000 and 600) */
+    ['POST', /^\/site\/projects\/[^/]+\/cables\/import$/, (u, raw) => { const b = body(raw);
+      const rows = b.rows.map((r, i) => ({ row: i + 2, tag: r.tag, from: r.from ?? null, to: r.to ?? null, size: r.size.toUpperCase(), route: r.route ?? null, design: r.design }));
+      const issues = dom.checkSchedule(rows, { equipment: new Set(['MCC-1', 'P-101']), sizes: new Set(['CAB4X16']), routes: new Set(['T1', 'T2']), longestDrum: () => 1000 });
+      const errs = issues.filter((x) => x.level === 'error');
+      if (errs.length) return [422, { type: 'https://pax/problems/schedule-errors', title: `${errs.length} row(s) need attention`, status: 422, slug: 'schedule-errors', errors: errs.map((e) => ({ path: `row.${e.row}.${e.field}`, message: `${e.tag}:${e.code}` })) }];
+      const rules = { ...dom.DEFAULT_CUT_RULES, slack: 0 };
+      const before = S.cables.filter((c) => c.active);
+      const diff = dom.diffSchedule(before.map((c, i) => ({ row: i, tag: c.tag, size: c.size, design: c.design })), rows, before.map((c) => ({ tag: c.tag, cut: c.actual })), rules);
+      const revision = S.revisions.length + 1; const red = new Set(diff.changed.filter((c) => c.red).map((c) => c.tag));
+      for (const r of rows) { const c = S.cables.find((x) => x.tag === r.tag); const v = { tag: r.tag, from: r.from, to: r.to, size: r.size, route: r.route, design: r.design, cutLength: dom.cutLength(r.design, rules), revision, active: true, state: c?.state ?? 'planned', red: red.has(r.tag), actual: c?.actual ?? null };
+        if (c) Object.assign(c, v); else S.cables.push({ id: nid('cb'), ...v }); }
+      for (const x of diff.removed) Object.assign(S.cables.find((c) => c.tag === x.tag), { active: false });
+      const warnings = issues.filter((x) => x.level === 'warning');
+      S.revisions.unshift({ revision, docRef: b.docRef ?? null, rows: rows.length, diff, warnings });
+      return [201, { revision, diff, warnings }]; }],
+    ['GET', /^\/site\/projects\/[^/]+\/cables\?/, () => [200, { items: [...S.cables].sort((a, b) => a.tag.localeCompare(b.tag)), revisions: S.revisions, rules: dom.DEFAULT_CUT_RULES, can: { plan: true } }]],
+    ['GET', /^\/site\/work-packages\/wp-2\/cut-plan$/, () => { const cuts = [413, 333, 293, 263, 183].map((cut, i) => ({ tag: `K${i + 1}`, size: 'CAB4X16', cut }));
+      const plan = dom.planCutting(cuts, [{ id: 'u-a', size: 'CAB4X16', left: 1000, opened: false }, { id: 'u-b', size: 'CAB4X16', left: 600, opened: false }]);
+      return [200, { plan: { ...plan, drums: plan.drums.map((d) => ({ ...d, serial: d.drumId === 'u-a' ? 'DR-A' : 'DR-B' })) }, lengths: Object.fromEntries(cuts.map((c) => [c.tag, c.cut])), noSize: [], cut: [] }]; }],
+    ['GET', /^\/site\/work-packages\/[^/]+\/cut-plan$/, () => [200, { plan: { drums: [], unplaced: [], opened: 0, waste: 0 }, lengths: {}, noSize: [], cut: [] }]],
+    ['GET', /^\/site\/work-packages\/[^/]+\/cut-plans$/, () => [200, { items: S.cutPlans, can: { plan: true }, me: me() }]],
+    ['POST', /^\/site\/work-packages\/[^/]+\/cut-plans$/, () => { const p = { id: nid('cp'), revision: S.cutPlans.length + 1, state: 'draft', plan: null, preparedBy: me(), approvedBy: null, version: 1 }; S.cutPlans.unshift(p); return [201, { id: p.id, revision: p.revision }]; }],
+    ['POST', /^\/site\/cut-plans\/[^/]+\/approve$/, (u) => { const p = S.cutPlans.find((x) => x.id === u.split('/')[3]);
+      if (p.preparedBy === me()) return problem(403, 'permission-denied', 'The plan is approved by someone other than who prepared it');
+      p.state = 'approved'; p.approvedBy = me(); p.version += 1; return [200, { reservations: 2 }]; }],
     /* WF-2: norms and the proposal (the tag work wi-3 of the site mock: PT-101..PT-130), with the real packing rule */
     ['GET', /^\/site\/projects\/[^/]+\/norms$/, () => [200, { items: S.norms, can: { plan: S.role === 'planner' || S.role === 'manager' } }]],
     ['PUT', /^\/site\/projects\/[^/]+\/norms$/, (u, raw) => { const b = body(raw); S.norms = S.norms.filter((x) => !(x.workItemId === b.workItemId && x.componentId === (b.componentId ?? null)));

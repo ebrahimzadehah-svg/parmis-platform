@@ -57,6 +57,7 @@ import { CorrespondenceSettingsPage } from './pages/correspondence/settings';
 const ComposerPage = lazy(() => import('./pages/correspondence/composer').then((m) => ({ default: m.ComposerPage })));
 import { InventoryDocumentPage, InventoryPage, StockCardPage, WarehousePage } from './pages/inventory/inventory';
 import { InventoryUnitPage } from './pages/inventory/units';
+import { CablesPage } from './pages/work-fronts/cables';
 import { OrderPage, ProcurementPage, RequisitionPage } from './pages/procurement/procurement';
 import { EquipmentPage, MachinePage } from './pages/equipment/equipment';
 import { WorkPackagePage } from './pages/work-fronts/work-fronts';
@@ -180,6 +181,7 @@ function Router() {
             return second ? <NotFound /> : <ProcurementPage />;
           }
           /* inventory P0 (INVENTORY-PURCHASING.md): warehouses and items, a warehouse, the stock card, a stock document */
+          case 'cables': return second ? <CablesPage key={second} projectId={second} /> : <NotFound />;
           case 'inventory': {
             const rid = route.segments[2];
             if (second === 'w' && rid && route.segments[3] === 'card' && route.segments[4]) return <StockCardPage key={`${rid}:${route.segments[4]}`} warehouseId={rid} itemId={route.segments[4]} />;

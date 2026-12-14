@@ -3,7 +3,7 @@
    readiness with evidence, release, at risk, split, suspension, close). Moves go through the "Move to…" menu, which works
    with a mouse, a keyboard and touch (UW-09). The server decides every rule (@pax/domain work-fronts.ts). */
 import { useState } from 'react';
-import { AlertTriangle, CalendarRange, Plus, Printer, ShieldAlert, Split, Users, Wand2 } from 'lucide-react';
+import { AlertTriangle, Cable, CalendarRange, Plus, Printer, ShieldAlert, Split, Users, Wand2 } from 'lucide-react';
 import { Badge, Button, CaseHero, cn, EmptyState, KpiTile, Panel, ProgressBar, type Tone } from '@pax/ui';
 import { expandTagRange, RNC_REASONS, type RncReason } from '@pax/domain';
 import { api } from '@/lib/api';
@@ -16,6 +16,7 @@ import { QrCode } from '@/lib/qr';
 import { Shell } from '@/shell/shell';
 import { Loaded } from '../common';
 import { useSite } from '../site/site';
+import { CutPlanPanel } from './cables';
 
 interface Crew { id: string; code: string; name: string; discipline: string | null; members: number; weekHours: number; availability: number; capacity: number; version: number }
 interface Pkg { id: string; projectId?: string; code: string; title: string; discipline: string | null; crewId: string | null; weekStart: string | null; status: string; suspended: boolean; suspendedReason: string | null; atRisk: boolean; estMh: number | null; rev: number; version: number; cells?: number; ready?: boolean; openConstraints?: number; lateConstraints?: number }
@@ -62,7 +63,7 @@ export function WorkFrontsBoard({ projectId }: { projectId: string }) {
               {fill(W.backlogOf, { d: x.discipline ?? W.allDisciplines, w: x.weeks === null ? '—' : fmt.qty(x.weeks) })}</span>)}
             <span className="text-fg-3">{W.backlogHint}</span>
           </div>}
-          {b.can.plan && <div className="mt-3 flex flex-wrap gap-2"><Button size="sm" onClick={() => setDlg('propose')} data-propose><Wand2 className="size-3.5" />{W.propose}</Button><Button size="sm" variant="secondary" onClick={() => setDlg('package')} data-new-package><Plus className="size-3.5" />{W.newPackage}</Button><Button size="sm" variant="secondary" onClick={() => setDlg('crew')} data-new-crew><Users className="size-3.5" />{W.newCrew}</Button></div>}
+          {b.can.plan && <div className="mt-3 flex flex-wrap gap-2"><Button size="sm" onClick={() => setDlg('propose')} data-propose><Wand2 className="size-3.5" />{W.propose}</Button><Button size="sm" variant="secondary" onClick={() => setDlg('package')} data-new-package><Plus className="size-3.5" />{W.newPackage}</Button><Button size="sm" variant="ghost" onClick={() => navigate(`/cables/${projectId}`)} data-cables-link><Cable className="size-3.5" />{W.cables}</Button><Button size="sm" variant="secondary" onClick={() => setDlg('crew')} data-new-crew><Users className="size-3.5" />{W.newCrew}</Button></div>}
           <div className="mt-3 overflow-x-auto scroll-thin">
             <table className="w-full min-w-[56rem] border-separate border-spacing-1 text-sm" data-board>
               <thead><tr className="text-2xs text-fg-2"><th className="w-40 text-start font-medium">{W.crew}</th><th className="text-start font-medium">{W.bank}</th>{weeks.map((w) => <th key={w} className="text-start font-medium" data-week={w}>{fill(W.weekOf, { d: fmt.date(w) })}</th>)}</tr></thead>
@@ -244,6 +245,7 @@ export function WorkPackagePage({ id }: { id: string }) {
                   {['released', 'in-progress'].includes(p.status) && <Button size="sm" variant="secondary" onClick={() => setDlg('close')} data-close-carry>{W.closeCarry}</Button>}
                 </>}<Button size="sm" variant="ghost" onClick={() => window.print()} data-print-package><Printer className="size-3.5" />{W.printPackage}</Button></div>} />
               {c.productivity && c.productivity.days.length > 0 && <ProductivityStrip x={c.productivity} />}
+              <CutPlanPanel packageId={p.id} />
               {p.suspended && <p role="alert" className="mt-3 flex items-start gap-2 rounded-xl border border-danger bg-danger/10 px-4 py-3 text-sm" data-suspended-banner><AlertTriangle className="mt-0.5 size-4 text-danger" /><span>{fill(W.suspendedBanner, { r: p.suspendedReason ?? '' })}</span></p>}
               {p.status === 'risk-pending' && <p className="mt-3 rounded-xl bg-warning/10 px-4 py-3 text-sm" data-risk-pending>{fill(W.riskPending, { r: p.riskReason ?? '' })}</p>}
               <div className="mt-4 grid gap-4 lg:grid-cols-2">
