@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advanceCap, advanceInvoice, advanceRoles, certificate, certificateInvoice, certificateRoles, contractCeiling, deductionToDate, type CertificateResult, type ContractItem, type DeductionRule } from '../src/contracts';
+import { advanceCap, advanceInvoice, advanceRoles, heldByKind, depositReleaseIssue, releaseRoles, certificate, certificateInvoice, certificateRoles, contractCeiling, deductionToDate, type CertificateResult, type ContractItem, type DeductionRule } from '../src/contracts';
 import Decimal from 'decimal.js';
 
 /* the research's scenario A (F-11, docs/research/rnd/F-11-contracting.md §6.2): a contract of 10,000 with the client, an
@@ -145,5 +145,25 @@ describe('the advance recovered is capped by what was paid (R-3, scenario C)', (
     expect(advanceRoles('subcontract', '200').map((x) => `${x.role}:${x.debit}:${x.credit}`)).toEqual(['advance-paid:200:0', 'contract-payable:0:200']);
     const v = advanceInvoice('subcontract', '200', 'Advance 1', '211001');
     expect(v.kind).toBe('purchase'); expect(v.payable).toBe('200'); expect(v.totals.taxes).toEqual([]); expect(v.lines[0]!.unitPrice).toBe('200');
+  });
+});
+
+/* C-08: the deposits held and their release (research scenario B: retention 10 %, released 50 with the clearance) */
+describe('deposits held and released (C-08)', () => {
+  const rules = [{ code: 'RET', kind: 'retention' as const }, { code: 'INS', kind: 'insurance' as const }, { code: 'ADV', kind: 'advance' as const }];
+  it('what is held of each kind comes from the booked deductions, by the rules\' kinds', () => {
+    expect(heldByKind({ RET: '150', INS: '75', ADV: '300' }, rules)).toEqual({ retention: '150', insurance: '75' });
+    expect(heldByKind({}, rules)).toEqual({ retention: '0', insurance: '0' });
+  });
+  it('a release is above 0 and never above what is still held', () => {
+    expect(depositReleaseIssue('150', '0', '50')).toBeNull();
+    expect(depositReleaseIssue('150', '100', '50')).toBeNull();
+    expect(depositReleaseIssue('150', '100', '51')).toBe('over-held');
+    expect(depositReleaseIssue('150', '0', '0')).toBe('amount');
+    expect(depositReleaseIssue('150', '0', 'x')).toBe('amount');
+  });
+  it('its voucher moves the deposit back to the party, no revenue or cost', () => {
+    expect(releaseRoles('subcontract', 'retention', '50').map((x) => `${x.role}:${x.debit}:${x.credit}`)).toEqual(['retention-payable:50:0', 'contract-payable:0:50']);
+    expect(releaseRoles('client', 'insurance', '50').map((x) => `${x.role}:${x.debit}:${x.credit}`)).toEqual(['contract-receivable:50:0', 'insurance-receivable:0:50']);
   });
 });

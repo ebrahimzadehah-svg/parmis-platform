@@ -201,3 +201,45 @@ test('R-3: advances: paid, recovered and outstanding; another\'s installment inv
   await expect.poll(async () => (await (await request.get(`${MOCK}/v1/__mock/con-adv`)).json()).added).toMatchObject({ amount: '250', condition: 'Second mobilisation' });
   await expect(p.locator('[data-advance="3"]')).toContainText('250');
 });
+
+/* C-08: the deposits held (150 retention, 75 insurance) with what is released and still held; a release asked with its
+   condition and evidence, never above what is held; another's request approved (booked and invoiced in finance), one
+   refused only with its reason; my own request not approved by me */
+test('C-08: deposits: held, released and still held; a release asked, another\'s approved or refused with a reason, mine not by me', async ({ page, request }) => {
+  await request.post(`${MOCK}/v1/__e2e/con-adv`, { data: { manage: true, paid: null, list: [] } });
+  await request.post(`${MOCK}/v1/__e2e/con-rel`, { data: [
+    { id: 'rel-1', number: 1, kind: 'retention', amount: '50', date: '2026-08-01', condition: 'provisional-acceptance', evidence: 'Minutes PV-12', state: 'requested', note: null, invoice: null, requestedByMe: false },
+    { id: 'rel-2', number: 2, kind: 'insurance', amount: '25', date: '2026-08-02', condition: 'clearance', evidence: 'SSO letter 4411', state: 'requested', note: null, invoice: null, requestedByMe: false }] });
+  await page.goto(`/?lang=en#/contracts/${CA}`);
+  await page.getByRole('radio', { name: 'Deductions' }).click();
+  const p = page.locator('[data-deposits]');
+  await expect(p.locator('[data-held="retention"]')).toHaveText('150');
+  await expect(p.locator('[data-left="retention"]')).toHaveText('150');
+  await p.locator('[data-release-approve="1"]').click();
+  await expect(p.locator('[data-release="1"] [data-release-state]')).toHaveAttribute('data-release-state', 'approved');
+  await expect(p.locator('[data-release-invoice="S-10"]')).toBeVisible();
+  await expect(p.locator('[data-released="retention"]')).toHaveText('50');
+  await expect(p.locator('[data-left="retention"]')).toHaveText('100');
+  /* refused only with a reason */
+  await p.locator('[data-release-refuse="2"]').click();
+  const refuse = page.getByRole('dialog').getByRole('button', { name: 'Refuse' });
+  await expect(refuse).toBeDisabled();
+  await page.getByLabel('Why is it refused?').fill('The clearance letter is for another contract');
+  await refuse.click();
+  await expect(p.locator('[data-release="2"] [data-release-state]')).toHaveAttribute('data-release-state', 'rejected');
+  await expect.poll(async () => (await (await request.get(`${MOCK}/v1/__mock/con-rel`)).json()).decided).toMatchObject({ id: 'rel-2', approve: false, note: 'The clearance letter is for another contract' });
+  await expect(p.locator('[data-left="insurance"]')).toHaveText('75');
+  /* a new request: above what is still held is refused on the page; within it, sent with condition and evidence */
+  await p.locator('[data-ask-release="retention"]').click();
+  const send = page.getByRole('button', { name: 'Send the request' });
+  await page.getByLabel('Amount (IRR)').fill('101');
+  await page.getByLabel('Evidence (minutes, clearance letter)').fill('Final acceptance minutes PV-30');
+  await expect(page.getByText('More than is still held')).toBeVisible();
+  await expect(send).toBeDisabled();
+  await page.getByLabel('Amount (IRR)').fill('100');
+  await page.getByLabel('Condition').selectOption('final-acceptance');
+  await send.click();
+  await expect.poll(async () => (await (await request.get(`${MOCK}/v1/__mock/con-rel`)).json()).asked).toMatchObject({ kind: 'retention', amount: '100', condition: 'final-acceptance', evidence: 'Final acceptance minutes PV-30' });
+  await expect(p.locator('[data-release="3"] [data-release-not-yours]')).toBeVisible();
+  await expect(p.locator('[data-release-approve="3"]')).toHaveCount(0);
+});

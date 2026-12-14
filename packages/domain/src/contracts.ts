@@ -187,3 +187,26 @@ export function advanceInvoice(direction: ContractDirection, amount: string, des
     lines: [{ description: description.slice(0, 200), quantity: '1', unitPrice: a, account, taxes: [] }],
     totals: { lines: [{ net: a }], net: a, taxes: [], gross: a, deductions: [], payable: a }, payable: a };
 }
+
+/* C-08 (F-11bc-refinements.md §3.2): the deposits held (retention, insurance) and their release. What is held of a
+   kind is the sum of its deductions as booked (the approved certificates and the client's corrections, from their frozen
+   results), less what was released; no separate balance table. A release is never above what is held. Its voucher moves
+   the deposit back to the party's account (no second revenue or cost, AUD-008): with a subcontractor Dr the deposit
+   payable / Cr the contract payable; with the client Dr the contract receivable / Cr the deposit receivable. */
+export type ReleaseKind = 'retention' | 'insurance';
+export function heldByKind(booked: Record<string, string>, rules: readonly { code: string; kind: DeductionKind }[]): Record<ReleaseKind, string> {
+  const out = { retention: new Decimal(0), insurance: new Decimal(0) };
+  for (const r of rules) if (r.kind === 'retention' || r.kind === 'insurance') out[r.kind] = out[r.kind].plus(booked[r.code] ?? 0);
+  return { retention: out.retention.toString(), insurance: out.insurance.toString() };
+}
+export function depositReleaseIssue(held: string, released: string, amount: string): 'amount' | 'over-held' | null {
+  let a: Decimal; try { a = new Decimal(amount); } catch { return 'amount'; }
+  if (!a.isFinite() || a.lte(0)) return 'amount';
+  return a.gt(D(held).minus(released)) ? 'over-held' : null;
+}
+export function releaseRoles(direction: ContractDirection, kind: ReleaseKind, amount: string): RoleLine[] {
+  const a = D(amount).abs().toString();
+  return direction === 'client'
+    ? [{ role: 'contract-receivable', debit: a, credit: '0' }, { role: ROLE_OF.client[kind], debit: '0', credit: a }]
+    : [{ role: ROLE_OF.subcontract[kind], debit: a, credit: '0' }, { role: 'contract-payable', debit: '0', credit: a }];
+}

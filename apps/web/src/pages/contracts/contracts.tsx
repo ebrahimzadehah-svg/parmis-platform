@@ -25,6 +25,8 @@ interface Rule { code: string; kind: DeductionKind; ratePct: string; cap: string
 interface Revision { id: string; number: number; kind: string; amountChange: string; daysChange: number; reason: string; state: string; items: number; mine: boolean; decisionNote: string | null }
 interface SiteLine { code: string; rule: string | null; quantity: string | null; waitingAcceptance: number; issues: string[]; partsDone?: { code: string; places: number }[]; factor?: string }
 interface Dispute { reclaimedIn?: number | null; id: string; certificateId: string; itemCode: string; claimed: string; certified: string; amount: string | null; reason: string; state: 'open' | 'resolved' | 'withdrawn'; resolution: string | null }
+type RelCond = 'provisional-acceptance' | 'final-acceptance' | 'clearance' | 'other';
+interface Release { id: string; number: number; kind: 'retention' | 'insurance'; amount: string; date: string; condition: RelCond; evidence: string; state: 'requested' | 'approved' | 'rejected'; note: string | null; invoice: LinkedInv | null; requestedByMe: boolean }
 interface Advance { id: string; number: number; amount: string; dueDate: string; condition: string | null; state: 'planned' | 'invoiced'; invoice: LinkedInv | null; plannedByMe: boolean }
 interface LinkedInv { id: string; label: string; open: string }
 interface Cert { invoice?: LinkedInv | null; clientInvoice?: LinkedInv | null; clientLines?: { code: string; certified: string; reason: string | null }[] | null; clientRef?: string | null; clientVoucherId?: string | null; id: string; number: number; periodEnd: string; state: 'draft' | 'submitted' | 'approved'; claimRef: string | null; siteSnapshot?: { asOf: string; at: string; hash: string; lines: SiteLine[] } | null; lines: { code: string; done: string; claimed?: string | null; reason?: string | null }[]; grossToDate: string | null; net: string | null; voucherId: string | null; version: number; preparedByMe: boolean; decisionNote: string | null }
@@ -35,6 +37,7 @@ interface Contract {
   items: Item[]; rules: Rule[]; revisions: Revision[]; certificates: Cert[]; disputes?: Dispute[];
   expectedLoss?: null | { state: 'no-forecast' } | { state: 'no-rate'; currency: string } | { state: 'ok'; currency: string; eac: string; revenue: string; loss: string; dataDate: string | null };
   advances?: Advance[]; advancePaid?: string | null;
+  deposits?: { held: Record<'retention' | 'insurance', string>; released: Record<'retention' | 'insurance', string> } | null; releases?: Release[];
   revenueMethod?: 'billing' | 'output'; positions?: { periodEnd: string; asset: string; liability: string; voucherId: string | null }[];
   can: { manage: boolean; revise: boolean; approveRevision: boolean; prepare: boolean; approve: boolean; rules: boolean };
 }
@@ -160,7 +163,7 @@ export function ContractPage({ id }: { id: string }) {
             <div className="mb-3"><Segmented ariaLabel={C.title} value={tab} onChange={(v) => setTab(v as typeof tab)} options={[{ value: 'certificates', label: C.tabs.certificates }, { value: 'items', label: C.tabs.items }, { value: 'rules', label: C.tabs.rules }, { value: 'revisions', label: C.tabs.revisions }, ...(c.projectId ? [{ value: 'site', label: C.site.tab }] : [])]} /></div>
             {tab === 'items' && <ItemsPanel c={c} />}
             {tab === 'site' && c.projectId && <><ReconcilePanel c={c} /><SitePanel c={c} /></>}
-            {tab === 'rules' && <><RulesPanel c={c} />{!c.pricesHidden && (c.rules.some((r) => r.kind === 'advance') || (c.advances?.length ?? 0) > 0) && <AdvancesPanel c={c} />}</>}
+            {tab === 'rules' && <><RulesPanel c={c} />{!c.pricesHidden && (c.rules.some((r) => r.kind === 'advance') || (c.advances?.length ?? 0) > 0) && <AdvancesPanel c={c} />}{!c.pricesHidden && c.deposits && (c.rules.some((r) => r.kind === 'retention' || r.kind === 'insurance') || (c.releases?.length ?? 0) > 0) && <DepositsPanel c={c} />}</>}
             {tab === 'revisions' && (
               <Panel flush title={C.tabs.revisions}>
                 {c.revisions.length === 0 ? <p className="p-4 text-sm text-fg-2">{C.noRevisions}</p> : (
@@ -506,6 +509,66 @@ function AdvancesPanel({ c }: { c: Contract }) {
         <TextField label={fill(A.amount, { c: c.currency })} value={amount} onChange={setAmount} inputMode="numeric" dir="ltr" />
         <TextField label={A.due} type="date" value={due} onChange={setDue} />
         <TextField label={A.condition} value={cond} onChange={setCond} maxLength={300} />
+      </FormDialog>}
+    </div>
+  );
+}
+
+/* C-08: the deposits held (retention, insurance) from the booked certificates, what was released and what is still held;
+   a release is asked by who keeps the contract with its condition and evidence, and decided by someone else; approved, it
+   is booked back to the party and invoiced in finance (R-6), never as revenue or cost */
+function DepositsPanel({ c }: { c: Contract }) {
+  const { t, fmt } = useT();
+  const L = t.con.rel;
+  const toast = useToast();
+  const [ask, setAsk] = useState<'retention' | 'insurance' | null>(null);
+  const [amount, setAmount] = useState(''); const [date, setDate] = useState(today()); const [cond, setCond] = useState<RelCond>('provisional-acceptance'); const [ev, setEv] = useState('');
+  const [refuse, setRefuse] = useState<string | null>(null); const [note, setNote] = useState('');
+  const dep = c.deposits!;
+  const left = (k: 'retention' | 'insurance') => Number(dep.held[k]) - Number(dep.released[k]);
+  const act = async (fn: () => Promise<unknown>, ok?: string) => { try { await fn(); invalidate('contracts'); if (ok) toast(ok); return true; } catch (z) { const m = errorText(t, z); if (m) toast(m, 'danger'); return false; } };
+  const over = ask !== null && decRe.test(clean(amount)) && Number(clean(amount)) > left(ask);
+  return (
+    <div className="mt-4" data-deposits>
+      <Panel flush title={L.title}>
+        <div className="grid grid-cols-1 gap-2 px-4 py-3 text-sm sm:grid-cols-2">{(['retention', 'insurance'] as const).map((k) => (
+          <div key={k} className="rounded-lg border border-line px-3 py-2" data-deposit={k}>
+            <div className="flex items-center justify-between gap-2"><span className="font-medium">{L.kinds[k]}</span>
+              {c.can.manage && left(k) > 0 && <Button size="sm" variant="ghost" onClick={() => { setAsk(k); setAmount(''); setDate(today()); setCond('provisional-acceptance'); setEv(''); }} data-ask-release={k}>{L.ask}</Button>}</div>
+            <div className="mt-1 grid grid-cols-3 gap-2 text-2xs text-fg-2">
+              <div>{L.held}<div className="num text-sm font-semibold text-fg" data-held={k}>{fmt.dec(dep.held[k])}</div></div>
+              <div>{L.released}<div className="num text-sm font-semibold text-fg" data-released={k}>{fmt.dec(dep.released[k])}</div></div>
+              <div>{L.left}<div className="num text-sm font-semibold text-fg" data-left={k}>{fmt.dec(String(left(k)))}</div></div>
+            </div>
+          </div>))}</div>
+        {(c.releases ?? []).length > 0 && (
+          <div className="overflow-x-auto"><table className="w-full text-sm">
+            <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>#</th><th>{L.kind}</th><th className="!text-end">{fill(L.amount, { c: c.currency })}</th><th>{L.condition}</th><th>{L.state}</th></tr></thead>
+            <tbody>{(c.releases ?? []).map((x) => (
+              <tr key={x.id} className="border-t border-line align-top [&>td]:px-3 [&>td]:py-2" data-release={x.number}>
+                <td className="num">{fmt.num(x.number)}</td><td>{L.kinds[x.kind]}<div className="num text-2xs text-fg-2">{fmt.date(x.date)}</div></td><td className="num text-end">{fmt.dec(x.amount)}</td>
+                <td>{L.conds[x.condition]}<div className="max-w-[14rem] truncate text-2xs text-fg-2" title={x.evidence}>{x.evidence}</div></td>
+                <td><span data-release-state={x.state}><Badge tone={x.state === 'approved' ? 'success' : x.state === 'rejected' ? 'danger' : 'warning'}>{L.states[x.state]}</Badge></span>
+                  {x.invoice && <a className="ms-2 text-2xs text-accent hover:underline" href={`#/finance?le=${c.legalEntityId}&v=invoices`} title={fill(t.con.invoiceOpen, { a: fmt.dec(x.invoice.open), c: c.currency })} data-release-invoice={x.invoice.label}>{fill(t.con.invoice, { n: x.invoice.label })}</a>}
+                  {x.note && <div className="text-2xs text-fg-2">{x.note}</div>}
+                  {x.state === 'requested' && c.can.approve && !x.requestedByMe && <div className="mt-1 flex gap-1">
+                    <Button size="sm" variant="secondary" onClick={() => void act(() => api('POST', `/contracts/releases/${x.id}/decision`, { body: { approve: true } }), L.approvedToast)} data-release-approve={x.number}>{L.approve}</Button>
+                    <Button size="sm" variant="ghost" onClick={() => { setRefuse(x.id); setNote(''); }} data-release-refuse={x.number}>{L.refuse}</Button></div>}
+                  {x.state === 'requested' && c.can.approve && x.requestedByMe && <div className="text-2xs text-fg-3" data-release-not-yours>{L.notYours}</div>}
+                </td>
+              </tr>))}</tbody>
+          </table></div>)}
+      </Panel>
+      {ask && <FormDialog open onOpenChange={(o) => { if (!o) setAsk(null); }} title={`${L.ask} · ${L.kinds[ask]}`} submitLabel={L.send} canSubmit={decRe.test(clean(amount)) && Number(clean(amount)) > 0 && !over && ev.trim().length >= 3 && !!date}
+        onSubmit={async () => { if (await act(() => api('POST', `/contracts/${c.id}/releases`, { body: { kind: ask, amount: clean(amount), date, condition: cond, evidence: ev.trim() } }), L.askedToast)) setAsk(null); }}>
+        <TextField label={fill(L.amount, { c: c.currency })} value={amount} onChange={setAmount} inputMode="numeric" dir="ltr" hint={fill(L.upTo, { a: fmt.dec(String(left(ask))) })} error={over ? L.over : undefined} />
+        <TextField label={L.date} type="date" value={date} onChange={setDate} />
+        <SelectField label={L.condition} value={cond} onChange={(v) => setCond(v as RelCond)} options={(['provisional-acceptance', 'final-acceptance', 'clearance', 'other'] as const).map((k) => ({ value: k, label: L.conds[k] }))} />
+        <TextField label={L.evidence} value={ev} onChange={setEv} maxLength={300} />
+      </FormDialog>}
+      {refuse && <FormDialog open onOpenChange={(o) => { if (!o) setRefuse(null); }} title={L.refuse} submitLabel={L.refuse} canSubmit={note.trim().length >= 3}
+        onSubmit={async () => { if (await act(() => api('POST', `/contracts/releases/${refuse}/decision`, { body: { approve: false, note: note.trim() } }))) setRefuse(null); }}>
+        <TextField label={L.why} value={note} onChange={setNote} maxLength={500} />
       </FormDialog>}
     </div>
   );

@@ -4807,6 +4807,35 @@ async function contractsSelftest(database: Database, mig: Kysely<any>, emails: s
     record('contracts (§7.4): the retention held, 10 % of the 10,000 certified as booked, is reported beside the contract asset; a project without a cost forecast gives no expected-loss warning',
       rcA.retention === '1000' && Number(rcA.assetWithRetention) === Number(rcA.total.contractAsset) + 1000 && gk.expectedLoss === null,
       JSON.stringify({ retention: rcA.retention, withRetention: rcA.assetWithRetention, loss: gk.expectedLoss }));
+    /* C-08 (scenario B): of the 1,000 retention held, 400 is released on provisional acceptance: asked by the engineer with
+       its evidence, decided by the manager (never by who asked, a refusal needs its reason); booked back to the receivable
+       (Dr 111205 / Cr 111206, no revenue) with its invoice; 1,200 is refused at the request; two requests of 600 each fit
+       alone, but once one is approved the other is refused; the report's retention held follows (600) */
+    {
+      const ask = (amount: string, u = eng) => con.requestRelease(ctxOf(u), ca, { kind: 'retention', amount, date: '2026-10-15', condition: 'provisional-acceptance', evidence: 'Provisional acceptance minutes PV-12' });
+      const tooMuch = await slug(ask('1200'));
+      const noEvidence = await slug(con.requestRelease(ctxOf(eng), ca, { kind: 'retention', amount: '10', date: '2026-10-15', condition: 'other', evidence: ' ' }));
+      const r1 = await ask('400');
+      const own = await ask('10', mgr);
+      const byOwn = await slug(con.decideRelease(ctxOf(mgr), own.id, { approve: true }));
+      const byEng = await slug(con.decideRelease(ctxOf(eng), r1.id, { approve: true }));
+      const noNote = await slug(con.decideRelease(ctxOf(mgr), r1.id, { approve: false }));
+      const ok1 = await con.decideRelease(ctxOf(mgr), r1.id, { approve: true });
+      const twice = await slug(con.decideRelease(ctxOf(mgr), r1.id, { approve: true }));
+      const vr = ok1.voucherId ? await fin.voucher(ctxOf(acc), ok1.voucherId) : null;
+      const a = await ask('600'); const b2 = await ask('600');
+      await con.decideRelease(ctxOf(mgr), a.id, { approve: true });
+      const second = await slug(con.decideRelease(ctxOf(mgr), b2.id, { approve: true }));
+      await con.decideRelease(ctxOf(eng), own.id, { approve: false, note: 'Asked by mistake' }).catch(() => undefined);
+      const gr = await con.get(ctxOf(mgr), ca);
+      const rcR = await con.reconciliation(ctxOf(mgr), ca, '2099-12-31');
+      record('contracts C-08 (scenario B): a retention release is asked with its evidence and decided by another person (a refusal needs its reason); 400 is booked back to the receivable (Dr 111205 / Cr 111206, no revenue) with its invoice; never above what is held, even with two requests at once; the report\'s retention held follows',
+        tooMuch === 'over-held' && noEvidence === 'validation' && byOwn === 'permission-denied' && byEng === 'permission-denied' && noNote === 'validation' && twice === 'invalid-state' && second === 'over-held'
+          && lineSet(vr) === '111205:400:0,111206:0:400' && !!ok1.invoice?.label.startsWith('S-')
+          && gr.deposits?.held.retention === '1000' && gr.deposits?.released.retention === '1000' && gr.releases.find((x) => x.id === r1.id)?.invoice?.label === ok1.invoice?.label
+          && rcR.retention === '0',
+        JSON.stringify({ tooMuch, noEvidence, byOwn, byEng, noNote, twice, second, lines: lineSet(vr), inv: ok1.invoice, deposits: gr.deposits, retention: rcR.retention }));
+    }
     const settled = await slug(con.settleDispute(ctxOf(mgr), gk.disputes[0]!.id, { state: 'withdrawn', resolution: 'Accepted the joint survey' }));
     record('contracts F-11b: a dispute is settled once, with how it was settled', settled === 'ok' && (await con.get(ctxOf(mgr), ca)).disputes[0]?.state === 'withdrawn' && (await slug(con.settleDispute(ctxOf(mgr), gk.disputes[0]!.id, { state: 'resolved', resolution: 'again' }))) === 'invalid-state');
 

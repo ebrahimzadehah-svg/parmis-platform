@@ -64,6 +64,11 @@ export class ContractsController {
   async removeAdvance(@Ctx() ctx: RequestContext, @Param('aid', new ZodPipe(uuid)) aid: string) { await this.contracts.removeAdvance(ctx, aid); }
   @Post('advances/:aid/invoice') @Authenticated()
   invoiceAdvance(@Ctx() ctx: RequestContext, @Param('aid', new ZodPipe(uuid)) aid: string) { return this.contracts.invoiceAdvance(ctx, aid); }
+  /* C-08: deposit releases: asked with condition and evidence, decided by another person */
+  @Post(':id/releases') @Authenticated()
+  requestRelease(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ kind: z.enum(['retention', 'insurance']), amount: z.string().max(30), date, condition: z.enum(['provisional-acceptance', 'final-acceptance', 'clearance', 'other']), evidence: z.string().min(1).max(300) }))) b: { kind: 'retention' | 'insurance'; amount: string; date: string; condition: 'provisional-acceptance' | 'final-acceptance' | 'clearance' | 'other'; evidence: string }) { return this.contracts.requestRelease(ctx, id, b); }
+  @Post('releases/:rid/decision') @Authenticated()
+  decideRelease(@Ctx() ctx: RequestContext, @Param('rid', new ZodPipe(uuid)) rid: string, @Body(new ZodPipe(z.strictObject({ approve: z.boolean(), note: z.string().max(500).nullish() }))) b: { approve: boolean; note?: string | null }) { return this.contracts.decideRelease(ctx, rid, b); }
   @Get(':id/links') @Authenticated()
   links(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.contracts.links(ctx, id); }
   @Put(':id/links') @Authenticated() @HttpCode(204)
