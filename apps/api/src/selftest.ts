@@ -6501,8 +6501,9 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
     await site.submit(ctxOf(admin), rw, uw.version);
     const dw = await site.get(ctxOf(sm), rw);
     await flow.act(ctxOf(sm), { requestId: dw.request!.id, expectedRound: dw.request!.round, stage: dw.request!.currentStage!, action: 'approve' } as never);
-    const prod = (await wf.card(ctxOf(to), p12.id)).productivity;
+    /* the report takes the workflow's decision when it is read or when the workflow's event arrives (follow) */
     const stW = (await site.get(ctxOf(admin), rw)).status;
+    const prod = (await wf.card(ctxOf(to), p12.id)).productivity;
     const doneW = await site.doneCells(app.get(Database).tenant(ctxOf(sm)), pA, w3);
     const shut = await wf.close(ctxOf(to), p12.id, { expectedVersion: await ver(p12.id) }).catch((e) => ({ complete: false, done: -1, left: -1, carried: null, error: String((e as Error).message), stW, doneW }));
     record('work fronts (WF-2, 9.6, E11): from an approved daily report the package earns 2 cells × 14 = 28 against 16 × 2/3 = 10.67 hours present (2.62, check the data); the day of 42 earned on 16 present is flagged; the package then closes complete with its reported cells',
