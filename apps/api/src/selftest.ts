@@ -2881,6 +2881,12 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       const ccv = async () => (await con.get(ctxOf(planner), cq)).certificates.find((x) => x.id === cc.id)!.version;
       await con.submit(ctxOf(planner), cc.id, { expectedVersion: await ccv() });
       const snapC = (await con.get(ctxOf(planner), cq)).certificates.find((x) => x.id === cc.id)!.siteSnapshot;
+      /* F-11b §4.3: the four numbers: A physical by the credit weights (4 terminations credited × 10 + 2 tables × 5 = 50), B the
+         same here, C and D nothing yet (the certificate is only submitted): all of it a contract asset, nothing billed ahead */
+      const rc = await con.reconciliation(ctxOf(planner), cq, '2099-12-31');
+      record('contracts F-11b: the contract\'s four numbers: physical at contract price 50 (terminations 40, purlins 10), billable 50, nothing claimed or certified while the certificate is only submitted: a contract asset of 50, nothing billed ahead of the work',
+        rc.complete && rc.total.physical === '50' && rc.total.billable === '50' && rc.total.certified === '0' && rc.total.contractAsset === '50' && rc.total.overBilled === '0' && rc.lines.find((l) => l.code === 'T')?.physical === '40',
+        JSON.stringify(rc));
       record('contracts F-11b: a submitted certificate keeps its site column frozen as of its period end, with a hash', !!snapC && snapC.asOf === '2099-12-31' && snapC.lines.find((l) => l.code === 'T')?.quantity === '4' && /^[0-9a-f]{64}$/.test(snapC.hash), JSON.stringify(snapC));
       record('contracts F-11b-0: lines bill from the site: terminations unit-complete 4 (the fifth waits for acceptance), purlins measured 2; nothing before the day was reported; a period ending before the acceptance bills no terminations (5 waiting) but the purlins (no hold); one part at one place is billed by one line only',
         twice === 'cell-twice' && ln(sq, 'T')?.quantity === '4' && ln(sq, 'T')?.waitingAcceptance === 1 && ln(sq, 'R')?.quantity === '2' && ln(sqEarly, 'T')?.quantity === '0' && ln(sqEarly, 'R')?.quantity === '0' && ln(sqMid, 'T')?.quantity === '0' && ln(sqMid, 'T')?.waitingAcceptance === 5 && ln(sqMid, 'R')?.quantity === '2',

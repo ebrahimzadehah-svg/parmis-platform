@@ -151,7 +151,7 @@ export function ContractPage({ id }: { id: string }) {
               </>} />
             <div className="mb-3"><Segmented ariaLabel={C.title} value={tab} onChange={(v) => setTab(v as typeof tab)} options={[{ value: 'certificates', label: C.tabs.certificates }, { value: 'items', label: C.tabs.items }, { value: 'rules', label: C.tabs.rules }, { value: 'revisions', label: C.tabs.revisions }, ...(c.projectId ? [{ value: 'site', label: C.site.tab }] : [])]} /></div>
             {tab === 'items' && <ItemsPanel c={c} />}
-            {tab === 'site' && c.projectId && <SitePanel c={c} />}
+            {tab === 'site' && c.projectId && <><ReconcilePanel c={c} /><SitePanel c={c} /></>}
             {tab === 'rules' && <RulesPanel c={c} />}
             {tab === 'revisions' && (
               <Panel flush title={C.tabs.revisions}>
@@ -375,6 +375,43 @@ function ClientDialog({ x, onClose }: { x: Cert; onClose: () => void }) {
   );
 }
 
+/* F-11b §4.3: the contract's four numbers today, per line and in total: physical at contract price (A), billable by the rules
+   (B), claimed (C), certified (D); what the contract does not pay yet, the client's cut, billing ahead of the work (red) and
+   the contract asset or liability. The figures are the server's. */
+interface Four { code: string; linked: boolean; physical: string | null; billable: string | null; claimed: string; certified: string; unbilledWork?: string; clientCut: string; overBilled?: string }
+interface Recon { asOf: string; complete: boolean; lines: Four[]; total: { physical: string; billable: string; claimed: string; certified: string; unbilledWork: string; clientCut: string; overBilled: string; contractAsset: string; contractLiability: string } }
+function ReconcilePanel({ c }: { c: Contract }) {
+  const { t, fmt } = useT();
+  const R = t.con.recon;
+  const today = new Date().toISOString().slice(0, 10);
+  const r = useResource((signal) => api<Recon>('GET', `/contracts/${c.id}/reconcile?asOf=${today}`, { signal }), [c.id, today], ['contracts']);
+  const n = (x: string | null | undefined) => (x === null || x === undefined ? '—' : fmt.dec(x));
+  return <Loaded r={r}>{(d) => (
+    <div className="mb-4" data-recon>
+      {Number(d.total.overBilled) > 0 && <p className="mb-2 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger" role="alert" data-over-billed>{fill(R.overBilled, { a: fmt.dec(d.total.overBilled), c: c.currency })}</p>}
+      <Panel flush title={R.title} actions={<span className="text-2xs text-fg-2">{fill(R.asOf, { d: fmt.date(d.asOf) })}</span>}>
+        <p className="px-4 pt-3 text-xs text-fg-2">{R.help}</p>
+        <div className="overflow-x-auto"><table className="w-full text-sm">
+          <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-end [&>th]:font-medium"><th className="!text-start">{t.con.code}</th><th>{R.a}</th><th>{R.b}</th><th>{R.c}</th><th>{R.d}</th><th>{R.unbilled}</th><th>{R.cut}</th></tr></thead>
+          <tbody>{d.lines.map((l) => (
+            <tr key={l.code} className="border-t border-line [&>td]:px-3 [&>td]:py-2 [&>td]:text-end" data-recon-line={l.code}>
+              <td className="num !text-start">{l.code}{!l.linked && <span className="ms-2 text-2xs text-fg-3">{R.notLinked}</span>}</td>
+              <td className="num" data-a>{n(l.physical)}</td><td className="num">{n(l.billable)}</td><td className="num">{n(l.claimed)}</td><td className="num">{n(l.certified)}</td>
+              <td className="num">{l.linked ? n(l.unbilledWork) : '—'}</td><td className="num">{n(l.clientCut)}</td>
+            </tr>))}
+            <tr className="border-t border-line font-medium [&>td]:px-3 [&>td]:py-2 [&>td]:text-end" data-recon-total>
+              <td className="!text-start">{R.total}</td><td className="num">{n(d.total.physical)}</td><td className="num">{n(d.total.billable)}</td><td className="num">{n(d.total.claimed)}</td><td className="num">{n(d.total.certified)}</td><td className="num">{n(d.total.unbilledWork)}</td><td className="num">{n(d.total.clientCut)}</td>
+            </tr></tbody>
+        </table></div>
+        <div className="flex flex-wrap gap-6 border-t border-line px-4 py-3 text-sm" data-position>
+          {Number(d.total.contractLiability) > 0
+            ? <span data-liability>{R.liability}: <span className="num font-medium">{fmt.dec(d.total.contractLiability)}</span> {c.currency}</span>
+            : <span data-asset>{R.asset}: <span className="num font-medium">{fmt.dec(d.total.contractAsset)}</span> {c.currency}</span>}
+          {!d.complete && <span className="text-xs text-fg-2" data-recon-partial>{R.partial}</span>}
+        </div>
+      </Panel>
+    </div>)}</Loaded>;
+}
 function DisputesPanel({ c }: { c: Contract }) {
   const { t, fmt } = useT();
   const C = t.con;

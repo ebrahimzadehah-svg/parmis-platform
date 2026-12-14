@@ -9,7 +9,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { billable, cellKey, certifyIssue, type PayRule, certificate, certificateRoles, contractCeiling, projectDetailCode, ruleIssue, type CertificateLine, type CertificateResult, type ContractDirection, type ContractItem, type ContractKind, type DeductionKind, type DeductionRule } from '@pax/domain';
+import { billable, cellKey, reconcileContract, workCredit, type ContractReconciled, certifyIssue, type PayRule, certificate, certificateRoles, contractCeiling, projectDetailCode, ruleIssue, type CertificateLine, type CertificateResult, type ContractDirection, type ContractItem, type ContractKind, type DeductionKind, type DeductionRule } from '@pax/domain';
 import { hasEntitlement, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -19,6 +19,7 @@ import { PlatformService } from '../../platform/public-api';
 import { FinanceService } from '../../finance/public-api';
 import { SiteService } from '../../site/public-api';
 import { QualityService } from '../../quality/public-api';
+import { ProgressCellService } from '../../project-controls/public-api';
 
 type Row = Record<string, any>;
 const P = { view: 'contracts.contract.view', manage: 'contracts.contract.manage', revise: 'contracts.revision.approve', prepare: 'contracts.certificate.prepare', approve: 'contracts.certificate.approve', rates: 'contracts.rates.view' } as const;
@@ -47,6 +48,7 @@ export class ContractsService {
     @Inject(FinanceService) private readonly finance: FinanceService,
     @Inject(SiteService) private readonly site: SiteService,
     @Inject(QualityService) private readonly quality: QualityService,
+    @Inject(ProgressCellService) private readonly cells: ProgressCellService,
   ) {}
 
   private me(ctx: RequestContext) { if (ctx.actor.kind !== 'user') throw denied('Contracts are kept by people'); return ctx.actor.userId; }
@@ -624,6 +626,45 @@ export class ContractsService {
   }
   /** the site column (B) of a certificate: per linked line, what its rule bills from the site's approved days up to `asOf`
       and quality's acceptance, with the places waiting for acceptance and any issue; a line without a link is typed by hand */
+  /** F-11b §4.3: a contract's four numbers per line and in total, at a date: A physical at contract price (credit weights,
+      capped by the line's quantity and its allowance), B what the payment rules bill from the site, C what we claimed (the
+      latest approved certificate), D what stands certified (the booked total: the client's figure, or the claim where
+      no letter came) */
+  async reconciliation(ctx: RequestContext, id: string, asOf: string) {
+    const { c, r } = await this.contractRights(ctx, id);
+    if (!r.view) throw denied('Reading contracts needs its right');
+    const site = await this.siteQuantities(ctx, id, asOf);
+    const db = r.db;
+    const items = await db.selectFrom('con_items').select(['code', 'quantity', 'unit_price']).where('contract_id', '=', c.id).orderBy('sort').execute() as Row[];
+    const last = await db.selectFrom('con_certificates').select(['result']).where('contract_id', '=', c.id).where('state', '=', 'approved').orderBy('number', 'desc').executeTakeFirst() as Row | undefined;
+    const claimed = last ? json<CertificateResult>(last.result, null as never) : null;
+    const bk = await this.booked(db, c, null);
+    const allowance = new Decimal(c.allowance_pct ?? 0).div(100).plus(1);
+    const zero = { physical: '0', billable: '0', claimed: '0', certified: '0' };
+    const total = { ...zero };
+    const add = (k: keyof typeof zero, v: string) => { total[k] = new Decimal(total[k]).plus(v).toString(); };
+    const lines = items.map((it) => {
+      const price = new Decimal(it.unit_price);
+      /* a line linked to several works sums them */
+      const mine = site.lines.filter((x) => x.code === it.code) as { physical?: string; quantity: string | null }[];
+      const sl = mine.length && mine.every((x) => x.physical !== undefined) ? { physical: mine.reduce((t, x) => t.plus(x.physical!), new Decimal(0)).toString(), quantity: mine.some((x) => x.quantity !== null) ? mine.reduce((t, x) => t.plus(x.quantity ?? 0), new Decimal(0)).toString() : null } : undefined;
+      const cap = new Decimal(it.quantity).times(allowance);
+      const n = {
+        physical: sl?.physical !== undefined ? Decimal.min(sl.physical, cap).times(price).toString() : null,
+        billable: sl?.quantity ? Decimal.min(sl.quantity, cap).times(price).toString() : null,
+        claimed: claimed?.lines.find((l) => l.code === it.code)?.amount ?? '0',
+        certified: bk.lines[String(it.code)] ?? '0',
+      };
+      /* a line not linked to the site has no A or B: it is left out of the comparison of A and B, never counted as 0 done */
+      const linked = n.physical !== null;
+      if (linked) { add('physical', n.physical!); add('billable', n.billable ?? '0'); }
+      add('claimed', n.claimed); add('certified', n.certified);
+      return { code: it.code, linked, ...n, ...(linked ? reconcileContract({ physical: n.physical!, billable: n.billable ?? '0', claimed: n.claimed, certified: n.certified }) : { clientCut: Decimal.max(0, new Decimal(n.claimed).minus(n.certified)).toString() }) };
+    });
+    const allLinked = lines.every((l) => l.linked);
+    const tot: ContractReconciled & typeof zero = { ...total, ...reconcileContract(total) };
+    return { asOf, lines, total: tot, complete: allLinked };
+  }
   async siteQuantities(ctx: RequestContext, id: string, asOf: string) {
     const { c, r } = await this.contractRights(ctx, id);
     if (!r.view) throw denied('Reading contracts needs its right');
@@ -651,7 +692,12 @@ export class ContractsService {
       const linkedParts = ids ? f.parts.filter((p) => ids.includes(p.id)) : f.parts;
       const linkedPlaces = pids ? f.places.filter((p) => pids.includes(p.id)) : f.places;
       const partsDone = linkedParts.map((p) => ({ code: p.code, places: linkedPlaces.filter((pl) => f.done.has(cellKey(p.id, pl.id))).length }));
-      lines.push({ code: l.item_code, rule: it.pay_rule, quantity: String(res.quantity), waitingAcceptance: res.waitingAcceptance, issues: [...res.issues, ...(over ? ['over-quantity'] : [])], partsDone, /* audit CD-04: line units per place, to say the reasons in the line's units */ factor: String(l.factor) });
+      /* F-11b §4.3 A: the physical quantity, the equivalent of what is done by the credit weights (hold points only once
+         accepted), whatever the payment rule pays */
+      const weights = await this.cells.creditWeights(r.db, projectId, fromBin(l.work_item_id));
+      const credit = workCredit({ id: fromBin(l.work_item_id), activityId: null, weight: 1, components: linkedParts.filter((p) => p.id).map((p) => ({ id: p.id!, holdPoint: p.holdPoint })), places: linkedPlaces.map((p) => p.id) }, weights, f.done, accepted);
+      const physical = String(Math.round(credit * linkedPlaces.length * Number(l.factor) * 1e6) / 1e6);
+      lines.push({ code: l.item_code, rule: it.pay_rule, quantity: String(res.quantity), waitingAcceptance: res.waitingAcceptance, issues: [...res.issues, ...(over ? ['over-quantity'] : [])], partsDone, physical, /* audit CD-04: line units per place, to say the reasons in the line's units */ factor: String(l.factor) });
     }
     return { asOf, lines };
   }

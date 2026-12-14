@@ -94,3 +94,16 @@ test('F-11b: the client\'s figure on an approved certificate: a cut needs its re
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(d.locator('[data-dispute-state]')).toHaveAttribute('data-dispute-state', 'withdrawn');
 });
+
+test('F-11b: the Site tab shows the four numbers; billing ahead of the work is a red warning and a contract liability', async ({ page }) => {
+  await page.goto(`/?lang=en#/contracts/${CA}`);
+  await page.getByRole('radio', { name: 'Site' }).click();
+  const r = page.locator('[data-recon]');
+  await expect(r.locator('[data-recon-line="A"] [data-a]')).toHaveText('3,600');
+  await expect(r.locator('[data-recon-line="B"]')).toContainText('not linked to the site');
+  await expect(r.locator('[data-recon-total]')).toContainText('4,450');
+  await expect(r.locator('[data-over-billed]')).toContainText('850');
+  await expect(r.locator('[data-liability]')).toContainText('850');
+  await expect(r.locator('[data-asset]')).toHaveCount(0);
+  await expect(r.locator('[data-recon-partial]')).toBeVisible();
+});

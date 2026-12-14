@@ -48,6 +48,11 @@ export class ProgressCellService {
   private db(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
   private async record(ctx: RequestContext, projectId: string) { const p = await this.company.getProject(ctx, projectId); return { projectId, legalEntityId: p.legalEntityId, orgUnitId: p.orgUnitId }; }
 
+  /** F-11b: a work's credit weights per part, for contracts' physical progress at contract price (§4.3 A: never price
+      weights); a part without a weight counts 1, as in the progress */
+  async creditWeights(db: Kysely<any>, projectId: string, workItemId: string): Promise<Record<string, number>> {
+    return (await this.weightsOf(db, projectId)).get(workItemId) ?? {};
+  }
   private async weightsOf(db: Kysely<any>, projectId: string): Promise<Map<string, Record<string, number>>> {
     const rows = await db.selectFrom('pc_credit_weights').select(['work_item_id', 'component_id', 'weight']).where('project_id', '=', toBin(projectId)).execute();
     const out = new Map<string, Record<string, number>>();

@@ -59,6 +59,8 @@ export class ContractsController {
   async setLinks(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(linksBody)) b: z.infer<typeof linksBody>) { await this.contracts.setLinks(ctx, id, b); }
   @Get(':id/site') @Authenticated()
   site(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Query(new ZodPipe(asOfQuery)) q: { asOf: string }) { return this.contracts.siteQuantities(ctx, id, q.asOf); }
+  @Get(':id/reconcile') @Authenticated()
+  reconcile(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Query(new ZodPipe(asOfQuery)) q: { asOf: string }) { return this.contracts.reconciliation(ctx, id, q.asOf); }
   @Put(':id/items') @Authenticated() @HttpCode(204)
   async items(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(itemsBody)) b: z.infer<typeof itemsBody>) { await this.contracts.setItems(ctx, id, b); }
   @Put(':id/rules') @Authenticated() @HttpCode(204)
