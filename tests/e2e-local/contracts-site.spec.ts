@@ -100,10 +100,14 @@ test('F-11b: the Site tab shows the four numbers; billing ahead of the work is a
   await page.getByRole('radio', { name: 'Site' }).click();
   const r = page.locator('[data-recon]');
   await expect(r.locator('[data-recon-line="A"] [data-a]')).toHaveText('3,600');
-  await expect(r.locator('[data-recon-line="B"]')).toContainText('not linked to the site');
-  await expect(r.locator('[data-recon-total]')).toContainText('4,450');
-  await expect(r.locator('[data-over-billed]')).toContainText('850');
-  await expect(r.locator('[data-liability]')).toContainText('850');
+  /* audit RC-01: line B (not linked) sits in its own row with C and D only, outside the position */
+  await expect(r.locator('[data-recon-line="B"]')).toHaveCount(0);
+  await expect(r.locator('[data-recon-unlinked]')).toContainText('450');
+  await expect(r.locator('[data-recon-total]')).toContainText('4,000');
+  await expect(r.locator('[data-over-billed]')).toContainText('400');
+  await expect(r.locator('[data-liability]')).toContainText('400');
+  /* audit RC-04: the certificate with the client is shown in flight */
+  await expect(r.locator('[data-recon-pending]')).toContainText('Certificate 6 is with the client: 1,200');
   await expect(r.locator('[data-asset]')).toHaveCount(0);
   await expect(r.locator('[data-recon-partial]')).toBeVisible();
 });

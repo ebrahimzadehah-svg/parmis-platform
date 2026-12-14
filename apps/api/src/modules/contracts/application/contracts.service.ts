@@ -640,9 +640,17 @@ export class ContractsService {
     const claimed = last ? json<CertificateResult>(last.result, null as never) : null;
     const bk = await this.booked(db, c, null);
     const allowance = new Decimal(c.allowance_pct ?? 0).div(100).plus(1);
+    /* audit RC-03: each line rounded to the currency's decimals, as the certificate engine does, then summed */
+    const dp = await this.decimalsOf(db, fromBin(c.legal_entity_id), c.currency);
+    const money = (x: Decimal) => x.toDecimalPlaces(dp, Decimal.ROUND_HALF_UP).toString();
+    const revs = await db.selectFrom('con_revisions').select('amount_change').where('contract_id', '=', c.id).where('state', '=', 'approved').execute() as Row[];
+    const ceiling = contractCeiling(String(c.initial_amount), revs.map((x) => String(x.amount_change)));
     const zero = { physical: '0', billable: '0', claimed: '0', certified: '0' };
-    const total = { ...zero };
+    /* audit RC-01: the position is over the lines linked to the site only, on both sides; the others (a lump sum for
+       mobilisation, say) have their own row with C and D only and never make a position */
+    const total = { ...zero }; const other = { claimed: '0', certified: '0' };
     const add = (k: keyof typeof zero, v: string) => { total[k] = new Decimal(total[k]).plus(v).toString(); };
+    const addOther = (k: keyof typeof other, v: string) => { other[k] = new Decimal(other[k]).plus(v).toString(); };
     const lines = items.map((it) => {
       const price = new Decimal(it.unit_price);
       /* a line linked to several works sums them */
@@ -650,20 +658,26 @@ export class ContractsService {
       const sl = mine.length && mine.every((x) => x.physical !== undefined) ? { physical: mine.reduce((t, x) => t.plus(x.physical!), new Decimal(0)).toString(), quantity: mine.some((x) => x.quantity !== null) ? mine.reduce((t, x) => t.plus(x.quantity ?? 0), new Decimal(0)).toString() : null } : undefined;
       const cap = new Decimal(it.quantity).times(allowance);
       const n = {
-        physical: sl?.physical !== undefined ? Decimal.min(sl.physical, cap).times(price).toString() : null,
-        billable: sl?.quantity ? Decimal.min(sl.quantity, cap).times(price).toString() : null,
+        physical: sl?.physical !== undefined ? money(Decimal.min(sl.physical, cap).times(price)) : null,
+        billable: sl?.quantity ? money(Decimal.min(sl.quantity, cap).times(price)) : null,
         claimed: claimed?.lines.find((l) => l.code === it.code)?.amount ?? '0',
         certified: bk.lines[String(it.code)] ?? '0',
       };
       /* a line not linked to the site has no A or B: it is left out of the comparison of A and B, never counted as 0 done */
       const linked = n.physical !== null;
-      if (linked) { add('physical', n.physical!); add('billable', n.billable ?? '0'); }
-      add('claimed', n.claimed); add('certified', n.certified);
+      if (linked) { add('physical', n.physical!); add('billable', n.billable ?? '0'); add('claimed', n.claimed); add('certified', n.certified); }
+      else { addOther('claimed', n.claimed); addOther('certified', n.certified); }
       return { code: it.code, linked, ...n, ...(linked ? reconcileContract({ physical: n.physical!, billable: n.billable ?? '0', claimed: n.claimed, certified: n.certified }) : { clientCut: Decimal.max(0, new Decimal(n.claimed).minus(n.certified)).toString() }) };
     });
     const allLinked = lines.every((l) => l.linked);
-    const tot: ContractReconciled & typeof zero = { ...total, ...reconcileContract(total) };
-    return { asOf, lines, total: tot, complete: allLinked };
+    /* audit RC-02: A in total is capped by the contract's ceiling too (every line at its allowance at once) */
+    const tot: ContractReconciled & typeof zero = { ...total, physical: Decimal.min(total.physical, ceiling).toString(), ...reconcileContract(total, ceiling) };
+    /* audit RC-04: a newer certificate already with the client (submitted, not approved yet): what it adds is in flight */
+    const lastNo = await db.selectFrom('con_certificates').select('number').where('contract_id', '=', c.id).where('state', '=', 'approved').orderBy('number', 'desc').executeTakeFirst() as Row | undefined;
+    const sent = await db.selectFrom('con_certificates').select(['number', 'result']).where('contract_id', '=', c.id).where('state', '=', 'submitted').where('number', '>', Number(lastNo?.number ?? 0)).orderBy('number', 'desc').executeTakeFirst() as Row | undefined;
+    const pendingRes = sent ? json<CertificateResult>(sent.result, null as never) : null;
+    const pending = sent ? { number: Number(sent.number), amount: pendingRes?.gross.current ?? null } : null;
+    return { asOf, lines, total: tot, unlinked: { ...other, clientCut: Decimal.max(0, new Decimal(other.claimed).minus(other.certified)).toString() }, complete: allLinked, pending };
   }
   async siteQuantities(ctx: RequestContext, id: string, asOf: string) {
     const { c, r } = await this.contractRights(ctx, id);

@@ -361,7 +361,8 @@ const routes = [
   /* F-11b §4.3: the four numbers; line A certified ahead of the work (4,000 against 3,600 done), line B not linked */
   ['GET', /^\/contracts\/c0000000-0000-7000-8000-0000000000a1\/reconcile/, () => [200, { asOf: '2026-07-31', complete: false,
     lines: [{ code: 'A', linked: true, physical: '3600', billable: '3750', claimed: '4000', certified: '4000', unbilledWork: '0', clientCut: '0', overBilled: '400', contractAsset: '0', contractLiability: '400' }, { code: 'B', linked: false, physical: null, billable: null, claimed: '500', certified: '450', clientCut: '50' }],
-    total: { physical: '3600', billable: '3750', claimed: '4500', certified: '4450', unbilledWork: '0', clientCut: '50', overBilled: '850', contractAsset: '0', contractLiability: '850' } }]],
+    total: { physical: '3600', billable: '3750', claimed: '4000', certified: '4000', unbilledWork: '0', clientCut: '0', overBilled: '400', contractAsset: '0', contractLiability: '400' },
+    unlinked: { claimed: '500', certified: '450', clientCut: '50' }, pending: { number: 6, amount: '1200' } }]],
   ['GET', /^\/contracts\/c0000000-0000-7000-8000-0000000000a1\/site/, () => [200, { asOf: '2026-07-31', lines: [{ code: 'A', rule: 'measured', quantity: '375', waitingAcceptance: 2, issues: [] }] }]],
   ['PUT', /^\/contracts\/certificates\/[^/]+$/, () => [204, null]],
   ['POST', /^\/contracts\/certificates\/[^/]+\/(submit|decision)$/, () => [200, { voucherId: null, booksConnected: true }]],

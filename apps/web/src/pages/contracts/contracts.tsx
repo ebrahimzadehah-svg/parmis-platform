@@ -379,7 +379,7 @@ function ClientDialog({ x, onClose }: { x: Cert; onClose: () => void }) {
    (B), claimed (C), certified (D); what the contract does not pay yet, the client's cut, billing ahead of the work (red) and
    the contract asset or liability. The figures are the server's. */
 interface Four { code: string; linked: boolean; physical: string | null; billable: string | null; claimed: string; certified: string; unbilledWork?: string; clientCut: string; overBilled?: string }
-interface Recon { asOf: string; complete: boolean; lines: Four[]; total: { physical: string; billable: string; claimed: string; certified: string; unbilledWork: string; clientCut: string; overBilled: string; contractAsset: string; contractLiability: string } }
+interface Recon { asOf: string; complete: boolean; lines: Four[]; unlinked: { claimed: string; certified: string; clientCut: string }; pending: { number: number; amount: string | null } | null; total: { physical: string; billable: string; claimed: string; certified: string; unbilledWork: string; clientCut: string; overBilled: string; contractAsset: string; contractLiability: string } }
 function ReconcilePanel({ c }: { c: Contract }) {
   const { t, fmt } = useT();
   const R = t.con.recon;
@@ -393,21 +393,26 @@ function ReconcilePanel({ c }: { c: Contract }) {
         <p className="px-4 pt-3 text-xs text-fg-2">{R.help}</p>
         <div className="overflow-x-auto"><table className="w-full text-sm">
           <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-end [&>th]:font-medium"><th className="!text-start">{t.con.code}</th><th>{R.a}</th><th>{R.b}</th><th>{R.c}</th><th>{R.d}</th><th>{R.unbilled}</th><th>{R.cut}</th></tr></thead>
-          <tbody>{d.lines.map((l) => (
+          <tbody>{d.lines.filter((l) => l.linked).map((l) => (
             <tr key={l.code} className="border-t border-line [&>td]:px-3 [&>td]:py-2 [&>td]:text-end" data-recon-line={l.code}>
-              <td className="num !text-start">{l.code}{!l.linked && <span className="ms-2 text-2xs text-fg-3">{R.notLinked}</span>}</td>
+              <td className="num !text-start">{l.code}</td>
               <td className="num" data-a>{n(l.physical)}</td><td className="num">{n(l.billable)}</td><td className="num">{n(l.claimed)}</td><td className="num">{n(l.certified)}</td>
               <td className="num">{l.linked ? n(l.unbilledWork) : '—'}</td><td className="num">{n(l.clientCut)}</td>
             </tr>))}
             <tr className="border-t border-line font-medium [&>td]:px-3 [&>td]:py-2 [&>td]:text-end" data-recon-total>
               <td className="!text-start">{R.total}</td><td className="num">{n(d.total.physical)}</td><td className="num">{n(d.total.billable)}</td><td className="num">{n(d.total.claimed)}</td><td className="num">{n(d.total.certified)}</td><td className="num">{n(d.total.unbilledWork)}</td><td className="num">{n(d.total.clientCut)}</td>
-            </tr></tbody>
+            </tr>
+            {/* audit RC-01: lines not linked to the site, C and D only, outside the position */}
+            {!d.complete && <tr className="border-t border-line text-fg-2 [&>td]:px-3 [&>td]:py-2 [&>td]:text-end" data-recon-unlinked title={d.lines.filter((l) => !l.linked).map((l) => l.code).join(', ')}>
+              <td className="!text-start">{R.unlinked}</td><td>—</td><td>—</td><td className="num">{n(d.unlinked.claimed)}</td><td className="num">{n(d.unlinked.certified)}</td><td>—</td><td className="num">{n(d.unlinked.clientCut)}</td>
+            </tr>}</tbody>
         </table></div>
         <div className="flex flex-wrap gap-6 border-t border-line px-4 py-3 text-sm" data-position>
           {Number(d.total.contractLiability) > 0
             ? <span data-liability>{R.liability}: <span className="num font-medium">{fmt.dec(d.total.contractLiability)}</span> {c.currency}</span>
             : <span data-asset>{R.asset}: <span className="num font-medium">{fmt.dec(d.total.contractAsset)}</span> {c.currency}</span>}
           {!d.complete && <span className="text-xs text-fg-2" data-recon-partial>{R.partial}</span>}
+          {d.pending && <span className="text-xs text-fg-2" data-recon-pending>{fill(R.pending, { n: fmt.num(d.pending.number), a: d.pending.amount === null ? '—' : fmt.dec(d.pending.amount), c: c.currency })}</span>}
         </div>
       </Panel>
     </div>)}</Loaded>;

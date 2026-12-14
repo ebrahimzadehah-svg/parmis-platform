@@ -2884,8 +2884,8 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       /* F-11b §4.3: the four numbers: A physical by the credit weights (4 terminations credited × 10 + 2 tables × 5 = 50), B the
          same here, C and D nothing yet (the certificate is only submitted): all of it a contract asset, nothing billed ahead */
       const rc = await con.reconciliation(ctxOf(planner), cq, '2099-12-31');
-      record('contracts F-11b: the contract\'s four numbers: physical at contract price 50 (terminations 40, purlins 10), billable 50, nothing claimed or certified while the certificate is only submitted: a contract asset of 50, nothing billed ahead of the work',
-        rc.complete && rc.total.physical === '50' && rc.total.billable === '50' && rc.total.certified === '0' && rc.total.contractAsset === '50' && rc.total.overBilled === '0' && rc.lines.find((l) => l.code === 'T')?.physical === '40',
+      record('contracts F-11b: the contract\'s four numbers: physical at contract price 50 (terminations 40, purlins 10), billable 50, nothing claimed or certified while the certificate is only submitted (its 50 shown in flight, audit RC-04): a contract asset of 50, nothing billed ahead of the work',
+        rc.complete && rc.total.physical === '50' && rc.pending?.amount === '50' && rc.unlinked.certified === '0' && rc.total.billable === '50' && rc.total.certified === '0' && rc.total.contractAsset === '50' && rc.total.overBilled === '0' && rc.lines.find((l) => l.code === 'T')?.physical === '40',
         JSON.stringify(rc));
       record('contracts F-11b: a submitted certificate keeps its site column frozen as of its period end, with a hash', !!snapC && snapC.asOf === '2099-12-31' && snapC.lines.find((l) => l.code === 'T')?.quantity === '4' && /^[0-9a-f]{64}$/.test(snapC.hash), JSON.stringify(snapC));
       record('contracts F-11b-0: lines bill from the site: terminations unit-complete 4 (the fifth waits for acceptance), purlins measured 2; nothing before the day was reported; a period ending before the acceptance bills no terminations (5 waiting) but the purlins (no hold); one part at one place is billed by one line only',
@@ -4691,6 +4691,12 @@ async function contractsSelftest(database: Database, mig: Kysely<any>, emails: s
       kByEng === 'permission-denied' && kNoReason === 'validation' && kAgain === 'invalid-state' && kd.correction === '-500' && !!vk && vk.lines.some((l) => l.account === '411010' && l.debit === '500')
         && gk.certifiedToDate === '10000' && gk.disputes.length === 1 && gk.disputes[0]!.amount === '500' && gk.disputes[0]!.state === 'open' && gk.certificates.find((x) => x.id === c4.id)?.clientRef === 'EMP-L-17',
       JSON.stringify({ kByEng, kNoReason, kAgain, corr: kd.correction, lines: vk ? lineSet(vk) : null, disputes: gk.disputes }));
+    /* audit RC-01: a contract with no line linked to the site makes no position: its certified 10,000 stands in its own row,
+       never as billing ahead of the work or a contract liability */
+    const rcA = await con.reconciliation(ctxOf(mgr), ca, '2099-12-31');
+    record('contracts (audit RC-01): lines not linked to the site stay out of the position: certified 10,000 in their own row, no billing ahead of the work, no contract liability',
+      !rcA.complete && rcA.unlinked.certified === gk.certifiedToDate && rcA.total.certified === '0' && rcA.total.overBilled === '0' && rcA.total.contractLiability === '0',
+      JSON.stringify({ unlinked: rcA.unlinked, total: rcA.total, toDate: gk.certifiedToDate }));
     const settled = await slug(con.settleDispute(ctxOf(mgr), gk.disputes[0]!.id, { state: 'withdrawn', resolution: 'Accepted the joint survey' }));
     record('contracts F-11b: a dispute is settled once, with how it was settled', settled === 'ok' && (await con.get(ctxOf(mgr), ca)).disputes[0]?.state === 'withdrawn' && (await slug(con.settleDispute(ctxOf(mgr), gk.disputes[0]!.id, { state: 'resolved', resolution: 'again' }))) === 'invalid-state');
 
