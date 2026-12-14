@@ -1,0 +1,153 @@
+{
+ "url": "https://staging.pax-parmis.fr/en/",
+ "viewport": "1440x900",
+ "cpu": "1x",
+ "network": "unthrottled",
+ "cache": "warm",
+ "scenarios": {
+  "trackpad": {
+   "seconds": 69.9,
+   "reachedEnd": true,
+   "pageHeightPx": 20587,
+   "frames": 4167,
+   "fps": 59.6,
+   "frameMs": {
+    "p50": 16.7,
+    "p95": 16.7,
+    "p99": 16.8,
+    "max": 100
+   },
+   "over25ms": "0.4%",
+   "over50ms": "0.1%",
+   "longFrames": 7,
+   "longFrameBlockingMs": 0,
+   "worstLongFrames": [
+    {
+     "d": 83,
+     "b": 0,
+     "sl": 0,
+     "scripts": []
+    },
+    {
+     "d": 83,
+     "b": 0,
+     "sl": 0,
+     "scripts": []
+    },
+    {
+     "d": 63,
+     "b": 0,
+     "sl": 0,
+     "scripts": []
+    }
+   ],
+   "mainThreadMsPerSec": {
+    "script": 3.1,
+    "style": 21.7,
+    "layout": 2.2,
+    "task": 80.6
+   },
+   "styleRecalcs": 4837,
+   "layouts": 464,
+   "inputToMoveMs": {
+    "n": 14,
+    "median": 19,
+    "p95": 90
+   },
+   "jsHeapMB": 1.4,
+   "domNodes": 3525
+  },
+  "wheel": {
+   "seconds": 69.8,
+   "reachedEnd": true,
+   "pageHeightPx": 20587,
+   "frames": 4159,
+   "fps": 59.6,
+   "frameMs": {
+    "p50": 16.7,
+    "p95": 16.7,
+    "p99": 16.8,
+    "max": 100.1
+   },
+   "over25ms": "0.5%",
+   "over50ms": "0%",
+   "longFrames": 2,
+   "longFrameBlockingMs": 34,
+   "worstLongFrames": [
+    {
+     "d": 100,
+     "b": 34,
+     "sl": 0,
+     "scripts": [
+      "FrameRequestCallback:5"
+     ]
+    },
+    {
+     "d": 70,
+     "b": 0,
+     "sl": 50,
+     "scripts": []
+    }
+   ],
+   "mainThreadMsPerSec": {
+    "script": 1.4,
+    "style": 8.9,
+    "layout": 2,
+    "task": 43.6
+   },
+   "styleRecalcs": 4365,
+   "layouts": 370,
+   "inputToMoveMs": {
+    "n": 35,
+    "median": 118,
+    "p95": 137
+   },
+   "jsHeapMB": 1.4,
+   "domNodes": 3525
+  },
+  "keys": {
+   "seconds": 27.9,
+   "reachedEnd": true,
+   "pageHeightPx": 20587,
+   "frames": 1666,
+   "fps": 59.7,
+   "frameMs": {
+    "p50": 16.7,
+    "p95": 16.8,
+    "p99": 16.8,
+    "max": 50.1
+   },
+   "over25ms": "0.2%",
+   "over50ms": "0.1%",
+   "longFrames": 2,
+   "longFrameBlockingMs": 10,
+   "worstLongFrames": [
+    {
+     "d": 73,
+     "b": 7,
+     "sl": 3,
+     "scripts": [
+      "FrameRequestCallback:51"
+     ]
+    },
+    {
+     "d": 65,
+     "b": 3,
+     "sl": 0,
+     "scripts": []
+    }
+   ],
+   "mainThreadMsPerSec": {
+    "script": 3.1,
+    "style": 75.5,
+    "layout": 6.5,
+    "task": 165.9
+   },
+   "styleRecalcs": 2838,
+   "layouts": 550,
+   "inputToMoveMs": null,
+   "jsHeapMB": 1.5,
+   "domNodes": 3630
+  }
+ }
+}

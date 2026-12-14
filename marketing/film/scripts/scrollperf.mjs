@@ -5,16 +5,17 @@
    - main-thread cost per second of scrolling: script, style recalculation, layout (CDP Performance.getMetrics);
    - input latency: ms from the first wheel event of a gesture to the first frame where the page has moved.
    Scenarios: trackpad (synthesized precise wheel gesture), wheel (100 px notches), keys (native, no wheel).
-   node scripts/scrollperf.mjs URL [width] [height] [cpuSlowdown] [scenario,…] [--cold] */
+   node scripts/scrollperf.mjs URL [width] [height] [cpuSlowdown] [scenario,…] [--cold] [--net=slow4g|3g] */
 import { chromium } from 'playwright-core';
 
 const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const cold = process.argv.includes('--cold');
+const net = (process.argv.find((a) => a.startsWith('--net=')) ?? '').slice(6); // slow4g | 3g — from the first byte
 const [url, w = '1440', h = '900', cpu = '1', which = 'trackpad,wheel,keys'] = args;
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: ['--use-angle=metal', '--enable-gpu-rasterization', '--ignore-gpu-blocklist'] });
-const out = { url, viewport: `${w}x${h}`, cpu: `${cpu}x`, scenarios: {} };
+const out = { url, viewport: `${w}x${h}`, cpu: `${cpu}x`, network: net || 'unthrottled', cache: cold ? 'disabled' : 'warm', scenarios: {} };
 
 for (const sc of which.split(',')) {
   const ctx = await browser.newContext({ viewport: { width: +w, height: +h }, deviceScaleFactor: 2 });
@@ -35,6 +36,8 @@ for (const sc of which.split(',')) {
     requestAnimationFrame(lagLoop);
   });
   if (cold) await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
+  const NET = { slow4g: { latency: 150, downloadThroughput: (1.6 * 1024 * 1024) / 8, uploadThroughput: (750 * 1024) / 8 }, '3g': { latency: 300, downloadThroughput: (400 * 1024) / 8, uploadThroughput: (400 * 1024) / 8 } }[net];
+  if (NET) { await cdp.send('Network.enable'); await cdp.send('Network.emulateNetworkConditions', { offline: false, ...NET }); }
   await page.goto(url, { waitUntil: 'load', timeout: 90000 });
   await page.waitForTimeout(2500);
   if (+cpu > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: +cpu });

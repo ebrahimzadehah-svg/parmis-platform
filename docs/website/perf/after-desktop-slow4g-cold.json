@@ -1,0 +1,55 @@
+{
+ "url": "https://staging.pax-parmis.fr/en/",
+ "viewport": "1440x900",
+ "cpu": "1x",
+ "network": "slow4g",
+ "cache": "disabled",
+ "scenarios": {
+  "trackpad": {
+   "seconds": 69.7,
+   "reachedEnd": true,
+   "pageHeightPx": 20587,
+   "frames": 4164,
+   "fps": 59.8,
+   "frameMs": {
+    "p50": 16.7,
+    "p95": 16.7,
+    "p99": 16.8,
+    "max": 83.4
+   },
+   "over25ms": "0.3%",
+   "over50ms": "0%",
+   "longFrames": 2,
+   "longFrameBlockingMs": 0,
+   "worstLongFrames": [
+    {
+     "d": 96,
+     "b": 0,
+     "sl": 0,
+     "scripts": []
+    },
+    {
+     "d": 59,
+     "b": 0,
+     "sl": 0,
+     "scripts": []
+    }
+   ],
+   "mainThreadMsPerSec": {
+    "script": 2.7,
+    "style": 24,
+    "layout": 2.2,
+    "task": 83.1
+   },
+   "styleRecalcs": 4840,
+   "layouts": 465,
+   "inputToMoveMs": {
+    "n": 15,
+    "median": 18,
+    "p95": 61
+   },
+   "jsHeapMB": 1.4,
+   "domNodes": 3525
+  }
+ }
+}
