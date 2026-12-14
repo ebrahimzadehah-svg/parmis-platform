@@ -6502,11 +6502,13 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
     const dw = await site.get(ctxOf(sm), rw);
     await flow.act(ctxOf(sm), { requestId: dw.request!.id, expectedRound: dw.request!.round, stage: dw.request!.currentStage!, action: 'approve' } as never);
     const prod = (await wf.card(ctxOf(to), p12.id)).productivity;
-    const shut = await wf.close(ctxOf(to), p12.id, { expectedVersion: await ver(p12.id) });
+    const stW = (await site.get(ctxOf(admin), rw)).status;
+    const doneW = await site.doneCells(app.get(Database).tenant(ctxOf(sm)), pA, w3);
+    const shut = await wf.close(ctxOf(to), p12.id, { expectedVersion: await ver(p12.id) }).catch((e) => ({ complete: false, done: -1, left: -1, carried: null, error: String((e as Error).message), stW, doneW }));
     record('work fronts (WF-2, 9.6, E11): from an approved daily report the package earns 2 cells × 14 = 28 against 16 × 2/3 = 10.67 hours present (2.62, check the data); the day of 42 earned on 16 present is flagged; the package then closes complete with its reported cells',
-      (await site.get(ctxOf(admin), rw)).status === 'approved' && !!prod && prod.earned === 28 && prod.actual === 10.67 && prod.factor === 2.62 && prod.band === 'check' && prod.days.length === 1 && prod.days[0]!.flag === true
+      stW === 'approved' && !!prod && prod.earned === 28 && prod.actual === 10.67 && prod.factor === 2.62 && prod.band === 'check' && prod.days.length === 1 && prod.days[0]!.flag === true
         && shut.complete && shut.done === 2 && shut.left === 0,
-      JSON.stringify({ prod, shut }));
+      JSON.stringify({ stW, prod, shut, doneW, cells: (await wf.card(ctxOf(to), p12.id)).cells.map((x) => x.cellKey) }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }
