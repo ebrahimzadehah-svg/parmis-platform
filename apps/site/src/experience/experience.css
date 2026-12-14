@@ -63,6 +63,8 @@
   .xp-nav a span.l { opacity: 1; transform: none; font-size: 11px; }
   .xp-nav a i { width: 100%; }
   .xp-nav a[aria-current="step"] i { width: 100%; }
+  .xp-nav { transition: transform .28s var(--xp-ease); }
+  .xp-nav.xp-nav--away { transform: translateY(-110%); }
 }
 
 /* ---- reduced motion: no pinning, final compositions ---- */
@@ -112,3 +114,23 @@
 
 /* ---- the header over the night stage: opaque, no backdrop blur (re-filtering the moving page every frame costs GPU time) ---- */
 html:has(.xp) .c-header { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(3, 6, 8, .94); }
+
+/* ---- reduced motion: complete static compositions, not a frozen last frame (audit §15) ----
+   Steps that take turns become a list; headlines that step back for the camera stay; the schedule chapter's copy sits
+   above its picture. (!important: these override the scroll choreography of the chapter components.) */
+@media (prefers-reduced-motion: reduce) {
+  .xp-nav { transition: none !important; }
+  .inout { opacity: 1 !important; transform: none !important; }
+  .xc__steps { min-height: 0 !important; }
+  .xc__step { position: static !important; }
+  .xc__step + .xc__step { margin-top: 16px; }
+  .xs .ch__stage { display: flex; flex-direction: column; }
+  .xs .xs__copy { opacity: 1 !important; position: relative !important; top: auto !important; inset-inline-start: auto !important; width: auto !important; max-width: 46rem; padding: 6vh max(5vw, 32px) 0; }
+  .xs .xs__copy::before { display: none; }
+  .xs .xs__scene { position: relative !important; inset: auto !important; display: grid; gap: 28px; justify-items: center; padding: 4vh max(5vw, 32px); }
+  .xs .xs__enter, .xs .xs__recede, .xs .xs__zoom, .xs .xs__pan { transform: none !important; opacity: 1 !important; }
+  .xs .xs__win { width: min(1400px, 100%); }
+  .xs .xs__curve { position: relative !important; inset: auto !important; transform: none !important; opacity: 1 !important; width: min(620px, 100%); }
+  .xs .xs__steps { position: relative !important; inset: auto !important; display: grid; gap: 8px; padding: 2vh max(5vw, 32px) 7vh; }
+  .xs .xs__steps li { position: static !important; }
+}

@@ -78,6 +78,23 @@ const numbers = ids.map((_, i) => n(i + 1, lang).padStart(2, lang === 'fa' ? '۰
     scrollTo({ top: xpEngine.topOf(el) - 64, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     history.pushState(null, '', a.getAttribute('href'));
   }));
+  // phones and tablets: the chapter strip under the header steps away while reading down, returns when scrolling up
+  const nav = document.querySelector<HTMLElement>('[data-xp-nav]');
+  if (nav) {
+    let lastY = scrollY, hidden = false, ticking = false;
+    const narrow = matchMedia('(max-width: 1023px)');
+    addEventListener('scroll', () => {
+      if (ticking) return; ticking = true;
+      requestAnimationFrame(() => {
+        ticking = false;
+        const y = scrollY, dy = y - lastY;
+        if (Math.abs(dy) < 6) return;
+        const hide = narrow.matches && dy > 0 && y > 200;
+        if (hide !== hidden) { hidden = hide; nav.classList.toggle('xp-nav--away', hide); }
+        lastY = y;
+      });
+    }, { passive: true });
+  }
   // counters driven by chapter progress
   const conn = document.getElementById('xp-connected');
   if (conn) {

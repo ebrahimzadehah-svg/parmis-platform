@@ -239,3 +239,43 @@ test('inspection: a failed item raises a nonconformance that moves step by step 
   await expect(d.locator('[data-st]')).toHaveText('Passed');
   await expect(d.locator('[data-steps]')).toBeHidden();
 });
+
+/* Website audit §15: reduced motion shows complete, readable chapters — no headline, lead or step left invisible by a
+   "final frame" (several used to fade out at p = 1). */
+test('reduced motion: every chapter headline, lead and step list is visible', async ({ browser }) => {
+  const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await page.goto('/en/');
+  const hidden = await page.evaluate(() => {
+    const out: string[] = [];
+    const sel = '.xp section h2, .xp section h3, .xp section .xp-lead, .xp section .xp-kicker, .xs__steps li';
+    for (const el of document.querySelectorAll<HTMLElement>(sel)) {
+      let o = 1; let n: HTMLElement | null = el;
+      while (n && !n.matches('body')) { const cs = getComputedStyle(n); o *= Number(cs.opacity); if (cs.visibility === 'hidden' || cs.display === 'none') o = 0; n = n.parentElement; }
+      const r = el.getBoundingClientRect();
+      if (o < 0.95 || r.width === 0) out.push(`${el.closest('section')?.id}: ${el.tagName}.${el.className} "${el.textContent!.trim().slice(0, 30)}" opacity ${o.toFixed(2)}`);
+    }
+    return out;
+  });
+  expect(hidden, hidden.join('\n')).toEqual([]);
+  await ctx.close();
+});
+
+/* Website audit §11: on phones the chapter strip does not keep covering the content — it steps away while reading down
+   and returns on the way up; no page-wide horizontal overflow at 320 px. */
+test('phones: the chapter strip steps away when scrolling down, returns when scrolling up; nothing overflows at 320 px', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true });
+  const page = await ctx.newPage();
+  await page.goto('/en/');
+  const nav = page.locator('[data-xp-nav]');
+  await page.evaluate(() => scrollTo({ top: 1200, behavior: 'instant' }));
+  await page.evaluate(() => scrollTo({ top: 1600, behavior: 'instant' }));
+  await expect(nav).toHaveClass(/xp-nav--away/);
+  await page.evaluate(() => scrollTo({ top: 1300, behavior: 'instant' }));
+  await expect(nav).not.toHaveClass(/xp-nav--away/);
+  for (const id of ['xp-controls-try', 'xp-field-try', 'xp-finance-try', 'xp-hse-try', 'xp-modules']) {
+    await page.locator(`#${id}`).scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), id).toBeLessThanOrEqual(320);
+  }
+  await ctx.close();
+});
