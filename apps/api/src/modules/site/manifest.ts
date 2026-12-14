@@ -19,6 +19,10 @@ export const manifest = defineManifest({
     'site.report.approve',
     /* report units, their reporters and approvers, the list of works */
     'site.settings.manage',
+    /* work fronts (WF-1): see the board, plan packages, decide a release at risk */
+    'site.workfront.view',
+    'site.workfront.plan',
+    'site.workfront.risk-approve',
   ],
   events: {
     emits: ['site.report.submitted', 'site.report.approved', 'site.report.returned', 'site.progress.reported', 'site.day.approved', 'site.day.reopened', 'site.report.unapproved', 'site.report.cancelled'],

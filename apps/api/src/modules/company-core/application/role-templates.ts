@@ -62,8 +62,8 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
   /* ---------- the people of the forms' routes (6.2; docs/modules/forms.md 3): the legacy signature chains ---------- */
   ...([
     ['project-manager', { fa: 'مدیر پروژه', en: 'Project manager', fr: 'Chef de projet' },
-      ['workflow.general.submit', 'workflow.general.approve', 'project-controls.schedule.view', 'project-controls.cost.view', 'forms.submission.view', 'forms.personnel.view', 'forms.client.respond', 'forms.action.manage', 'site.report.view', 'site.report.approve', 'site.report.create', 'site.settings.manage', 'hse-quality.record.view', 'quality.record.view', 'engineering.document.view', 'engineering.document.approve']],
-    ['site-supervisor', { fa: 'سرپرست کارگاه', en: 'Site supervisor', fr: 'Chef de chantier' }, ['project-controls.schedule.view', 'forms.submission.view', 'site.report.view', 'site.report.approve', 'site.report.create', 'hse-quality.record.view', 'quality.record.view', 'quality.record.request', 'engineering.document.view']],
+      ['site.workfront.view', 'workflow.general.submit', 'workflow.general.approve', 'project-controls.schedule.view', 'project-controls.cost.view', 'forms.submission.view', 'forms.personnel.view', 'forms.client.respond', 'forms.action.manage', 'site.report.view', 'site.report.approve', 'site.report.create', 'site.settings.manage', 'hse-quality.record.view', 'quality.record.view', 'engineering.document.view', 'engineering.document.approve']],
+    ['site-supervisor', { fa: 'سرپرست کارگاه', en: 'Site supervisor', fr: 'Chef de chantier' }, ['site.workfront.view', 'project-controls.schedule.view', 'forms.submission.view', 'site.report.view', 'site.report.approve', 'site.report.create', 'hse-quality.record.view', 'quality.record.view', 'quality.record.request', 'engineering.document.view']],
     ['hr-officer', { fa: 'امور اداری و منابع انسانی', en: 'HR officer', fr: 'Chargé RH' }, ['forms.submission.view', 'forms.personnel.view', 'staff.leave.view', 'staff.employee.view', 'staff.employee.manage', 'staff.leave.manage', 'staff.position.view', 'staff.position.manage', 'hr.attendance.view', 'hr.attendance.manage', 'hr.month.lock', 'hr.clock.import']],
     ['finance-officer', { fa: 'مالی و حسابداری', en: 'Finance officer', fr: 'Comptable' }, ['forms.submission.view', 'project-controls.cost.view']],
     /* v6: keeps the warehouses of inventory where entitled (ADR-092): receives, issues, transfers, counts; v7: asks for purchases (procurement) */
@@ -77,14 +77,22 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
        project manager v6, site roles v5, the others v4: report incidents and observations; the project manager and the site supervisor see the safety records (6.3a);
        one more version each: the reporting permission renamed (hse-quality.report.create);
        project manager v8, site supervisor and quality control v7: quality (Q-1); one more each: quality is its own module (ADR-049); hr officer v6: the leave register (ADR-056); v7: the employee records (ADR-057); v8: the leave rules and balances (ADR-057 H-1); v9: daily attendance (ADR-058); v10: the month lock and payroll export (ADR-059); v11: the clock import (ADR-060); v12: jobs, positions and assignments (ADR-087); one more for the project manager, quality control, the site supervisor, the engineering lead and the document controller: engineering and document control (ADR-089) */
-    key, version: key === 'project-manager' ? 10 : key === 'qc-engineer' ? 10 : key === 'site-supervisor' ? 9 : key === 'engineering-lead' ? 7 : key === 'document-controller' ? 6 : key === 'hr-officer' ? 12 : key === 'storekeeper' ? 7 : 5, maxScope: 'company', locked: false, assignableToExternal: false, name,
+    key, version: key === 'project-manager' ? 11 : key === 'qc-engineer' ? 10 : key === 'site-supervisor' ? 10 : key === 'engineering-lead' ? 7 : key === 'document-controller' ? 6 : key === 'hr-officer' ? 12 : key === 'storekeeper' ? 7 : 5, maxScope: 'company', locked: false, assignableToExternal: false, name,
     permissions: (all) => ['company-core.project.view', 'company-core.operational-unit.view', 'forms.entry.create', 'forms.approval.decide', 'hse-quality.report.create', ...extra].filter((p) => all.includes(p)),
   })),
   {
     /* Site (docs/modules/site.md 5): report units, their reporters and approvers, the list of works; reads every report; v2: reports and sees safety records (6.3a); v3: the reporting permission renamed */
-    key: 'site-manager', version: 4, maxScope: 'company', locked: false, assignableToExternal: false, module: 'site',
+    /* v5: work fronts (WF-1): plans packages and decides their risk */
+    key: 'site-manager', version: 5, maxScope: 'company', locked: false, assignableToExternal: false, module: 'site',
     name: { fa: 'مدیر کارگاه', en: 'Site manager', fr: 'Responsable de chantier' },
     permissions: (all) => ['company-core.project.view', ...ofModule(all, 'site'), 'hse-quality.report.create', 'hse-quality.record.view', 'library.template.view'].filter((p) => all.includes(p)),
+  },
+  {
+    /* Work fronts (WF-1, WORK-FRONTS.md): the technical office plans the packages, their scope and readiness, and releases
+       them; a release at risk is decided by another (the site manager) */
+    key: 'technical-office', version: 1, maxScope: 'project', locked: false, assignableToExternal: false, module: 'site',
+    name: { fa: 'دفتر فنی', en: 'Technical office', fr: 'Bureau technique' },
+    permissions: (all) => ['company-core.project.view', 'site.report.view', 'site.workfront.view', 'site.workfront.plan', 'project-controls.schedule.view'].filter((p) => all.includes(p)),
   },
   {
     /* Health and safety (docs/modules/hse-quality.md 5): classifies and investigates incidents, assigns and verifies actions, sees private cases */

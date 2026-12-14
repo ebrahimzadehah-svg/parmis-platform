@@ -8,6 +8,9 @@ import { siteS2 } from './migrations/0040_site_s2';
 import { siteDays } from './migrations/0144_site_days';
 import { siteDiary } from './migrations/0153_site_diary';
 import { siteMeasurement } from './migrations/0157_site_measurement';
+import { siteWorkFronts } from './migrations/0175_site_work_fronts';
+import { WorkFrontsService } from './application/work-fronts.service';
+import { WorkFrontsController } from './http/work-fronts.controller';
 
 /* the report follows its approval request */
 const follow: EventHandler = async (e, c) => {
@@ -17,9 +20,9 @@ const follow: EventHandler = async (e, c) => {
 
 export const siteModule: PaxModule = {
   manifest,
-  controllers: [SiteController],
-  providers: [SiteService, SiteExtrasService],
-  migrations: { '0039_site_core': siteCore, '0040_site_s2': siteS2, '0144_site_days': siteDays, '0153_site_diary': siteDiary, '0157_site_measurement': siteMeasurement },
+  controllers: [SiteController, WorkFrontsController],
+  providers: [SiteService, SiteExtrasService, WorkFrontsService],
+  migrations: { '0039_site_core': siteCore, '0040_site_s2': siteS2, '0144_site_days': siteDays, '0153_site_diary': siteDiary, '0157_site_measurement': siteMeasurement, '0175_site_work_fronts': siteWorkFronts },
   /* the approvers of the report's unit decide (one of them is enough); the company may change the route */
   requestTypes: [{
     key: 'site.daily-report', money: false, approvePermission: 'site.report.approve',
