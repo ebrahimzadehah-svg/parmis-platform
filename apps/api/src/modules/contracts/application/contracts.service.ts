@@ -9,7 +9,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { billable, cellKey, positionRoles, reconcileContract, workCredit, type ContractReconciled, certifyIssue, type PayRule, certificate, certificateRoles, contractCeiling, projectDetailCode, ruleIssue, type CertificateLine, type CertificateResult, type ContractDirection, type ContractItem, type ContractKind, type DeductionKind, type DeductionRule } from '@pax/domain';
+import { billable, cellKey, localDay, positionRoles, reconcileContract, workCredit, type ContractReconciled, certifyIssue, type PayRule, certificate, certificateRoles, contractCeiling, projectDetailCode, ruleIssue, type CertificateLine, type CertificateResult, type ContractDirection, type ContractItem, type ContractKind, type DeductionKind, type DeductionRule } from '@pax/domain';
 import { hasEntitlement, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -284,9 +284,11 @@ export class ContractsService {
   /* ---------------------------------------------------------------- certificates */
   /* what is booked on a contract to date (or before a certificate number): the sum of the parts of the approved
      certificates and of the client corrections, per line, per deduction, and the gross */
-  private async booked(db: Kysely<any>, c: Row, beforeNumber: number | null = null) {
-    let q = db.selectFrom('con_certificates').select(['number', 'result', 'client_result']).where('contract_id', '=', c.id).where('state', '=', 'approved');
+  private async booked(db: Kysely<any>, c: Row, beforeNumber: number | null = null, asOf: string | null = null) {
+    let q = db.selectFrom('con_certificates').select(['number', 'result', 'client_result', 'client_decided_at']).where('contract_id', '=', c.id).where('state', '=', 'approved');
     if (beforeNumber !== null) q = q.where('number', '<', beforeNumber);
+    /* audit POS-02: as of a date, the certificates of periods ended by then, and the client's figures recorded by then */
+    if (asOf !== null) q = q.where('period_end', '<=', asOf);
     const rows = await q.orderBy('number').execute() as Row[];
     const lines: Record<string, string> = {}; const deductions: Record<string, string> = {}; let gross = new Decimal(0);
     const add = (r: CertificateResult | null) => {
@@ -295,7 +297,7 @@ export class ContractsService {
       for (const d of r.deductions) deductions[d.code] = new Decimal(deductions[d.code] ?? 0).plus(d.current).toString();
       gross = gross.plus(r.gross.current);
     };
-    for (const x of rows) { add(json<CertificateResult>(x.result, null as never)); if (x.client_result) add(json<CertificateResult>(x.client_result, null as never)); }
+    for (const x of rows) { add(json<CertificateResult>(x.result, null as never)); if (x.client_result && (asOf === null || (x.client_decided_at && new Date(x.client_decided_at).toISOString().slice(0, 10) <= asOf))) add(json<CertificateResult>(x.client_result, null as never)); }
     return { lines, deductions, gross: gross.toString() };
   }
   private async engineInput(db: Kysely<any>, c: Row, beforeNumber: number | null) {
@@ -535,16 +537,22 @@ export class ContractsService {
     const { c: c0, r } = await this.contractRights(ctx, id);
     if (!r.approve) throw denied('Booking the contract position needs the right to approve');
     if (c0.direction !== 'client' || c0.revenue_method !== 'output') throw new ProblemException(409, 'not-output-method', 'Only a contract with the client recognised by the output method books a position');
-    if (b.periodEnd > new Date().toISOString().slice(0, 10)) throw invalid('periodEnd', 'future', 'A period not ended yet');
     const le = fromBin(c0.legal_entity_id);
+    /* audit POS-03: "not ended yet" by the company's own day, not UTC's */
+    const country = ((await r.db.selectFrom('core_legal_entities').select('country').where('id', '=', c0.legal_entity_id).executeTakeFirst()) as Row | undefined)?.country as string | undefined;
+    if (b.periodEnd > localDay(country ?? null)) throw invalid('periodEnd', 'future', 'A period not ended yet');
     const books = await this.withFinance(ctx, r.db, le);
-    const rc = await this.reconciliation(ctx, id, b.periodEnd);
     return r.db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
       const c = await this.row(ctx, fromBin(c0.id), trx);
       await trx.selectFrom('con_contracts').select('id').where('id', '=', c.id).forUpdate().executeTakeFirst();
-      const last = await trx.selectFrom('con_positions').select(['period_end', 'asset', 'liability']).where('contract_id', '=', c.id).orderBy('period_end', 'desc').executeTakeFirst() as Row | undefined;
+      const last = await trx.selectFrom('con_positions').select(['period_end']).where('contract_id', '=', c.id).orderBy('period_end', 'desc').executeTakeFirst() as Row | undefined;
       if (last && day(last.period_end)! >= b.periodEnd) throw new ProblemException(409, 'period-booked', `A position is booked up to ${day(last.period_end)}`);
-      const prev = last ? { contractAsset: String(last.asset), contractLiability: String(last.liability) } : null;
+      /* audit POS-04: the position read under the contract's lock */
+      const rc = await this.reconciliation(ctx, id, b.periodEnd);
+      /* audit POS-01: the change is from the last position that reached the books; one stored without books (finance
+         not connected then) is kept, but the books still need the whole of it */
+      const lastBooked = await trx.selectFrom('con_positions').select(['asset', 'liability']).where('contract_id', '=', c.id).where('voucher_id', 'is not', null).orderBy('period_end', 'desc').executeTakeFirst() as Row | undefined;
+      const prev = lastBooked ? { contractAsset: String(lastBooked.asset), contractLiability: String(lastBooked.liability) } : null;
       const roles = positionRoles(prev, rc.total);
       let voucherId: string | null = null;
       if (books && roles.length) {
@@ -692,9 +700,10 @@ export class ContractsService {
     const site = await this.siteQuantities(ctx, id, asOf);
     const db = r.db;
     const items = await db.selectFrom('con_items').select(['code', 'quantity', 'unit_price']).where('contract_id', '=', c.id).orderBy('sort').execute() as Row[];
-    const last = await db.selectFrom('con_certificates').select(['result']).where('contract_id', '=', c.id).where('state', '=', 'approved').orderBy('number', 'desc').executeTakeFirst() as Row | undefined;
+    /* audit POS-02: C and D as of the date too, so a past period compares its own A with its own billing */
+    const last = await db.selectFrom('con_certificates').select(['result']).where('contract_id', '=', c.id).where('state', '=', 'approved').where('period_end', '<=', asOf).orderBy('number', 'desc').executeTakeFirst() as Row | undefined;
     const claimed = last ? json<CertificateResult>(last.result, null as never) : null;
-    const bk = await this.booked(db, c, null);
+    const bk = await this.booked(db, c, null, asOf);
     const allowance = new Decimal(c.allowance_pct ?? 0).div(100).plus(1);
     /* audit RC-03: each line rounded to the currency's decimals, as the certificate engine does, then summed */
     const dp = await this.decimalsOf(db, fromBin(c.legal_entity_id), c.currency);

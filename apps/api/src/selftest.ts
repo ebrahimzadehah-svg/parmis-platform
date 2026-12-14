@@ -2899,13 +2899,16 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       await con.setRevenueMethod(ctxOf(sup), cq, { method: 'output', expectedVersion: await cqv() });
       const subOutput = await slug(con.setRevenueMethod(ctxOf(sup), cs, { method: 'output', expectedVersion: (await con.get(ctxOf(planner), cs)).version }));
       const future = await slug(con.bookPosition(ctxOf(sup), cq, { periodEnd: '2099-12-31' }));
+      /* audit POS-01: the end of November is stored without books (the terminations' acceptance came later: only the purlins,
+         10); today's change is from the last position that reached the books, none, so all 50, not 40 */
+      const nov = await con.bookPosition(ctxOf(sup), cq, { periodEnd: '2026-11-30' });
       const pos = await con.bookPosition(ctxOf(sup), cq, { periodEnd: todayIso });
       const again = await slug(con.bookPosition(ctxOf(sup), cq, { periodEnd: todayIso }));
       const back = await slug(con.setRevenueMethod(ctxOf(sup), cq, { method: 'billing', expectedVersion: await cqv() }));
       const gPos = await con.get(ctxOf(planner), cq);
-      record('contracts F-11b: the output method books the contract position of a period: an asset of 50 the first time (its change 50), once per period, never a period not ended; only a contract with the client takes the method, which stays once a position is booked',
-        byPlanner === 'permission-denied' && notOutput === 'not-output-method' && subOutput === 'validation' && future === 'validation' && pos.asset === '50' && pos.change === '50' && again === 'period-booked' && back === 'positions-booked' && gPos.revenueMethod === 'output' && gPos.positions.length === 1 && gPos.positions[0]!.asset === '50',
-        JSON.stringify({ byPlanner, notOutput, subOutput, future, pos, again, back, positions: gPos.positions }));
+      record('contracts F-11b: the output method books the contract position of a period: a period stored without books (10 at the end of November) leaves the books owed the whole position, so today books 50, not 40 (audit POS-01); once per period, never a period not ended; only a contract with the client takes the method, which stays once a position is booked',
+        byPlanner === 'permission-denied' && notOutput === 'not-output-method' && subOutput === 'validation' && future === 'validation' && nov.asset === '10' && nov.voucherId === null && pos.asset === '50' && pos.change === '50' && again === 'period-booked' && back === 'positions-booked' && gPos.revenueMethod === 'output' && gPos.positions.length === 2 && gPos.positions[1]!.asset === '50',
+        JSON.stringify({ byPlanner, notOutput, subOutput, future, nov, pos, again, back, positions: gPos.positions }));
       record('contracts F-11b: a submitted certificate keeps its site column frozen as of its period end, with a hash', !!snapC && snapC.asOf === '2099-12-31' && snapC.lines.find((l) => l.code === 'T')?.quantity === '4' && /^[0-9a-f]{64}$/.test(snapC.hash), JSON.stringify(snapC));
       record('contracts F-11b-0: lines bill from the site: terminations unit-complete 4 (the fifth waits for acceptance), purlins measured 2; nothing before the day was reported; a period ending before the acceptance bills no terminations (5 waiting) but the purlins (no hold); one part at one place is billed by one line only',
         twice === 'cell-twice' && ln(sq, 'T')?.quantity === '4' && ln(sq, 'T')?.waitingAcceptance === 1 && ln(sq, 'R')?.quantity === '2' && ln(sqEarly, 'T')?.quantity === '0' && ln(sqEarly, 'R')?.quantity === '0' && ln(sqMid, 'T')?.quantity === '0' && ln(sqMid, 'T')?.waitingAcceptance === 5 && ln(sqMid, 'R')?.quantity === '2',
