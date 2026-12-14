@@ -139,7 +139,7 @@ export class CablesService {
     const rules = cables.length ? await this.rulesOf(db, projectId, fromBin(cables[0]!.work_item_id)) : { ...DEFAULT_CUT_RULES, longestDrum: 1000 };
     const plan = planCutting(todo.map((c) => ({ tag: c.tag as string, size: fromBin(c.item_id), cut: n(c.cut_length) })), units.map((u) => ({ id: u.id, size: u.itemId, left: freeFor(u), opened: u.left < u.nominal - 1e-6 })), rules.minRemnant);
     const serial = new Map(units.map((u) => [u.id, u.serial]));
-    return { plan: { ...plan, drums: plan.drums.map((d) => ({ ...d, serial: serial.get(d.drumId) ?? d.drumId })) }, lengths: Object.fromEntries(todo.map((c) => [c.tag as string, n(c.cut_length)])), noSize: cables.filter((c) => !c.item_id).map((c) => c.tag as string), cut: cables.filter((c) => c.state !== 'planned').map((c) => c.tag as string) };
+    return { plan: { ...plan, drums: plan.drums.map((d) => ({ ...d, serial: serial.get(d.drumId) ?? d.drumId })) }, lengths: Object.fromEntries(todo.map((c) => [c.tag as string, n(c.cut_length)])), ids: Object.fromEntries(todo.map((c) => [c.tag as string, fromBin(c.id)])), noSize: cables.filter((c) => !c.item_id).map((c) => c.tag as string), cut: cables.filter((c) => c.state !== 'planned').map((c) => c.tag as string) };
   }
   async savePlan(ctx: RequestContext, packageId: string) {
     const db = this.db(ctx);
@@ -174,7 +174,7 @@ export class CablesService {
       const owner = { module: 'site', type: 'work-package', id: fromBin(pk.id), ref: pk.code as string };
       for (const r of await this.units.reservationsOf(trx, owner)) await this.units.release(trx, r.id, me);
       const reservations: string[] = [];
-      for (const d of plan.drums) reservations.push(await this.units.reserve(trx, d.drumId, { qty: d.used, owner, note: `cut plan rev ${pl.revision}` }, me));
+      for (const d of plan.drums) reservations.push(await this.units.reserve(trx, d.drumId, { qty: d.used, owner, note: `site.cut-plan:${fromBin(pl.id)}` }, me));
       await trx.updateTable('site_cut_plans').set((eb) => ({ state: 'approved', approved_by: toBin(me), approved_at: new Date(), reservations: JSON.stringify(reservations), reason: b.reason?.trim() || null, updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', pl.id).execute();
       await trx.updateTable('site_cut_plans').set((eb) => ({ state: 'replaced', updated_by: toBin(me), version: eb('version', '+', 1) })).where('package_id', '=', pl.package_id).where('state', '=', 'approved').where('id', '!=', pl.id).execute();
       await this.audit.record(trx, ctx, { action: 'site.cutplan.approved', objectModule: 'site', objectType: 'work-package', objectId: fromBin(pk.id), changes: { revision: Number(pl.revision), reservations: reservations.length } });
@@ -203,10 +203,13 @@ export class CablesService {
     /* the package of the cable and its reservation on this drum */
     const pk = await db.selectFrom('site_package_cells as x').innerJoin('site_work_packages as w', 'w.id', 'x.package_id').select(['w.id', 'w.code']).where('x.cell_key', 'like', `%|${fromBin(c.tag_id)}`).where('w.status', 'not in', ['closed', 'cancelled']).executeTakeFirst() as Row | undefined;
     const res = pk ? (await this.units.reservationsOf(db, { module: 'site', type: 'work-package', id: fromBin(pk.id) })).filter((r) => r.unitId === b.unitId) : [];
+    /* the authority for taking the length without a stock right: the package's approved plan, named on the issue */
+    const plan = pk ? await db.selectFrom('site_cut_plans').select(['id', 'version']).where('package_id', '=', pk.id).where('state', '=', 'approved').executeTakeFirst() as Row | undefined : undefined;
+    if (!plan) throw new ProblemException(409, 'no-reservation', 'The package has no approved cutting plan', {}, [{ path: 'cut', message: 'no-plan' }]);
     if (!res.length) throw new ProblemException(409, 'no-reservation', `Drum ${u.serial} is not reserved for this cable's package: approve its cutting plan`, {}, [{ path: 'cut', message: 'no-reservation' }]);
     const le = await db.selectFrom('core_legal_entities').select('country').where('id', '=', toBin(p.legalEntityId)).executeTakeFirst() as Row | undefined;
     const today = localDay((le?.country ?? null) as string | null);
-    const issue = await this.inventory.issueReserved(ctx, { reservationId: res[0]!.id, qty: check.actual!, projectId, docDate: today, note: `cut ${c.tag as string}` });
+    const issue = await this.inventory.issueReserved(ctx, { reservationId: res[0]!.id, qty: check.actual!, projectId, docDate: today, note: `cut ${c.tag as string}`, authority: { kind: 'site.cut-plan', id: fromBin(plan.id), version: Number(plan.version) } });
     await db.updateTable('site_cables').set((eb) => ({ state: 'cut', unit_id: u.id, actual: String(check.actual), marks_before: b.marks ? String(b.marks.before) : null, marks_after: b.marks ? String(b.marks.after) : null, typed_reason: b.typed?.reason.trim() || null, cut_on: today, cut_by: toBin(me), issue_document_id: toBin(issue.id), updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', c.id).execute();
     /* does the rest of this drum's plan still fit in what is left reserved on it? */
     const pl = await db.selectFrom('site_cut_plans').select('plan').where('package_id', '=', pk!.id).where('state', '=', 'approved').executeTakeFirst() as Row | undefined;
@@ -214,8 +217,8 @@ export class CablesService {
     const rest = drum ? await db.selectFrom('site_cables').select(['cut_length']).where('project_id', '=', c.project_id).where('tag', 'in', drum.tags.length ? drum.tags : ['-']).where('state', '=', 'planned').where('active', '=', true).execute() as Row[] : [];
     const left = (await this.units.reservationsOf(db, { module: 'site', type: 'work-package', id: fromBin(pk!.id) })).filter((r) => r.unitId === b.unitId).reduce((t, r) => t + r.qty, 0);
     const need = rest.reduce((t, r) => t + n(r.cut_length), 0);
-    await this.audit.record(db, ctx, { action: 'site.cable.cut', objectModule: 'site', objectType: 'cable', objectId: cableId, projectId: p.id, changes: { tag: c.tag, drum: u.serial, actual: check.actual, issue: issue.number } });
-    return { actual: check.actual!, warn: check.warn, restFits: need <= left + 1e-6, restNeed: need, reservedLeft: left, issue: issue.number };
+    await this.audit.record(db, ctx, { action: 'site.cable.cut', objectModule: 'site', objectType: 'cable', objectId: cableId, projectId: p.id, changes: { tag: c.tag, drum: u.serial, actual: check.actual, issue: issue.number, plan: fromBin(plan.id), planVersion: Number(plan.version) } });
+    return { actual: check.actual!, warn: check.warn, restFits: need <= left + 1e-6, restNeed: need, reservedLeft: left, issue: issue.number, issueId: issue.id };
   }
 
   async plans(ctx: RequestContext, packageId: string) {

@@ -201,19 +201,21 @@ export class InventoryService {
   /* WF-3 (WORK-FRONTS.md §6.6): a cut cable takes its length from the drum reserved for its package by a cutting plan that
      another person approved; that approval is the authority, so the one who records the cut on site needs no stock right.
      Never more than is left on the reservation (a longer cut needs a new plan). Drafted and posted at once. */
-  async issueReserved(ctx: RequestContext, b: { reservationId: string; qty: number; projectId: string; docDate: string; note?: string | null }): Promise<{ id: string; number: string }> {
+  async issueReserved(ctx: RequestContext, b: { reservationId: string; qty: number; projectId: string; docDate: string; note?: string | null; authority: { kind: 'site.cut-plan'; id: string; version: number } }): Promise<{ id: string; number: string }> {
     const me = this.me(ctx);
     const db = this.database.tenant(ctx);
     const r = await db.selectFrom('inv_reservations').selectAll().where('id', '=', toBin(b.reservationId)).executeTakeFirst() as Row | undefined;
     if (!r || r.state !== 'active') throw conflict('reservation-unknown', 'No such active reservation', ['reservation-unknown']);
+    /* the authority is checkable: the reservation was made by the approval of this very plan (its id kept on it) */
+    if (r.note !== `${b.authority.kind}:${b.authority.id}`) throw denied('The reservation does not belong to the approved plan named');
     if (b.qty > n(r.qty) + 1e-6) throw conflict('over-reservation', 'Longer than what is left reserved: plan again', [`over-reservation:${n(r.qty)}`]);
     const u = (await this.units.unitRow(db, fromBin(r.unit_id)))!;
     const id = uuidv7();
     await db.transaction().execute(async (trx) => {
       await trx.insertInto('inv_documents').values({ id: toBin(id), legal_entity_id: u.legal_entity_id, warehouse_id: u.warehouse_id, to_warehouse_id: null, kind: 'issue', number: null, doc_date: b.docDate, project_id: toBin(b.projectId), activity_id: null,
-        party_code: null, party_name: null, order_id: null, delivery_ref: (r.owner_ref ?? null) as string | null, reason: null, note: b.note?.trim() || null, state: 'draft', created_by: toBin(me), updated_by: toBin(me) }).execute();
+        party_code: null, party_name: null, order_id: null, delivery_ref: (r.owner_ref ?? null) as string | null, reason: `${b.authority.kind}:${b.authority.id}@${b.authority.version}`, note: b.note?.trim() || null, state: 'draft', created_by: toBin(me), updated_by: toBin(me) }).execute();
       await this.insertLines(trx, id, [{ itemId: fromBin(u.item_id), qty: b.qty, units: { out: [{ unitId: fromBin(u.id), qty: b.qty, reservationId: b.reservationId }] } }], me);
-      await this.audit.record(trx, ctx, { action: 'inventory.document.created', objectModule: 'inventory', objectType: 'document', objectId: id, projectId: b.projectId, changes: { kind: 'issue', byReservation: b.reservationId } });
+      await this.audit.record(trx, ctx, { action: 'inventory.document.created', objectModule: 'inventory', objectType: 'document', objectId: id, projectId: b.projectId, changes: { kind: 'issue', byReservation: b.reservationId, authority: b.authority, actor: me, qty: b.qty } });
     });
     const res = await this.post(ctx, id, 1, { byReservation: true });
     return { id, number: res.number };

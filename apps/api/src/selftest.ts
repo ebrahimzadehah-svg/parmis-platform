@@ -6697,9 +6697,15 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
     const again3 = await slug(cabS.recordCut(ctxOf(to), k3.id, { unitId: drumOf('K3').drumId, marks: { before: 297, after: 594 } }));
     const short4 = await slug(cabS.recordCut(ctxOf(to), k4.id, { unitId: drumOf('K4').drumId, marks: { before: 1000, after: 1262 } }));
     const cutState = (await cabS.cables(ctxOf(to), pA, w5)).items.find((c) => c.tag === 'K3')!;
-    record('work fronts (WF-3, 6.6, E6, E7): the technical office records K3 cut at 297 m from its planned drum (marks 0 → 297): an issue drawn on the package\'s reservation takes 297 m off the drum and its reservation; the same cable again is refused; K4 cut at 262 m is too short to terminate both ends',
-      cut3.actual === 297 && cut3.warn === null && !!cut3.issue && after3.left === before3.left - 297 && after3.reserved === before3.reserved - 297 && again3 === 'already-cut' && short4 === 'short' && cutState.state === 'cut' && cutState.actual === 297,
-      JSON.stringify({ cut3, before: [before3.left, before3.reserved], after: [after3.left, after3.reserved], again3, short4, cutState }));
+    const issueDoc = (await invS.document(ctxOf(admin), cut3.issueId)).document;
+    /* a reservation not made by the plan's approval (no plan named on it) gives no authority */
+    const stray = await invS.reserve(ctxOf(admin), drumOf('K4').drumId, { qty: 1, owner: { module: 'site', type: 'work-package', id: p14.id, ref: 'stray' } });
+    const strayIssue = await slug(invS.issueReserved(ctxOf(to), { reservationId: stray.id, qty: 1, projectId: pA, docDate: T, authority: { kind: 'site.cut-plan', id: saved.id, version: 2 } }));
+    await invS.releaseReservation(ctxOf(admin), stray.id);
+    record('work fronts (WF-3, 6.6, E6, E7): the technical office records K3 cut at 297 m from its planned drum (marks 0 → 297): an issue drawn on the package\'s reservation and naming the approved plan takes 297 m off the drum and its reservation; a reservation not made by the plan gives no authority; the same cable again is refused; K4 cut at 262 m is too short to terminate both ends',
+      cut3.actual === 297 && cut3.warn === null && !!cut3.issue && after3.left === before3.left - 297 && after3.reserved === before3.reserved - 297 && again3 === 'already-cut' && short4 === 'short' && cutState.state === 'cut' && cutState.actual === 297
+        && String(issueDoc.reason ?? '').startsWith(`site.cut-plan:${saved.id}@`) && strayIssue === 'permission-denied',
+      JSON.stringify({ cut3, before: [before3.left, before3.reserved], after: [after3.left, after3.reserved], again3, short4, cutState, reason: issueDoc.reason, strayIssue }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

@@ -9,7 +9,7 @@ import { Badge, Button, cn, EmptyState, Panel } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
-import { SelectField, errorText, useToast } from '@/lib/ui';
+import { FormDialog, SelectField, TextField, errorText, useToast } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
 import { Loaded } from '../common';
 import { useSite } from '../site/site';
@@ -18,7 +18,7 @@ interface CableRow { id: string; tag: string; from: string | null; to: string | 
 interface Revision { revision: number; docRef: string | null; rows: number; diff: { added: string[]; removed: { tag: string }[]; changed: { tag: string; red: boolean }[] } | null; warnings: { row: number; tag: string; field: string; code: string }[] }
 interface Cables { items: CableRow[]; revisions: Revision[]; can: { plan: boolean } }
 interface DrumPlan { drumId: string; serial: string; tags: string[]; used: number; left: number; waste: boolean }
-interface Proposal { plan: { drums: DrumPlan[]; unplaced: string[]; opened: number; waste: number }; lengths: Record<string, number>; noSize: string[]; cut: string[] }
+interface Proposal { plan: { drums: DrumPlan[]; unplaced: string[]; opened: number; waste: number }; lengths: Record<string, number>; ids?: Record<string, string>; noSize: string[]; cut: string[] }
 interface Plans { items: { id: string; revision: number; state: string; plan: (Proposal['plan'] & { noSize?: string[] }) | null; preparedBy: string; approvedBy: string | null; version: number }[]; can: { plan: boolean }; me: string | null }
 
 /* a pasted row: tag, from, to, size, route, design length (tab or comma separated; a header row is skipped) */
@@ -94,6 +94,7 @@ export function CutPlanPanel({ packageId }: { packageId: string }) {
   const toast = useToast();
   const prop = useResource((signal) => api<Proposal>('GET', `/site/work-packages/${packageId}/cut-plan`, { signal, quiet: true }).catch(() => null), [packageId], ['workfronts']);
   const plans = useResource((signal) => api<Plans>('GET', `/site/work-packages/${packageId}/cut-plans`, { signal, quiet: true }).catch(() => null), [packageId], ['workfronts']);
+  const [cutting, setCutting] = useState<null | { tag: string; drumId: string; serial: string }>(null);
   const p = prop.data;
   if (!p || (p.plan.drums.length === 0 && p.plan.unplaced.length === 0 && p.noSize.length === 0)) return null;
   const latest = plans.data?.items[0];
@@ -109,7 +110,8 @@ export function CutPlanPanel({ packageId }: { packageId: string }) {
         <p className="text-xs text-fg-2">{fill(W.planSummary, { d: fmt.num(p.plan.drums.length), o: fmt.num(p.plan.opened), w: fmt.qty(p.plan.waste) })}{approved ? ` · ${fill(W.approvedRev, { n: fmt.num(approved.revision) })}` : ''}</p>
         {p.plan.drums.map((d) => { const total = d.used + d.left; return (
           <div key={d.drumId} className="grid gap-1" data-drum={d.serial}>
-            <div className="flex justify-between text-xs"><bdi dir="ltr" className="font-medium">{d.serial}</bdi><span className={d.waste ? 'text-danger' : 'text-fg-2'}>{fill(d.waste ? W.wasteLeft : W.remnantLeft, { n: fmt.qty(d.left) })}</span></div>
+            <div className="flex justify-between text-xs"><span className="flex items-center gap-2"><bdi dir="ltr" className="font-medium">{d.serial}</bdi>
+              {approved && p.ids && d.tags.map((tag) => <Button key={tag} size="sm" variant="ghost" onClick={() => setCutting({ tag, drumId: d.drumId, serial: d.serial })} data-cut={tag}><Scissors className="size-3" /><bdi dir="ltr">{tag}</bdi></Button>)}</span><span className={d.waste ? 'text-danger' : 'text-fg-2'}>{fill(d.waste ? W.wasteLeft : W.remnantLeft, { n: fmt.qty(d.left) })}</span></div>
             <div className="flex h-5 overflow-hidden rounded-md border border-line bg-surface-2" role="img" aria-label={`${d.serial}: ${d.tags.join(', ')}`}>
               {d.tags.map((tag, i) => <span key={tag} className={cn('flex items-center justify-center border-e border-surface text-[10px] text-fg', i % 2 ? 'bg-accent/30' : 'bg-accent/50')} style={{ width: `${(100 * (p.lengths[tag] ?? d.used / d.tags.length)) / total}%` }} dir="ltr" title={`${tag} · ${fmt.qty(p.lengths[tag] ?? 0)}`}>{tag}</span>)}
               <span className={cn('flex-1', d.waste ? 'bg-danger/30' : '')} />
@@ -118,6 +120,34 @@ export function CutPlanPanel({ packageId }: { packageId: string }) {
         {p.plan.unplaced.length > 0 && <p className="text-xs text-danger" role="alert" data-unplaced>{fill(W.unplaced, { t: p.plan.unplaced.join('، ') })}</p>}
         {p.noSize.length > 0 && <p className="text-xs text-warning" data-no-size>{fill(W.noSize, { t: p.noSize.join('، ') })}</p>}
       </div>
+      {cutting && p.ids && <CutDialog cableId={p.ids[cutting.tag]!} tag={cutting.tag} drumId={cutting.drumId} serial={cutting.serial} planned={p.lengths[cutting.tag] ?? 0} onClose={() => setCutting(null)} />}
     </Panel>
+  );
+}
+
+/* §6.6: the cut on site: the two metre marks printed on the sheath before and after (the length is their difference);
+   typed only when the marks cannot be read, with the reason. The server blocks a wrong drum, a second cut and a cable too
+   short to terminate (E5-E7) and takes the length off the drum by its reservation. */
+function CutDialog({ cableId, tag, drumId, serial, planned, onClose }: { cableId: string; tag: string; drumId: string; serial: string; planned: number; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const W = t.wf;
+  const toast = useToast();
+  const num = (v: string) => { const x = Number(v.replace(/[,٬\s]/g, '').replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace('٫', '.')); return Number.isFinite(x) && v.trim() !== '' ? x : null; };
+  const [before, setBefore] = useState(''); const [after, setAfter] = useState(''); const [unreadable, setUnreadable] = useState(false); const [typed, setTyped] = useState(''); const [why, setWhy] = useState('');
+  const b = num(before); const a = num(after);
+  const length = unreadable ? num(typed) : b !== null && a !== null ? Math.abs(a - b) : null;
+  const ok = unreadable ? (length ?? 0) > 0 && why.trim().length >= 5 : b !== null && a !== null && length! > 0;
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={fill(W.cutTitle, { t: tag })} description={fill(W.cutHelp, { d: serial, p: fmt.qty(planned) })} submitLabel={W.recordCut} canSubmit={ok}
+      onSubmit={async () => {
+        const r = await api<{ actual: number; warn: string | null; restFits: boolean }>('POST', `/site/cables/${cableId}/cut`, { body: { unitId: drumId, marks: unreadable ? null : { before: b, after: a }, typed: unreadable ? { length, reason: why.trim() } : null } });
+        toast(fill(W.cutDone, { n: fmt.qty(r.actual) }) + (r.warn ? ` · ${W.cutLong}` : '') + (r.restFits ? '' : ` · ${W.restNoFit}`), r.warn || !r.restFits ? 'danger' : undefined);
+        invalidate('workfronts');
+      }}>
+      {!unreadable && <div className="grid gap-2 sm:grid-cols-2"><TextField label={W.markBefore} value={before} onChange={setBefore} inputMode="numeric" dir="ltr" /><TextField label={W.markAfter} value={after} onChange={setAfter} inputMode="numeric" dir="ltr" /></div>}
+      <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={unreadable} onChange={(e) => setUnreadable(e.target.checked)} data-unreadable /><span>{W.marksUnreadable}</span></label>
+      {unreadable && <div className="grid gap-2 sm:grid-cols-2"><TextField label={W.lengthTyped} value={typed} onChange={setTyped} inputMode="numeric" dir="ltr" /><TextField label={W.whyTyped} value={why} onChange={setWhy} maxLength={300} /></div>}
+      <p className="text-sm" aria-live="polite" data-cut-length={length ?? ''}>{length === null ? '—' : fill(W.cutLengthIs, { n: fmt.qty(length), p: fmt.qty(planned) })}</p>
+    </FormDialog>
   );
 }
