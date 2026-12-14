@@ -14,9 +14,10 @@
 @property --m { syntax: '<number>'; inherits: true; initial-value: 0; }
 .ch { --p: 0; position: relative; }
 .ch--pin { height: var(--len, 300vh); }
-/* Chapters far from the screen are skipped entirely (no style, layout or paint while scrolling elsewhere). */
-.ch { content-visibility: auto; contain-intrinsic-size: auto 100svh; }
-.ch--pin { contain-intrinsic-size: auto var(--len, 300vh); }
+/* Pinned chapters far from the screen are skipped entirely (no style, layout or paint while scrolling elsewhere). Only
+   pinned ones: their height is explicit, so skipping never changes the page's geometry (anchors and the chapter
+   navigation land exactly; chapters of natural height would be estimated until first shown). */
+.ch--pin { content-visibility: auto; contain-intrinsic-size: auto var(--len, 300vh); }
 .ch__stage { position: sticky; top: 64px; height: calc(100svh - 64px); overflow: hidden; }
 @media (max-width: 767px) { .ch--pin { height: var(--len-m, 220vh); } }
 

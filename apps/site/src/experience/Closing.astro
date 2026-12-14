@@ -13,6 +13,19 @@ const { lang, ids } = Astro.props;
 const m = xpm(lang);
 const mods = PAX_MODULES.map((x) => ({ slug: x.slug, name: x.short[lang], pax: x.pax, group: x.group, status: x.status, label: STATUS_LABEL[x.status][lang] }));
 const edges = EDGES.map((e) => [e.a, e.b]);
+/* details of every module for the panel: what it is, where it works, its real designed connections, its page */
+const MT = {
+  en: { scope: { company: 'Works company-wide: legal entities, units, sites', project: 'Works per project', hybrid: 'Works company-wide and per project or site' }, conns: 'Connections', none: 'No designed connection yet', page: 'Open the module page', pick: 'Select a module to see what it does and how it connects.', legendDev: 'In development', legendPlan: 'Planned', to: 'to', from: 'from',
+    org: { kicker: 'One enterprise model', title: 'Beyond a single project.', lead: 'PAX Core holds the whole organisation. Modules are switched on where they are needed: for a company, a legal entity, a site or plant, or a project.', core: 'PAX Core', coreSub: 'your company · users · roles · audit', le: 'Legal entities', leSub: 'companies of the group, each with its own books', ou: 'Organisation units', ouSub: 'departments and teams', op: 'Operational units', opSub: 'sites · factories · power plants · warehouses · branches', pf: 'Portfolios', pfSub: 'groups of projects or assets', pr: 'Projects', prSub: 'contracts, schedules, sites', mods: 'Modules', modsSub: 'activated per company, legal entity, operational unit or project' } },
+  fr: { scope: { company: 'À l’échelle de l’entreprise : entités, unités, sites', project: 'Par projet', hybrid: 'À l’échelle de l’entreprise et par projet ou site' }, conns: 'Connexions', none: 'Pas encore de connexion prévue', page: 'Ouvrir la page du module', pick: 'Sélectionnez un module pour voir ce qu’il fait et comment il se connecte.', legendDev: 'En développement', legendPlan: 'Planifié', to: 'vers', from: 'depuis',
+    org: { kicker: 'Un modèle d’entreprise', title: 'Au-delà d’un seul projet.', lead: 'PAX Core porte toute l’organisation. Les modules s’activent là où ils servent : une entreprise, une entité juridique, un site ou une usine, un projet.', core: 'PAX Core', coreSub: 'votre entreprise · utilisateurs · rôles · audit', le: 'Entités juridiques', leSub: 'sociétés du groupe, chacune avec sa comptabilité', ou: 'Unités d’organisation', ouSub: 'directions et équipes', op: 'Unités opérationnelles', opSub: 'chantiers · usines · centrales · entrepôts · agences', pf: 'Portefeuilles', pfSub: 'groupes de projets ou d’actifs', pr: 'Projets', prSub: 'contrats, plannings, chantiers', mods: 'Modules', modsSub: 'activés par entreprise, entité, unité opérationnelle ou projet' } },
+  fa: { scope: { company: 'در سطح شرکت: شخصیت‌های حقوقی، واحدها، سایت‌ها', project: 'برای هر پروژه', hybrid: 'در سطح شرکت و برای هر پروژه یا سایت' }, conns: 'اتصال‌ها', none: 'هنوز اتصالی طراحی نشده', page: 'صفحه‌ی ماژول', pick: 'یک ماژول را انتخاب کنید تا ببینید چه می‌کند و چطور وصل می‌شود.', legendDev: 'در حال توسعه', legendPlan: 'برنامه‌ریزی‌شده', to: 'به', from: 'از',
+    org: { kicker: 'یک مدل سازمانی', title: 'فراتر از یک پروژه.', lead: 'هسته‌ی PAX کل سازمان را نگه می‌دارد. ماژول‌ها همان‌جا که لازم‌اند روشن می‌شوند: برای شرکت، یک شخصیت حقوقی، یک سایت یا کارخانه، یا یک پروژه.', core: 'PAX Core', coreSub: 'شرکت شما · کاربران · نقش‌ها · ممیزی', le: 'شخصیت‌های حقوقی', leSub: 'شرکت‌های گروه، هر کدام با دفاتر خود', ou: 'واحدهای سازمانی', ouSub: 'معاونت‌ها و تیم‌ها', op: 'واحدهای عملیاتی', opSub: 'کارگاه · کارخانه · نیروگاه · انبار · شعبه', pf: 'سبدها', pfSub: 'گروه پروژه‌ها یا دارایی‌ها', pr: 'پروژه‌ها', prSub: 'قراردادها، برنامه‌ها، کارگاه‌ها', mods: 'ماژول‌ها', modsSub: 'فعال برای هر شرکت، شخصیت حقوقی، واحد عملیاتی یا پروژه' } },
+}[lang];
+const details = Object.fromEntries(PAX_MODULES.map((x) => [x.slug, {
+  pax: x.pax, d: x.descriptor[lang], c: x.claim[lang], s: x.status, sl: STATUS_LABEL[x.status][lang], sc: MT.scope[x.scope as 'company' | 'project' | 'hybrid'], href: path(lang, `modules/${x.slug}`),
+  e: EDGES.filter((e) => e.a === x.slug || e.b === x.slug).map((e) => ({ o: e.a === x.slug ? e.b : e.a, out: e.a === x.slug, t: e.text[lang] })),
+}]));
 const START = ['finance', 'project-controls', 'site'];
 const rows = [m.industries.list.slice(0, 3), m.industries.list.slice(3, 6), m.industries.list.slice(6)];
 ---
@@ -31,7 +44,7 @@ const rows = [m.industries.list.slice(0, 3), m.industries.list.slice(3, 6), m.in
 </section>
 
 <!-- 11 · Modules: interactive builder -->
-<section class="ch xm" id={ids.modules} data-chapter data-modules={JSON.stringify({ edges, start: START })}>
+<section class="ch xm" id={ids.modules} data-chapter data-modules={JSON.stringify({ edges, start: START, details, t: { conns: MT.conns, none: MT.none, page: MT.page, pick: MT.pick, to: MT.to, from: MT.from } })}>
   <div class="xm__in">
     <div class="xm__head">
       <p class="xp-kicker">{m.modules.kicker}</p>
@@ -52,14 +65,33 @@ const rows = [m.industries.list.slice(0, 3), m.industries.list.slice(3, 6), m.in
         <div class="xm__foot"><span class="xm__count" data-mcount aria-live="polite"></span><button type="button" class="xm__reset" data-mreset>{m.modules.reset}</button></div>
       </div>
       <div class="xm__viz">
-        <svg viewBox="0 0 600 600" aria-hidden="true" data-mviz>
-          <circle cx="300" cy="300" r="230" class="xm__orbit" />
+        <div class="xm__ring">
+        <svg viewBox="-80 0 760 600" aria-hidden="true" data-mviz>
+          <circle cx="300" cy="300" r="210" class="xm__orbit" />
           <g data-medges></g>
-          <circle cx="300" cy="300" r="74" class="xm__core" />
+          <circle cx="300" cy="300" r="70" class="xm__core" />
           <text x="300" y="296" class="xm__coret">{m.modules.core}</text>
           <g data-mnodes></g>
         </svg>
         <span class="xm__core-ico"><Layers className="size-5" /></span>
+        </div>
+        <p class="xm__legend"><span class="d"><i></i>{MT.legendDev}</span><span class="p"><i></i>{MT.legendPlan}</span></p>
+        <div class="xm__info" aria-live="polite" data-minfo><p class="xm__pick">{MT.pick}</p></div>
+      </div>
+    </div>
+
+    <div class="xo">
+      <p class="xp-kicker">{MT.org.kicker}</p>
+      <h3 class="xo__h">{MT.org.title}</h3>
+      <p class="xp-lead">{MT.org.lead}</p>
+      <div class="xo__map" role="list">
+        <div class="xo__core" role="listitem"><b>{MT.org.core}</b><span>{MT.org.coreSub}</span></div>
+        <div class="xo__cols">
+          <div class="xo__col"><div class="xo__n" role="listitem"><b>{MT.org.le}</b><span>{MT.org.leSub}</span></div><div class="xo__n xo__n--sub" role="listitem"><b>{MT.org.ou}</b><span>{MT.org.ouSub}</span></div></div>
+          <div class="xo__col"><div class="xo__n" role="listitem"><b>{MT.org.op}</b><span>{MT.org.opSub}</span></div></div>
+          <div class="xo__col"><div class="xo__n" role="listitem"><b>{MT.org.pf}</b><span>{MT.org.pfSub}</span></div><div class="xo__n xo__n--sub" role="listitem"><b>{MT.org.pr}</b><span>{MT.org.prSub}</span></div></div>
+        </div>
+        <div class="xo__mods" role="listitem"><b>{MT.org.mods}</b><span>{MT.org.modsSub}</span></div>
       </div>
     </div>
   </div>
@@ -140,6 +172,7 @@ const rows = [m.industries.list.slice(0, 3), m.industries.list.slice(3, 6), m.in
   .xm__count { color: var(--xp-beam); font-size: 14px; font-variant-numeric: tabular-nums; }
   .xm__reset { font: inherit; font-size: 13px; color: var(--xp-fg2); background: none; border: 1px solid #27272a; border-radius: 999px; padding: 5px 12px; cursor: pointer; }
   .xm__viz { position: relative; }
+  .xm__ring { position: relative; }
   .xm__viz svg { width: 100%; height: auto; overflow: visible; }
   .xm__orbit { fill: none; stroke: rgba(45, 212, 191, .25); stroke-dasharray: 3 6; }
   .xm__core { fill: #0b1513; stroke: #22a690; stroke-width: 2; filter: drop-shadow(0 0 18px rgba(45, 212, 191, .35)); }
@@ -148,8 +181,46 @@ const rows = [m.industries.list.slice(0, 3), m.industries.list.slice(3, 6), m.in
   :global(.xm__spoke) { stroke: rgba(45, 212, 191, .4); stroke-width: 1.2; }
   :global(.xm__edge) { fill: none; stroke: #2dd4bf; stroke-width: 2; filter: drop-shadow(0 0 5px rgba(45, 212, 191, .7)); stroke-dasharray: 1; stroke-dashoffset: 1; animation: xm-draw .9s var(--xp-ease) forwards; }
   :global(.xm__node) { animation: xm-in .5s var(--xp-ease) both; }
-  :global(.xm__node rect) { fill: #111113; stroke: #1d4a42; }
-  :global(.xm__node text) { fill: #fafafa; font-size: 13px; text-anchor: middle; dominant-baseline: middle; }
+  :global(.xm__node circle) { fill: #0e2622; stroke: #2dd4bf; stroke-width: 2; }
+  :global(.xm__node.is-planned circle) { fill: #0b0d0e; stroke: #8b8b93; stroke-dasharray: 3 3; }
+  :global(.xm__node.is-focus circle) { fill: #2dd4bf; }
+  :global(.xm__node text) { fill: #e4e4e7; font-size: 14px; dominant-baseline: middle; }
+  :global(.xm__node.is-planned text) { fill: #a1a1aa; }
+  :global(.xm__node.is-focus text) { fill: #fff; font-weight: 600; }
+  :global(.xm__edge.is-dim) { opacity: .18; }
+  :global(.xm__edge.is-hot) { stroke-width: 3; }
+  .xm__legend { display: flex; justify-content: center; gap: 18px; margin: 4px 0 0; font-size: 12px; color: #a1a1aa; }
+  .xm__legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-inline-end: 6px; vertical-align: -1px; }
+  .xm__legend .d i { background: #0e2622; border: 2px solid #2dd4bf; } .xm__legend .p i { border: 2px dashed #8b8b93; }
+  .xm__info { margin-top: 14px; border: 1px solid var(--xp-line); border-radius: 14px; background: #0a0e10; padding: 16px 18px; min-height: 120px; font-size: 14px; color: #d4d4d8; }
+  .xm__info :global(.xm__pick) { margin: 0; color: #a1a1aa; }
+  .xm__info :global(.xm__i-top) { margin: 0; display: flex; align-items: baseline; gap: 10px; } .xm__info :global(.xm__i-top b) { font-size: 17px; color: #fafafa; }
+  .xm__info :global(small) { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #0e2622; color: #5eead4; }
+  .xm__info :global(small[data-s="planned"]) { background: #18181b; color: #a1a1aa; border: 1px dashed #52525b; }
+  .xm__info :global(.xm__i-d) { margin: 6px 0 0; color: #a1a1aa; font-size: 13px; } .xm__info :global(.xm__i-c) { margin: 10px 0 0; line-height: 1.55; }
+  .xm__info :global(h4) { margin: 14px 0 6px; font-size: 12px; font-weight: 500; color: #a1a1aa; }
+  .xm__info :global(ul) { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .xm__info :global(li) { display: grid; gap: 2px; padding: 8px 10px; border-radius: 8px; background: #101517; border: 1px solid #1a1f21; font-size: 13px; }
+  .xm__info :global(li.on) { border-color: #1d4a42; } .xm__info :global(li b) { font-weight: 500; color: #e4e4e7; } .xm__info :global(li span) { color: #a1a1aa; }
+  .xm__info :global(a) { display: inline-block; margin-top: 14px; color: #5eead4; font-weight: 500; text-decoration: none; padding: 6px 0; } .xm__info :global(a:hover) { text-decoration: underline; }
+  .xm__info :global(a:focus-visible) { outline: 2px solid var(--xp-beam); outline-offset: 2px; border-radius: 4px; }
+  /* the enterprise model: one core, three branches, modules activated at any level (company-core tables) */
+  .xo { margin-top: 12vh; max-width: 1100px; }
+  .xo__h { margin: 10px 0 0; font-size: clamp(26px, 2.8vw, 42px); font-weight: 600; letter-spacing: -.03em; color: var(--xp-fg); }
+  [dir="rtl"] .xo__h { letter-spacing: 0; }
+  .xo .xp-lead { margin-top: 14px; }
+  .xo__map { margin-top: 36px; display: grid; gap: 28px; position: relative; }
+  .xo__core, .xo__n, .xo__mods { display: grid; gap: 4px; padding: 14px 16px; border-radius: 12px; border: 1px solid #27272a; background: #0b0f11; position: relative; }
+  .xo__core { justify-self: center; min-width: min(420px, 100%); text-align: center; border-color: #22a690; background: #0b1513; }
+  .xo__core b, .xo__n b, .xo__mods b { color: #fafafa; font-size: 15px; font-weight: 600; } .xo__core span, .xo__n span, .xo__mods span { color: #a1a1aa; font-size: 13px; line-height: 1.45; }
+  .xo__cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; position: relative; }
+  .xo__cols::before { content: ''; position: absolute; top: -28px; left: 16.6%; right: 16.6%; height: 14px; border: 1px solid #2c4a45; border-bottom: 0; border-radius: 8px 8px 0 0; }
+  .xo__cols::after { content: ''; position: absolute; top: -28px; left: 50%; height: 14px; border-left: 1px solid #2c4a45; }
+  .xo__col { display: grid; gap: 12px; align-content: start; position: relative; }
+  .xo__col::before { content: ''; position: absolute; top: -14px; left: 50%; height: 14px; border-left: 1px solid #2c4a45; }
+  .xo__n--sub { margin-inline-start: 18px; } .xo__n--sub::before { content: ''; position: absolute; top: -13px; inset-inline-start: 14px; height: 13px; border-inline-start: 1px solid #2c4a45; }
+  .xo__mods { border-style: dashed; border-color: #2c4a45; text-align: center; }
+  @media (max-width: 760px) { .xo__cols { grid-template-columns: 1fr; } .xo__cols::before, .xo__cols::after, .xo__col::before { display: none; } }
   @keyframes xm-draw { to { stroke-dashoffset: 0; } }
   @keyframes xm-in { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
   /* Industries */
@@ -200,32 +271,57 @@ const rows = [m.industries.list.slice(0, 3), m.industries.list.slice(3, 6), m.in
     const fmt = (m: number, c: number) => lang === 'fa' ? `${m.toLocaleString('fa-IR')} ماژول · ${c.toLocaleString('fa-IR')} اتصال`
       : lang === 'fr' ? `${m} module${m > 1 ? 's' : ''} · ${c} connexion${c > 1 ? 's' : ''}` : `${m} module${m === 1 ? '' : 's'} · ${c} connection${c === 1 ? '' : 's'}`;
     const NS = 'http://www.w3.org/2000/svg';
+    type D = { pax: string; d: string; c: string; s: string; sl: string; sc: string; href: string; e: { o: string; out: boolean; t: string }[] };
+    const { details, t } = JSON.parse(sec.dataset.modules!) as { details: Record<string, D>; t: Record<string, string> };
+    const info = sec.querySelector<HTMLElement>('[data-minfo]')!;
+    const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+    let focus: string | null = null;
+    /* nodes sit on two side arcs (never at the top or bottom), labels outside the ring: readable up to all 20 modules */
+    const place = (sel: string[]) => {
+      const right = sel.filter((_, i) => i % 2 === 0), left = sel.filter((_, i) => i % 2 === 1);
+      const pos = new Map<string, { x: number; y: number; side: 1 | -1 }>();
+      const arc = (list: string[], side: 1 | -1) => list.forEach((s, i) => {
+        const a = list.length === 1 ? 0 : (-62 + (124 * i) / (list.length - 1)) * (Math.PI / 180);
+        pos.set(s, { x: 300 + side * 210 * Math.cos(a), y: 300 + 210 * Math.sin(a), side });
+      });
+      arc(right, 1); arc(left, -1);
+      return pos;
+    };
+    const showInfo = () => {
+      if (!focus) { info.innerHTML = `<p class="xm__pick">${esc(t.pick)}</p>`; return; }
+      const d = details[focus];
+      const on = new Set(chips.filter((c) => c.getAttribute('aria-pressed') === 'true').map((c) => c.dataset.mod!));
+      const conns = d.e.length ? `<ul>${d.e.map((e) => `<li class="${on.has(e.o) ? 'on' : ''}"><b>${esc(e.out ? t.to : t.from)} ${esc(name(e.o))}</b><span>${esc(e.t)}</span></li>`).join('')}</ul>` : `<p class="xm__pick">${esc(t.none)}</p>`;
+      info.innerHTML = `<p class="xm__i-top"><b lang="en">${esc(d.pax)}</b><small data-s="${esc(d.s)}">${esc(d.sl)}</small></p><p class="xm__i-d">${esc(d.d)} · ${esc(d.sc)}</p><p class="xm__i-c">${esc(d.c)}</p><h4>${esc(t.conns)}</h4>${conns}<a href="${esc(d.href)}">${esc(t.page)} →</a>`;
+    };
     const render = () => {
       const sel = chips.filter((c) => c.getAttribute('aria-pressed') === 'true').map((c) => c.dataset.mod!);
-      const pos = new Map(sel.map((s, i) => { const a = (i / Math.max(1, sel.length)) * Math.PI * 2 - Math.PI / 2; return [s, [300 + 230 * Math.cos(a), 300 + 230 * Math.sin(a)]]; }));
+      if (focus && !sel.includes(focus)) focus = sel.at(-1) ?? null;
+      const pos = place(sel);
       gE.replaceChildren(); gN.replaceChildren();
       let count = 0;
-      for (const s of sel) { const [x, y] = pos.get(s)!; const l = document.createElementNS(NS, 'line'); l.setAttribute('x1', '300'); l.setAttribute('y1', '300'); l.setAttribute('x2', String(x)); l.setAttribute('y2', String(y)); l.setAttribute('class', 'xm__spoke'); gE.append(l); }
+      for (const s of sel) { const { x, y } = pos.get(s)!; const l = document.createElementNS(NS, 'line'); l.setAttribute('x1', '300'); l.setAttribute('y1', '300'); l.setAttribute('x2', String(x)); l.setAttribute('y2', String(y)); l.setAttribute('class', 'xm__spoke'); gE.append(l); }
       for (const [a, b] of edges) {
         if (!pos.has(a) || !pos.has(b)) continue;
         count++;
-        const [x1, y1] = pos.get(a)!; const [x2, y2] = pos.get(b)!;
+        const A = pos.get(a)!, B = pos.get(b)!;
         const p = document.createElementNS(NS, 'path');
-        p.setAttribute('d', `M${x1} ${y1} Q${300 + ((x1 + x2) / 2 - 300) * 0.3} ${300 + ((y1 + y2) / 2 - 300) * 0.3} ${x2} ${y2}`);
-        p.setAttribute('pathLength', '1'); p.setAttribute('class', 'xm__edge'); gE.append(p);
+        p.setAttribute('d', `M${A.x} ${A.y} Q${300 + ((A.x + B.x) / 2 - 300) * 0.25} ${300 + ((A.y + B.y) / 2 - 300) * 0.25} ${B.x} ${B.y}`);
+        p.setAttribute('pathLength', '1'); p.setAttribute('class', `xm__edge${focus && (a === focus || b === focus) ? ' is-hot' : focus ? ' is-dim' : ''}`); gE.append(p);
       }
       for (const s of sel) {
-        const [x, y] = pos.get(s)!;
-        const g = document.createElementNS(NS, 'g'); g.setAttribute('class', 'xm__node'); g.style.transformOrigin = `${x}px ${y}px`;
-        const label = name(s); const w = Math.max(70, label.length * 8 + 24);
-        const r = document.createElementNS(NS, 'rect'); r.setAttribute('x', String(x - w / 2)); r.setAttribute('y', String(y - 17)); r.setAttribute('width', String(w)); r.setAttribute('height', '34'); r.setAttribute('rx', '9');
-        const t = document.createElementNS(NS, 'text'); t.setAttribute('x', String(x)); t.setAttribute('y', String(y + 1)); t.textContent = label;
-        g.append(r, t); gN.append(g);
+        const { x, y, side } = pos.get(s)!;
+        const g = document.createElementNS(NS, 'g');
+        g.setAttribute('class', `xm__node${details[s].s === 'planned' ? ' is-planned' : ''}${s === focus ? ' is-focus' : ''}`); g.style.transformOrigin = `${x}px ${y}px`;
+        const c = document.createElementNS(NS, 'circle'); c.setAttribute('cx', String(x)); c.setAttribute('cy', String(y)); c.setAttribute('r', s === focus ? '9' : '7');
+        const tx = document.createElementNS(NS, 'text'); tx.setAttribute('x', String(x + side * 16)); tx.setAttribute('y', String(y + 1)); tx.setAttribute('text-anchor', side === 1 ? 'start' : 'end'); tx.textContent = name(s);
+        g.append(c, tx); gN.append(g);
       }
       out.textContent = fmt(sel.length, count);
+      showInfo();
     };
-    chips.forEach((c) => c.addEventListener('click', () => { c.setAttribute('aria-pressed', c.getAttribute('aria-pressed') === 'true' ? 'false' : 'true'); render(); }));
-    sec.querySelector('[data-mreset]')!.addEventListener('click', () => { chips.forEach((c) => c.setAttribute('aria-pressed', start.includes(c.dataset.mod!) ? 'true' : 'false')); render(); });
+    chips.forEach((c) => c.addEventListener('click', () => { const on = c.getAttribute('aria-pressed') !== 'true'; c.setAttribute('aria-pressed', String(on)); if (on) focus = c.dataset.mod!; render(); }));
+    sec.querySelector('[data-mreset]')!.addEventListener('click', () => { chips.forEach((c) => c.setAttribute('aria-pressed', start.includes(c.dataset.mod!) ? 'true' : 'false')); focus = null; render(); });
     render();
   }
 </script>

@@ -146,3 +146,32 @@ test('interactive schedule: outline levels, expand/collapse, select an activity,
   await expect(info).toContainText('Select an activity');
   expect(await visibleRows()).toBe(l2);
 });
+
+/* Website audit §10: modules individually selectable, true status, real designed connections, link to the module page;
+   the enterprise model (company-core) shown beyond projects. */
+test('modules: select one to see its status, scope, real connections and page; planned modules look planned', async ({ page }) => {
+  await page.goto('/en/');
+  const sec = page.locator('#xp-modules');
+  await sec.scrollIntoViewIfNeeded();
+  await sec.locator('[data-mod="procurement"]').click();
+  const info = sec.locator('[data-minfo]');
+  await expect(info).toContainText('PAX Procurement');
+  await expect(info).toContainText('In development');
+  await expect(info).toContainText('to Finance');
+  await expect(info.getByRole('link', { name: /Open the module page/ })).toHaveAttribute('href', '/en/modules/procurement/');
+  await sec.locator('[data-mod="risk"]').click();
+  await expect(info).toContainText('PAX Risk');
+  await expect(info.locator('small[data-s="planned"]')).toHaveText('Planned');
+  await expect(sec.locator('.xm__node.is-planned')).toHaveCount(1);
+  await expect(sec.locator('.xm__node.is-focus text')).toHaveText('Risk');
+  // labels never overlap, even with every module on
+  const off = await sec.locator('[data-mod][aria-pressed="false"]').evaluateAll((cs) => cs.map((c) => (c as HTMLElement).dataset.mod!));
+  for (const slug of off) await sec.locator(`[data-mod="${slug}"]`).click();
+  const boxes = await sec.locator('.xm__node text').evaluateAll((ts) => ts.map((t) => t.getBoundingClientRect()).map((r) => [r.left, r.top, r.right, r.bottom]));
+  expect(boxes.length).toBe(20);
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+    const [a, b] = [boxes[i], boxes[j]];
+    expect(a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3], `labels ${i} and ${j} overlap`).toBe(false);
+  }
+  await expect(page.locator('.xo')).toContainText('Operational units');
+});
