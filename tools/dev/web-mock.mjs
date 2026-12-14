@@ -255,13 +255,13 @@ const CON_A = 'c0000000-0000-7000-8000-0000000000a1';
 const CON_RES1 = { lines: [{ code: 'A', done: '150', amount: '1500', previous: '0', current: '1500', over: false }], gross: { cumulative: '1500', previous: '0', current: '1500' },
   deductions: [['RET', 'retention', '150'], ['INS', 'insurance', '75'], ['ADV', 'advance', '300'], ['WHT', 'wht', '45'], ['VAT', 'vat', '150']].map(([code, kind, a]) => ({ code, kind, cumulative: a, previous: '0', current: a })), net: '1080' };
 const CON_LINKS0 = () => [{ itemCode: 'A', workItemId: 'wk-conc', componentIds: null, placeIds: null, factor: '25', shares: null }];
-let conLinks = CON_LINKS0(); let conLastLinks = null; let conDir = 'client'; let conClient = null; let conDisputes = [];
+let conLinks = CON_LINKS0(); let conLastLinks = null; let conDir = 'client'; let conClient = null; let conDisputes = []; let conMethod = 'billing'; let conPositions = []; let conLastPosition = null;
 const conContract = () => ({ id: CON_A, code: 'C-A', title: 'قرارداد اصلی ساختمان', direction: conDir, kind: 'unit-price', state: 'signed', legalEntityId: 'le1', projectId: P1, partyCode: 'EMP-1', partyName: 'کارفرمای نمونه', currency: 'IRR',
   initialAmount: '10000', startsOn: '2026-05-01', endsOn: null, signedOn: '2026-05-01', allowancePct: '0', version: 4, pricesHidden: false, decimals: 0, booksConnected: true, ceiling: '10000', certifiedToDate: '1500', remaining: '8500',
   deductionsToDate: CON_RES1.deductions.map((d) => ({ code: d.code, kind: d.kind, amount: d.cumulative })),
   items: [{ id: 'i1', code: 'A', description: 'بتن‌ریزی', unit: 'm3', quantity: '1000', unitPrice: '10', lumpSum: false, payRule: 'measured', fromRevision: false, doneToDate: '150', amountToDate: '1500' }],
   rules: [{ code: 'RET', kind: 'retention', ratePct: '10', cap: null }, { code: 'INS', kind: 'insurance', ratePct: '5', cap: null }, { code: 'ADV', kind: 'advance', ratePct: '20', cap: '2000' }, { code: 'WHT', kind: 'wht', ratePct: '3', cap: null }, { code: 'VAT', kind: 'vat', ratePct: '10', cap: null }],
-  revisions: [], disputes: conDisputes,
+  revisions: [], disputes: conDisputes, revenueMethod: conMethod, positions: conPositions,
   certificates: [
     { id: 'cert-1', number: 1, periodEnd: '2026-06-30', state: 'approved', claimRef: null, clientLines: conClient?.lines ?? null, clientRef: conClient?.ref ?? null, siteSnapshot: { asOf: '2026-06-30', at: '2026-07-02T08:00:00Z', hash: 'a'.repeat(64), lines: [{ code: 'A', rule: 'measured', quantity: '150', waitingAcceptance: 0, issues: [] }] }, lines: [{ code: 'A', done: '150' }], grossToDate: '1500', net: '1080', voucherId: 'v-con-1', version: 3, preparedByMe: false, decisionNote: null },
     { id: 'cert-2', number: 2, periodEnd: '2026-07-31', state: 'draft', claimRef: null, lines: [{ code: 'A', done: '400' }], grossToDate: null, net: null, voucherId: null, version: 1, preparedByMe: true, decisionNote: null },
@@ -354,7 +354,11 @@ const routes = [
   ['GET', /^\/contracts\/c0000000-0000-7000-8000-0000000000a1\/links$/, () => [200, { works: [{ id: 'wk-conc', number: 'C-01', title: 'بتن فونداسیون‌ها', places: 20, parts: [{ id: 'pp1', code: 'POUR', name: 'بتن‌ریزی', holdPoint: true }] }], links: conLinks, can: { manage: true } }]],
   ['PUT', /^\/contracts\/c0000000-0000-7000-8000-0000000000a1\/links$/, (_u, raw) => { conLastLinks = JSON.parse(raw || '{}'); conLinks = conLastLinks.links ?? conLinks; return [204, null]; }],
   ['GET', /^\/__mock\/con-last-links$/, () => [200, conLastLinks ?? {}]],
-  ['POST', /^\/__e2e\/con-reset$/, () => { conLastLinks = null; conLinks = CON_LINKS0(); conDir = 'client'; conClient = null; conDisputes = []; return [204, null]; }],
+  /* F-11b §4.4: the revenue method and the period's position */
+  ['PUT', /^\/contracts\/c0000000-0000-7000-8000-0000000000a1\/revenue-method$/, (_u, raw) => { conMethod = JSON.parse(raw || '{}').method; return [200, { ok: true }]; }],
+  ['POST', /^\/contracts\/c0000000-0000-7000-8000-0000000000a1\/positions$/, (_u, raw) => { conLastPosition = JSON.parse(raw || '{}'); conPositions = [...conPositions, { periodEnd: conLastPosition.periodEnd, asset: '0', liability: '400', voucherId: 'v-pos' }]; return [200, { asset: '0', liability: '400', change: '-400', voucherId: 'v-pos', booksConnected: true }]; }],
+  ['GET', /^\/__mock\/con-last-position$/, () => [200, conLastPosition ?? {}]],
+  ['POST', /^\/__e2e\/con-reset$/, () => { conLastLinks = null; conLinks = CON_LINKS0(); conDir = 'client'; conClient = null; conDisputes = []; conMethod = 'billing'; conPositions = []; conLastPosition = null; return [204, null]; }],
   ['POST', /^\/contracts\/certificates\/cert-1\/client-decision$/, (_u, raw) => { conClient = JSON.parse(raw || '{}'); conDisputes = (conClient.lines ?? []).filter((l) => Number(l.certified) < 150).map((l) => ({ id: 'dsp-1', certificateId: 'cert-1', itemCode: l.code, claimed: '150', certified: l.certified, amount: String((150 - Number(l.certified)) * 10), reason: l.reason, state: 'open', resolution: null })); return [200, { voucherId: 'v-con-k', correction: String(-(150 - Number(conClient.lines[0].certified)) * 10), booksConnected: true }]; }],
   ['GET', /^\/__mock\/con-client$/, () => [200, conClient ?? {}]],
   ['POST', /^\/contracts\/disputes\/dsp-1\/settle$/, (_u, raw) => { const b = JSON.parse(raw || '{}'); conDisputes = conDisputes.map((d) => ({ ...d, state: b.state, resolution: b.resolution })); return [204, null]; }],

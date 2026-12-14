@@ -31,6 +31,7 @@ interface Contract {
   initialAmount: string; startsOn: string | null; endsOn: string | null; signedOn: string | null; allowancePct: string; version: number; pricesHidden: boolean; decimals: number; booksConnected: boolean;
   ceiling: string; certifiedToDate: string; remaining: string; deductionsToDate: { code: string; kind: DeductionKind; amount: string }[];
   items: Item[]; rules: Rule[]; revisions: Revision[]; certificates: Cert[]; disputes?: Dispute[];
+  revenueMethod?: 'billing' | 'output'; positions?: { periodEnd: string; asset: string; liability: string; voucherId: string | null }[];
   can: { manage: boolean; revise: boolean; approveRevision: boolean; prepare: boolean; approve: boolean; rules: boolean };
 }
 
@@ -414,8 +415,40 @@ function ReconcilePanel({ c }: { c: Contract }) {
           {!d.complete && <span className="text-xs text-fg-2" data-recon-partial>{R.partial}</span>}
           {d.pending && <span className="text-xs text-fg-2" data-recon-pending>{fill(R.pending, { n: fmt.num(d.pending.number), a: d.pending.amount === null ? '—' : fmt.dec(d.pending.amount), c: c.currency })}</span>}
         </div>
+        {c.direction === 'client' && <PositionBar c={c} />}
       </Panel>
     </div>)}</Loaded>;
+}
+/* F-11b §4.4: how revenue is recognised (the accountant's choice; fixed once a position is booked) and, with the output
+   method, the period's contract position booked by its change only */
+function PositionBar({ c }: { c: Contract }) {
+  const { t, fmt } = useT();
+  const R = t.con.recon;
+  const toast = useToast();
+  const method = c.revenueMethod ?? 'billing';
+  const booked = c.positions ?? [];
+  const [end, setEnd] = useState(() => new Date().toISOString().slice(0, 10));
+  const [open, setOpen] = useState(false);
+  const setMethod = async (m: 'billing' | 'output') => {
+    try { await api('PUT', `/contracts/${c.id}/revenue-method`, { body: { method: m, expectedVersion: c.version } }); invalidate('contracts'); toast(t.common.saved); }
+    catch (z) { const msg = errorText(t, z); if (msg) toast(msg, 'danger'); }
+  };
+  const last = booked[booked.length - 1];
+  return (
+    <div className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-3 text-sm" data-position-bar>
+      <span className="text-fg-2">{R.method}</span>
+      {c.can.approve && !booked.length
+        ? <span data-revenue-method><Segmented value={method} onChange={(v) => void setMethod(v as 'billing' | 'output')} options={[{ value: 'billing', label: R.methods.billing }, { value: 'output', label: R.methods.output }]} ariaLabel={R.method} /></span>
+        : <span data-revenue-method-fixed><Badge tone="neutral">{R.methods[method]}</Badge></span>}
+      {last && <span className="text-xs text-fg-2" data-position-last>{fill(R.lastBooked, { d: fmt.date(last.periodEnd) })}</span>}
+      {method === 'output' && c.can.approve && <Button size="sm" variant="secondary" className="ms-auto" onClick={() => setOpen(true)} data-book-position>{R.book}</Button>}
+      {open && <FormDialog open onOpenChange={setOpen} title={R.book} submitLabel={R.book} canSubmit={!!end}
+        onSubmit={async () => { try { const x = await api<{ change: string; voucherId: string | null }>('POST', `/contracts/${c.id}/positions`, { body: { periodEnd: end } }); invalidate('contracts'); setOpen(false); toast(fill(R.booked, { a: fmt.dec(x.change), c: c.currency })); } catch (z) { const msg = errorText(t, z); if (msg) toast(msg, 'danger'); } }}>
+        <p className="text-xs text-fg-2">{R.bookHelp}</p>
+        <label className="grid gap-1 text-sm">{R.periodEnd}<input type="date" className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm" value={end} onChange={(z) => setEnd(z.target.value)} aria-label={R.periodEnd} dir="ltr" data-position-end /></label>
+      </FormDialog>}
+    </div>
+  );
 }
 function DisputesPanel({ c }: { c: Contract }) {
   const { t, fmt } = useT();

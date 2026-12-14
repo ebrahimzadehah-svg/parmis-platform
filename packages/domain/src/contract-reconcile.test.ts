@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { positionChange, reconcileContract as reconcile } from './contract-reconcile';
+import { positionChange, positionRoles, reconcileContract as reconcile } from './contract-reconcile';
 
 describe('reconciling the four numbers of a contract (F-11b)', () => {
   it('§7.4 EPC: A 175,000 (budget weights), claimed 175,000, certified 162,500 → client cut 12,500 and a contract asset of 12,500', () => {
@@ -23,5 +23,20 @@ describe('reconciling the four numbers of a contract (F-11b)', () => {
     const p2 = reconcile({ physical: '150000', billable: '0', claimed: '0', certified: '170000' });
     expect(positionChange(p1, null)).toBe('20000');
     expect(positionChange(p2, p1)).toBe('-40000');
+  });
+});
+
+describe('the voucher of the position (F-11b §4.4)', () => {
+  const bal = (l: { debit: string; credit: string }[]) => l.reduce((t, x) => t + Number(x.debit) - Number(x.credit), 0);
+  it('a first asset of 20,000: Dr contract asset / Cr revenue', () => {
+    expect(positionRoles(null, { contractAsset: '20000', contractLiability: '0' })).toEqual([{ role: 'contract-asset', debit: '20000', credit: '0' }, { role: 'contract-revenue', debit: '0', credit: '20000' }]);
+  });
+  it('from an asset of 20,000 to a liability of 30,000: Cr asset 20,000, Cr liability 30,000, Dr revenue 50,000 (balanced)', () => {
+    const l = positionRoles({ contractAsset: '20000', contractLiability: '0' }, { contractAsset: '0', contractLiability: '30000' });
+    expect(l).toEqual([{ role: 'contract-asset', debit: '0', credit: '20000' }, { role: 'contract-liability', debit: '0', credit: '30000' }, { role: 'contract-revenue', debit: '50000', credit: '0' }]);
+    expect(bal(l)).toBe(0);
+  });
+  it('no change, no lines', () => {
+    expect(positionRoles({ contractAsset: '5', contractLiability: '0' }, { contractAsset: '5', contractLiability: '0' })).toEqual([]);
   });
 });

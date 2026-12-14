@@ -53,6 +53,10 @@ export class ContractsController {
   clientDecision(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ lines: z.array(z.strictObject({ code, certified: dec, reason: z.string().trim().max(1000).nullable().optional() })).min(1).max(5000), ref: z.string().trim().min(1).max(120), expectedVersion: version }))) b: { lines: { code: string; certified: string; reason?: string | null }[]; ref: string; expectedVersion: number }) { return this.contracts.clientDecision(ctx, id, b); }
   @Post('disputes/:id/settle') @Authenticated() @HttpCode(204)
   async settle(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ state: z.enum(['resolved', 'withdrawn']), resolution: z.string().trim().min(3).max(1000) }))) b: { state: 'resolved' | 'withdrawn'; resolution: string }) { await this.contracts.settleDispute(ctx, id, b); }
+  @Put(':id/revenue-method') @Authenticated()
+  revenueMethod(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ method: z.enum(['billing', 'output']), expectedVersion: version }))) b: { method: 'billing' | 'output'; expectedVersion: number }) { return this.contracts.setRevenueMethod(ctx, id, b); }
+  @Post(':id/positions') @Authenticated()
+  bookPosition(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ periodEnd: date }))) b: { periodEnd: string }) { return this.contracts.bookPosition(ctx, id, b); }
   @Get(':id/links') @Authenticated()
   links(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.contracts.links(ctx, id); }
   @Put(':id/links') @Authenticated() @HttpCode(204)

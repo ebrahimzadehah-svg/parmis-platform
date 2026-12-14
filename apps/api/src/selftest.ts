@@ -2889,6 +2889,23 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       record('contracts F-11b: the contract\'s four numbers: physical at contract price 50 (terminations 40, purlins 10), billable 50, nothing claimed or certified while the certificate is only submitted (its 50 shown in flight, audit RC-04): a contract asset of 50, nothing billed ahead of the work',
         rc.complete && rc.total.physical === '50' && rc.pending?.amount === '50' && rc.unlinked.certified === '0' && rc.total.billable === '50' && rc.total.certified === '0' && rc.total.contractAsset === '50' && rc.total.overBilled === '0' && rc.lines.find((l) => l.code === 'T')?.physical === '40',
         JSON.stringify(rc));
+      /* F-11b §4.4: the output method books the period's contract position: an asset of 50 the first time (only the change goes
+         on the voucher), once per period; the method is the client contracts' and stays once a position is booked */
+      const todayIso = new Date().toISOString().slice(0, 10);
+      /* the choice and the booking need the right to approve: the planner (contracts engineer) is refused */
+      const byPlanner = await slug(con.setRevenueMethod(ctxOf(planner), cq, { method: 'output', expectedVersion: await cqv() }));
+      await company.assignRole(sys, { membershipId: mid(sup), roleKey: 'contracts-manager', scope: { type: 'project', id: pA }, reason: 'selftest' } as never, admin);
+      const notOutput = await slug(con.bookPosition(ctxOf(sup), cq, { periodEnd: todayIso }));
+      await con.setRevenueMethod(ctxOf(sup), cq, { method: 'output', expectedVersion: await cqv() });
+      const subOutput = await slug(con.setRevenueMethod(ctxOf(sup), cs, { method: 'output', expectedVersion: (await con.get(ctxOf(planner), cs)).version }));
+      const future = await slug(con.bookPosition(ctxOf(sup), cq, { periodEnd: '2099-12-31' }));
+      const pos = await con.bookPosition(ctxOf(sup), cq, { periodEnd: todayIso });
+      const again = await slug(con.bookPosition(ctxOf(sup), cq, { periodEnd: todayIso }));
+      const back = await slug(con.setRevenueMethod(ctxOf(sup), cq, { method: 'billing', expectedVersion: await cqv() }));
+      const gPos = await con.get(ctxOf(planner), cq);
+      record('contracts F-11b: the output method books the contract position of a period: an asset of 50 the first time (its change 50), once per period, never a period not ended; only a contract with the client takes the method, which stays once a position is booked',
+        byPlanner === 'permission-denied' && notOutput === 'not-output-method' && subOutput === 'validation' && future === 'validation' && pos.asset === '50' && pos.change === '50' && again === 'period-booked' && back === 'positions-booked' && gPos.revenueMethod === 'output' && gPos.positions.length === 1 && gPos.positions[0]!.asset === '50',
+        JSON.stringify({ byPlanner, notOutput, subOutput, future, pos, again, back, positions: gPos.positions }));
       record('contracts F-11b: a submitted certificate keeps its site column frozen as of its period end, with a hash', !!snapC && snapC.asOf === '2099-12-31' && snapC.lines.find((l) => l.code === 'T')?.quantity === '4' && /^[0-9a-f]{64}$/.test(snapC.hash), JSON.stringify(snapC));
       record('contracts F-11b-0: lines bill from the site: terminations unit-complete 4 (the fifth waits for acceptance), purlins measured 2; nothing before the day was reported; a period ending before the acceptance bills no terminations (5 waiting) but the purlins (no hold); one part at one place is billed by one line only',
         twice === 'cell-twice' && ln(sq, 'T')?.quantity === '4' && ln(sq, 'T')?.waitingAcceptance === 1 && ln(sq, 'R')?.quantity === '2' && ln(sqEarly, 'T')?.quantity === '0' && ln(sqEarly, 'R')?.quantity === '0' && ln(sqMid, 'T')?.quantity === '0' && ln(sqMid, 'T')?.waitingAcceptance === 5 && ln(sqMid, 'R')?.quantity === '2',

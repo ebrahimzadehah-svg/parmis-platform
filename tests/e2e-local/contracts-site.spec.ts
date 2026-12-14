@@ -111,3 +111,20 @@ test('F-11b: the Site tab shows the four numbers; billing ahead of the work is a
   await expect(r.locator('[data-asset]')).toHaveCount(0);
   await expect(r.locator('[data-recon-partial]')).toBeVisible();
 });
+
+test('F-11b: the output method books the period\'s position; once booked, the method is fixed', async ({ page, request }) => {
+  await request.post(`${MOCK}/v1/__e2e/con-reset`);
+  await page.goto(`/?lang=en#/contracts/${CA}`);
+  await page.getByRole('radio', { name: 'Site' }).click();
+  const bar = page.locator('[data-position-bar]');
+  await expect(bar.locator('[data-book-position]')).toHaveCount(0);
+  await bar.getByRole('radio', { name: 'by work done (output method)' }).click();
+  await expect(bar.locator('[data-book-position]')).toBeVisible();
+  await bar.locator('[data-book-position]').click();
+  await page.locator('[data-position-end]').fill('2026-07-31');
+  await page.getByRole('dialog').getByRole('button', { name: 'Book the period\'s position' }).click();
+  await expect.poll(async () => (await (await request.get(`${MOCK}/v1/__mock/con-last-position`)).json())).toEqual({ periodEnd: '2026-07-31' });
+  await expect(bar.locator('[data-position-last]')).toContainText('2026');
+  await expect(bar.locator('[data-revenue-method-fixed]')).toContainText('output method');
+  await expect(bar.locator('[data-revenue-method]')).toHaveCount(0);
+});

@@ -9,7 +9,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { billable, cellKey, reconcileContract, workCredit, type ContractReconciled, certifyIssue, type PayRule, certificate, certificateRoles, contractCeiling, projectDetailCode, ruleIssue, type CertificateLine, type CertificateResult, type ContractDirection, type ContractItem, type ContractKind, type DeductionKind, type DeductionRule } from '@pax/domain';
+import { billable, cellKey, positionRoles, reconcileContract, workCredit, type ContractReconciled, certifyIssue, type PayRule, certificate, certificateRoles, contractCeiling, projectDetailCode, ruleIssue, type CertificateLine, type CertificateResult, type ContractDirection, type ContractItem, type ContractKind, type DeductionKind, type DeductionRule } from '@pax/domain';
 import { hasEntitlement, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -515,6 +515,59 @@ export class ContractsService {
     });
   }
   /* a dispute closed: resolved (a later certificate carries what was agreed) or withdrawn (we accept the cut) */
+  /** F-11b §4.4: how the contract's revenue is recognised, the company accountant's choice: 'billing' (with each
+      certificate) or 'output' (plus the contract asset or liability each period). Fixed once a position is booked. */
+  async setRevenueMethod(ctx: RequestContext, id: string, b: { method: 'billing' | 'output'; expectedVersion: number }) {
+    const { c, r } = await this.contractRights(ctx, id);
+    if (!r.approve) throw denied('Choosing how revenue is recognised needs the right to approve');
+    if (b.method === 'output' && c.direction !== 'client') throw invalid('method', 'client-only', 'The output method is for contracts with the client');
+    const booked = await r.db.selectFrom('con_positions').select('id').where('contract_id', '=', c.id).executeTakeFirst();
+    if (booked && b.method !== c.revenue_method) throw new ProblemException(409, 'positions-booked', 'A position is already booked: the method stays');
+    await r.db.transaction().execute(async (trx) => {
+      await this.bump(trx, c, r.me, b.expectedVersion, { revenue_method: b.method });
+      await this.audit.record(trx, ctx, { action: 'contracts.contract.revenue-method', objectModule: 'contracts', objectType: 'contract', objectId: id, changes: { from: c.revenue_method, to: b.method } });
+    });
+    return { ok: true };
+  }
+  /** F-11b §4.4: the period's contract asset or liability (output method): the position A − D over the lines linked to the
+      site at the period's end; only its change from the position booked before goes on the voucher (positionRoles) */
+  async bookPosition(ctx: RequestContext, id: string, b: { periodEnd: string }) {
+    const { c: c0, r } = await this.contractRights(ctx, id);
+    if (!r.approve) throw denied('Booking the contract position needs the right to approve');
+    if (c0.direction !== 'client' || c0.revenue_method !== 'output') throw new ProblemException(409, 'not-output-method', 'Only a contract with the client recognised by the output method books a position');
+    if (b.periodEnd > new Date().toISOString().slice(0, 10)) throw invalid('periodEnd', 'future', 'A period not ended yet');
+    const le = fromBin(c0.legal_entity_id);
+    const books = await this.withFinance(ctx, r.db, le);
+    const rc = await this.reconciliation(ctx, id, b.periodEnd);
+    return r.db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
+      const c = await this.row(ctx, fromBin(c0.id), trx);
+      await trx.selectFrom('con_contracts').select('id').where('id', '=', c.id).forUpdate().executeTakeFirst();
+      const last = await trx.selectFrom('con_positions').select(['period_end', 'asset', 'liability']).where('contract_id', '=', c.id).orderBy('period_end', 'desc').executeTakeFirst() as Row | undefined;
+      if (last && day(last.period_end)! >= b.periodEnd) throw new ProblemException(409, 'period-booked', `A position is booked up to ${day(last.period_end)}`);
+      const prev = last ? { contractAsset: String(last.asset), contractLiability: String(last.liability) } : null;
+      const roles = positionRoles(prev, rc.total);
+      let voucherId: string | null = null;
+      if (books && roles.length) {
+        let projectDim: string | null = null;
+        if (c.project_id) {
+          const p = await trx.selectFrom('core_projects').select(['code', 'name']).where('id', '=', c.project_id).executeTakeFirst() as Row | undefined;
+          if (p) {
+            projectDim = projectDetailCode(p.code);
+            const has = await trx.selectFrom('fin_details').select('id').where('legal_entity_id', '=', toBin(le)).where('code', '=', projectDim).executeTakeFirst();
+            if (!has) await this.finance.saveDetailIn(trx, le, r.me, projectDim, String(p.name).slice(0, 200), 'project', null);
+          }
+        }
+        const date = await this.finance.firstOpenDate(trx, le, b.periodEnd);
+        if (!date) throw new ProblemException(409, 'period-closed', 'No open period to book the position');
+        voucherId = await this.finance.requestPosting(trx, ctx, le, r.me, { sourceModule: 'contracts', sourceType: 'contract-position', sourceKey: `${fromBin(c.id)}:${b.periodEnd}`, date,
+          description: `${c.code} · دارایی/بدهی قرارداد تا ${b.periodEnd}`.slice(0, 500), reference: `${c.code}/WIP/${b.periodEnd}`, qualifiers: { direction: c.direction, contractKind: c.kind },
+          lines: roles.map((l) => ({ ...l, dims: { party: null, project: projectDim, contract: c.code as string } })) });
+      }
+      await trx.insertInto('con_positions').values({ id: toBin(uuidv7()), contract_id: c.id, period_end: b.periodEnd, asset: rc.total.contractAsset, liability: rc.total.contractLiability, voucher_id: voucherId ? toBin(voucherId) : null, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await this.audit.record(trx, ctx, { action: 'contracts.position.booked', objectModule: 'contracts', objectType: 'contract', objectId: id, changes: { periodEnd: b.periodEnd, asset: rc.total.contractAsset, liability: rc.total.contractLiability, voucherId } });
+      return { asset: rc.total.contractAsset, liability: rc.total.contractLiability, change: new Decimal(rc.total.contractAsset).minus(rc.total.contractLiability).minus(prev ? new Decimal(prev.contractAsset).minus(prev.contractLiability) : 0).toString(), voucherId, booksConnected: books };
+    });
+  }
   async settleDispute(ctx: RequestContext, disputeId: string, b: { state: 'resolved' | 'withdrawn'; resolution: string }) {
     const db = this.database.tenant(ctx);
     const d = await db.selectFrom('con_disputes').selectAll().where('id', '=', toBin(disputeId)).executeTakeFirst() as Row | undefined;
@@ -533,6 +586,7 @@ export class ContractsService {
     const hidePrices = c.direction === 'subcontract' && !r.rates;
     const items = await r.db.selectFrom('con_items').selectAll().where('contract_id', '=', c.id).orderBy('sort').execute() as Row[];
     const disputes = await r.db.selectFrom('con_disputes').selectAll().where('contract_id', '=', c.id).orderBy('created_at').execute() as Row[];
+    const positions = await r.db.selectFrom('con_positions').select(['period_end', 'asset', 'liability', 'voucher_id']).where('contract_id', '=', c.id).orderBy('period_end').execute() as Row[];
     const rules = await r.db.selectFrom('con_rules').selectAll().where('contract_id', '=', c.id).orderBy('sort').execute() as Row[];
     const revs = await r.db.selectFrom('con_revisions').selectAll().where('contract_id', '=', c.id).orderBy('number').execute() as Row[];
     const certs = await r.db.selectFrom('con_certificates').selectAll().where('contract_id', '=', c.id).orderBy('number').execute() as Row[];
@@ -546,6 +600,8 @@ export class ContractsService {
       id, code: c.code, title: c.title, direction: c.direction, kind: c.kind, state: c.state, legalEntityId: le, projectId: c.project_id ? fromBin(c.project_id) : null,
       partyCode: c.party_code, partyName: c.party_name ?? null, currency: c.currency, initialAmount: D(c.initial_amount), startsOn: day(c.starts_on), endsOn: day(c.ends_on), signedOn: day(c.signed_on),
       allowancePct: D(c.allowance_pct), note: c.note ?? null, version: Number(c.version), pricesHidden: hidePrices,
+      /* F-11b §4.4: how revenue is recognised, and the positions booked (output method) */
+      revenueMethod: c.revenue_method ?? 'billing', positions: hidePrices ? [] : positions.map((p) => ({ periodEnd: day(p.period_end), asset: D(p.asset), liability: D(p.liability), voucherId: p.voucher_id ? fromBin(p.voucher_id) : null })),
       decimals: await this.decimalsOf(r.db, le, c.currency), booksConnected: await this.withFinance(ctx, r.db, le),
       ceiling: D(ceiling), certifiedToDate: last ? D(this.toDate(approved)) : '0', remaining: new Decimal(ceiling).minus(last ? this.toDate(approved) : 0).toString(),
       deductionsToDate: lastResult && !hidePrices ? lastResult.deductions.map((d) => ({ code: d.code, kind: d.kind, amount: d.cumulative })) : [],
@@ -671,7 +727,9 @@ export class ContractsService {
     });
     const allLinked = lines.every((l) => l.linked);
     /* audit RC-02: A in total is capped by the contract's ceiling too (every line at its allowance at once) */
-    const tot: ContractReconciled & typeof zero = { ...total, physical: Decimal.min(total.physical, ceiling).toString(), ...reconcileContract(total, ceiling) };
+    /* audit note on DEF-209: the linked lines' share of the ceiling is what the unlinked lines' certified leaves */
+    const cap = Decimal.max(0, new Decimal(ceiling).minus(other.certified)).toString();
+    const tot: ContractReconciled & typeof zero = { ...total, physical: Decimal.min(total.physical, cap).toString(), ...reconcileContract(total, cap) };
     /* audit RC-04: a newer certificate already with the client (submitted, not approved yet): what it adds is in flight */
     const lastNo = await db.selectFrom('con_certificates').select('number').where('contract_id', '=', c.id).where('state', '=', 'approved').orderBy('number', 'desc').executeTakeFirst() as Row | undefined;
     const sent = await db.selectFrom('con_certificates').select(['number', 'lines']).where('contract_id', '=', c.id).where('state', '=', 'submitted').where('number', '>', Number(lastNo?.number ?? 0)).orderBy('number', 'desc').executeTakeFirst() as Row | undefined;

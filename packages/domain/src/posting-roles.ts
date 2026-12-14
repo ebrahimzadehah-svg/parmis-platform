@@ -12,7 +12,9 @@ export type PostingRole =
   /* equipment (ADR-095): the monthly internal hire of the company's own machines: the project's cost (project detail) against
      its recovery by the equipment unit (machine detail). Both are expense accounts, so the company's result is unchanged
      and no revenue is made inside one legal entity; the project carries the cost */
-  | 'equipment-hire-cost' | 'equipment-hire-recovery';
+  | 'equipment-hire-cost' | 'equipment-hire-recovery'
+  /* contracts (F-11b §4.4, output method): work done not billed yet (an asset) or billed ahead of the work (a liability) */
+  | 'contract-asset' | 'contract-liability';
 
 /* the default account of each role by the book's standard (a company changes them in its posting rules) */
 export const DEFAULT_ROLE_ACCOUNTS: Record<'ir' | 'fr', Record<PostingRole, string>> = {
@@ -23,6 +25,7 @@ export const DEFAULT_ROLE_ACCOUNTS: Record<'ir' | 'fr', Record<PostingRole, stri
     'vat-output': '211105', 'vat-input': '111305', 'other-deduction-receivable': '111301', 'other-deduction-payable': '211110',
     'inventory': '111401', 'goods-in-transit': '111402', 'grni-clearing': '211101', 'inventory-consumption': '511102', 'inventory-adjustment': '411202',
     'equipment-hire-cost': '511111', 'equipment-hire-recovery': '511112',
+    'contract-asset': '111208', 'contract-liability': '211203',
   },
   /* France: the accounts of the present chart; retenue, avances and autoliquidation get their own accounts with the French
      posting rules (F-14) */
@@ -35,6 +38,8 @@ export const DEFAULT_ROLE_ACCOUNTS: Record<'ir' | 'fr', Record<PostingRole, stri
     'inventory': '311000', 'goods-in-transit': '467000', 'grni-clearing': '467000', 'inventory-consumption': '601000', 'inventory-adjustment': '467000',
     /* a contra pair under 6135 (not 79, dropped by the 2025 PCG reform; not 708: internal hire is not revenue) */
     'equipment-hire-cost': '613510', 'equipment-hire-recovery': '613590',
+    /* factures à établir; produits constatés d'avance */
+    'contract-asset': '418100', 'contract-liability': '487000',
   },
 };
 

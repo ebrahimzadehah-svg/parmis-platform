@@ -10,6 +10,7 @@
    contract asset (work done not billed), < 0 a contract liability; each period books only the change from the period
    before. Pure rules, no I/O. */
 import Decimal from 'decimal.js';
+import type { RoleLine } from './contracts';
 
 export interface FourNumbers { physical: string; billable: string; claimed: string; certified: string }
 export interface ContractReconciled { unbilledWork: string; clientCut: string; overBilled: string; contractAsset: string; contractLiability: string }
@@ -32,4 +33,22 @@ export function reconcileContract(n: FourNumbers, ceiling?: string | null): Cont
 export function positionChange(current: ContractReconciled, previous: ContractReconciled | null): string {
   const pos = (r: ContractReconciled) => new Decimal(r.contractAsset).minus(r.contractLiability);
   return pos(current).minus(previous ? pos(previous) : 0).toString();
+}
+
+/** the period's voucher of the position (output method, a contract with the client), from the position booked before to
+    the one now: the asset and the liability move by their own change, revenue by the difference; a position crossing from
+    asset to liability empties one and fills the other in the same voucher */
+export function positionRoles(previous: Pick<ContractReconciled, 'contractAsset' | 'contractLiability'> | null, current: Pick<ContractReconciled, 'contractAsset' | 'contractLiability'>): RoleLine[] {
+  const out: RoleLine[] = [];
+  const put = (role: RoleLine['role'], amount: Decimal, debitSide: boolean) => {
+    if (amount.isZero()) return;
+    const dr = debitSide === amount.gt(0);
+    out.push({ role, debit: dr ? amount.abs().toString() : '0', credit: dr ? '0' : amount.abs().toString() });
+  };
+  const asset = new Decimal(current.contractAsset).minus(previous?.contractAsset ?? 0);
+  const liability = new Decimal(current.contractLiability).minus(previous?.contractLiability ?? 0);
+  put('contract-asset', asset, true);
+  put('contract-liability', liability, false);
+  put('contract-revenue', asset.minus(liability), false);
+  return out;
 }
