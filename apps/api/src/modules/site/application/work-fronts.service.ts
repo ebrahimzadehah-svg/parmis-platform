@@ -189,9 +189,10 @@ export class WorkFrontsService {
     const key = b.componentId ?? '-';
     const cur = await db.selectFrom('site_norms').select('id').where('project_id', '=', toBin(projectId)).where('work_item_id', '=', toBin(b.workItemId)).where('component_key', '=', key).executeTakeFirst() as Row | undefined;
     const vals = { mh_per_cell: String(b.mhPerCell), factor: String(b.factor ?? 1), sample: !!b.sample, note: b.note?.trim() || null, updated_by: toBin(me) };
+    const normId = cur ? fromBin(cur.id) : uuidv7();
     if (cur) await db.updateTable('site_norms').set((eb) => ({ ...vals, version: eb('version', '+', 1) })).where('id', '=', cur.id).execute();
-    else await db.insertInto('site_norms').values({ id: toBin(uuidv7()), project_id: toBin(projectId), work_item_id: toBin(b.workItemId), component_id: b.componentId ? toBin(b.componentId) : null, component_key: key, ...vals, created_by: toBin(me) }).execute();
-    await this.audit.record(db, ctx, { action: 'site.workfront.norm-saved', objectModule: 'site', objectType: 'norm', objectId: `${b.workItemId}|${key}`, changes: { mhPerCell: b.mhPerCell, factor: b.factor ?? 1, sample: !!b.sample } });
+    else await db.insertInto('site_norms').values({ id: toBin(normId), project_id: toBin(projectId), work_item_id: toBin(b.workItemId), component_id: b.componentId ? toBin(b.componentId) : null, component_key: key, ...vals, created_by: toBin(me) }).execute();
+    await this.audit.record(db, ctx, { action: 'site.workfront.norm-saved', objectModule: 'site', objectType: 'norm', objectId: normId, changes: { workItemId: b.workItemId, componentId: b.componentId ?? null, mhPerCell: b.mhPerCell, factor: b.factor ?? 1, sample: !!b.sample } });
   }
   /* §3 / §9.1: the cells of a work and part not done and in no package, in place order, with their norm, natural group
      (the parent row or the tag's place) and, from quality, the hold point they wait for; packed to the crew's week and
