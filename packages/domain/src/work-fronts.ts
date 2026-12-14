@@ -2,6 +2,7 @@
    its scope cells (work item × part × place or tag, the same key as the measurement, ADR-093), its readiness and its
    release. A package only plans: progress and money still come from the measurement, so nothing is counted twice.
    Pure rules: no I/O. */
+import type { RncReason, WeeklyPlan } from './lookahead';
 
 /* a scope cell: one work item, one part of it, one place or tag */
 export interface ScopeCell { workItemId: string; componentId: string | null; key: string }
@@ -75,14 +76,6 @@ export function splitBlocked(cells: readonly ScopeCell[], constraints: readonly 
   return { free: cells.filter((c) => !named.has(scopeCellKey(c))), blocked: cells.filter((c) => named.has(scopeCellKey(c))) };
 }
 
-/* §9.7: the weekly percent plan complete on packages, with the reasons of those not done */
-export function packagePpc(committed: readonly { id: string; done: boolean; reason?: string | null }[]): { percent: number | null; reasons: Record<string, number> } {
-  if (!committed.length) return { percent: null, reasons: {} };
-  const reasons: Record<string, number> = {};
-  for (const c of committed) if (!c.done) reasons[c.reason?.trim() || 'unstated'] = (reasons[c.reason?.trim() || 'unstated'] ?? 0) + 1;
-  return { percent: Math.round((committed.filter((c) => c.done).length / committed.length) * 1000) / 10, reasons };
-}
-
 /* E11 / §9.6: a day whose earned hours (quantity × norm) pass 1.5 × the crew's hours present is flagged before approval */
 export function unreasonableDay(lines: readonly { qty: number; norm: number }[], presentHours: number, factor = 1.5): { earned: number; limit: number; flag: boolean } {
   const earned = Math.round(lines.reduce((t, l) => t + l.qty * l.norm, 0) * 100) / 100;
@@ -131,4 +124,25 @@ export function predecessorsVerdict(activityIds: readonly string[], acts: readon
   });
   if (!detail.length) return { state: 'red', detail: [{ key: '-', ok: false, reason: 'no-activity' }] };
   return { state: detail.every((x) => x.ok) ? 'green' : 'red', detail };
+}
+
+/* §9.7, PPC on the package (Last Planner): a package released for a week is that week's commitment; it is done when it
+   was closed complete before the week ended. A week counts once it has ended (today ≥ its start + 7). Not done: the
+   reason given at closing, else "other". The result is a WeeklyPlan list, so the PPC is the same rule (ppc) as the
+   activities' weekly plan. Weeks are grouped by the week start of the board (the caller gives packages of one alignment). */
+export interface WfCommittedPackage { id: string; weekStart: string; closedOn: string | null; complete: boolean; missReason: RncReason | null }
+export function packagePlans(pkgs: readonly WfCommittedPackage[], today: string): WeeklyPlan[] {
+  const by = new Map<string, WfCommittedPackage[]>();
+  for (const p of pkgs) by.set(p.weekStart, [...(by.get(p.weekStart) ?? []), p]);
+  return [...by.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([weekStart, ps]) => {
+    const end = new Date(Date.parse(`${weekStart}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
+    const closed = today >= end;
+    return {
+      weekStart, closed,
+      items: ps.map((p) => {
+        const done = p.complete && p.closedOn !== null && p.closedOn < end;
+        return { activityId: p.id, done: closed || done ? done : null, reason: closed && !done ? p.missReason ?? 'other' : null };
+      }),
+    };
+  });
 }

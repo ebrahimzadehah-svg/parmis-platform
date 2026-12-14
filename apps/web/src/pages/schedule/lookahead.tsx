@@ -14,7 +14,7 @@ import { Loaded } from '../common';
 import type { ScheduleData } from './workspace';
 
 interface Plan { weekStart: string; status: 'open' | 'closed'; closedAt: string | null; items: { activityId: string; code: string; name: string; targetPct: number | null; done: boolean | null; reason: RncReason | null; note: string | null }[] }
-interface Plans { items: Plan[]; canEdit: boolean }
+interface Plans { items: Plan[]; canEdit: boolean; packageWeeks?: { weekStart: string; closed: boolean; items: { activityId: string; done: boolean | null; reason: RncReason | null }[] }[] }
 const DAY = 86_400_000;
 const add = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 
@@ -38,6 +38,8 @@ function Lookahead({ projectId, d, p }: { projectId: string; d: ScheduleData; p:
   }, [d, from, weeks]);
   const byId = new Map(d.activities.map((a) => [a.id, a]));
   const stats = ppc(p.items.map((x) => ({ weekStart: x.weekStart, closed: x.status === 'closed', items: x.items.map((i) => ({ activityId: i.activityId, done: i.done, reason: i.reason })) })));
+  /* WF-1c: the released work packages of work fronts, the same PPC rule (only when site has packages) */
+  const pk = p.packageWeeks?.length ? ppc(p.packageWeeks) : null;
   if (!from) return <Alert tone="info">{la.noDataDate} <Button size="sm" variant="link" onClick={() => navigate(`/p/${projectId}`, { tab: 'schedule' })}>{t.milestones.openSchedule}</Button></Alert>;
   const thisWeek = p.items.find((x) => x.weekStart === from);
   const commit = async () => {
@@ -51,7 +53,8 @@ function Lookahead({ projectId, d, p }: { projectId: string; d: ScheduleData; p:
   return (
     <div className="flex flex-col gap-4">
       <p className="max-w-3xl text-sm text-fg-2">{la.sub}</p>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className={cn('grid grid-cols-2 gap-3', pk ? 'md:grid-cols-5' : 'md:grid-cols-4')}>
+        {pk && <div data-package-ppc={pk.last === null ? '' : String(pk.last)}><KpiTile label={t.wf.packagesPpc} value={pk.last === null ? '—' : fmt.pct(pk.last)} tone={pk.last === null ? undefined : pk.last >= 0.8 ? 'success' : pk.last >= 0.6 ? 'warning' : 'danger'} sub={t.wf.packagesPpcHint} /></div>}
         <KpiTile label={la.ppcLast} value={stats.last === null ? '—' : fmt.pct(stats.last)} tone={stats.last === null ? undefined : stats.last >= 0.8 ? 'success' : stats.last >= 0.6 ? 'warning' : 'danger'} />
         <KpiTile label={la.ppcAvg} value={stats.average === null ? '—' : fmt.pct(stats.average)} sub={la.ppcHint} />
         <div className="col-span-2 rounded-xl border border-line bg-surface px-3 py-2.5">

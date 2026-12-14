@@ -9,7 +9,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { autoResume, crewCapacity, drawingsVerdict, predecessorsVerdict, type WfSourceVerdict, crewLoad, isMet, localDay, manualState, mustSuspend, packageReadiness, releaseIssue, scopeCellKey, splitBlocked, type ScopeCell, type WfConstraint, type WfConstraintKind } from '@pax/domain';
+import { autoResume, crewCapacity, drawingsVerdict, predecessorsVerdict, type WfSourceVerdict, crewLoad, isMet, localDay, manualState, mustSuspend, packagePlans, packageReadiness, ppc, releaseIssue, RNC_REASONS, type RncReason, type WeeklyPlan, scopeCellKey, splitBlocked, type ScopeCell, type WfConstraint, type WfConstraintKind } from '@pax/domain';
 import { hasEntitlement, systemContext, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -18,7 +18,7 @@ import { AuthzService, CompanyService } from '../../company-core/public-api';
 import { NumberingService } from '../../numbering/public-api';
 import { EngineeringService } from '../../engineering/public-api';
 import { PlatformService } from '../../platform/public-api';
-import { ScheduleService } from '../../project-controls/public-api';
+import { PackagePlanRegistry, ScheduleService } from '../../project-controls/public-api';
 import { SiteService } from './site.service';
 
 type Row = Record<string, any>;
@@ -31,6 +31,8 @@ const day = (v: unknown) => (v === null || v === undefined ? null : v instanceof
 const n = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
 const json = <T>(v: unknown, d: T): T => (v === null || v === undefined ? d : typeof v === 'string' ? JSON.parse(v) as T : v as T);
 const KINDS: readonly WfConstraintKind[] = ['drawings', 'materials-list', 'materials', 'tools', 'scaffold', 'permit', 'predecessor', 'method', 'crew', 'other'];
+/* the board's PPC: the last ended week, the average of the window, and the reasons (most frequent first) */
+const ppcOf = (plans: WeeklyPlan[]) => { const r = ppc(plans); return { last: r.last, lastWeek: r.weeks.at(-1)?.weekStart ?? null, average: r.average, reasons: r.reasons.slice(0, 3) }; };
 const isDup = (e: unknown) => (e as { code?: string })?.code === 'ER_DUP_ENTRY';
 
 @Injectable()
@@ -45,7 +47,19 @@ export class WorkFrontsService {
     @Inject(PlatformService) private readonly platform: PlatformService,
     @Inject(EngineeringService) private readonly engineering: EngineeringService,
     @Inject(ScheduleService) private readonly schedule: ScheduleService,
-  ) {}
+    @Inject(PackagePlanRegistry) plans: PackagePlanRegistry,
+  ) {
+    /* WF-1c: the weekly plan of project controls reads the packages as commitments (PPC on the package) through here */
+    plans.register({ packagePlans: (db, p, le) => this.packagePlansOf(db, p, le) });
+  }
+  /* §9.7: a package released for a week (released_at set, not cancelled) is that week's commitment */
+  private async packagePlansOf(db: Kysely<any>, projectId: string, legalEntityId: string, weeks = 26): Promise<WeeklyPlan[]> {
+    const T = await this.today(db, legalEntityId);
+    const from = new Date(Date.parse(`${T}T00:00:00Z`) - weeks * 7 * 86_400_000).toISOString().slice(0, 10);
+    const rows = await db.selectFrom('site_work_packages').select(['id', 'week_start', 'closed_at', 'closed_complete', 'miss_reason']).where('project_id', '=', toBin(projectId))
+      .where('released_at', 'is not', null).where('status', '!=', 'cancelled').where('week_start', 'is not', null).where('week_start', '>=', from).limit(5000).execute() as Row[];
+    return packagePlans(rows.map((r) => ({ id: fromBin(r.id), weekStart: day(r.week_start)!, closedOn: r.closed_at ? day(r.closed_at) : null, complete: Boolean(r.closed_complete), missReason: (RNC_REASONS as readonly string[]).includes(r.miss_reason) ? r.miss_reason as RncReason : null })), T);
+  }
   /* WF-1b: which sources the company has (each module stays optional: without it the constraint is manual) */
   private async sources(ctx: RequestContext): Promise<{ eng: boolean; sched: boolean }> {
     const snap = ctx.tenantId ? await this.platform.snapshot(ctx.tenantId) : null;
@@ -410,7 +424,7 @@ export class WorkFrontsService {
     });
   }
   /* close; with carry, the cells not done yet go to a new package being prepared for the next week, same crew (§5.4) */
-  async close(ctx: RequestContext, packageId: string, b: { carry?: boolean; expectedVersion: number }) {
+  async close(ctx: RequestContext, packageId: string, b: { carry?: boolean; missReason?: RncReason | null; expectedVersion: number }) {
     const db0 = this.db(ctx);
     const p0 = await this.pkg(db0, packageId);
     await this.needRight(ctx, fromBin(p0.project_id), 'plan');
@@ -424,8 +438,10 @@ export class WorkFrontsService {
       const done = new Set<string>();
       for (const w of [...new Set(rows.map((r) => fromBin(r.work_item_id)))]) for (const d of await this.site.doneCells(trx, projectId, w)) done.add(scopeCellKey({ workItemId: w, componentId: d.componentId, key: d.place }));
       const left = rows.filter((r) => !done.has(r.cell_key));
+      /* §9.7: a package closed with work left gives the reason it was not done (PPC's Pareto) */
+      if (left.length && !b.missReason) throw new ProblemException(422, 'reason-needed', 'Work is left: say why it was not done', {}, [{ path: 'missReason', message: `${left.length} cells left` }]);
       await this.claim(trx, p, false);
-      await trx.updateTable('site_work_packages').set((eb) => ({ status: 'closed', closed_at: new Date(), suspended: false, updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', p.id).execute();
+      await trx.updateTable('site_work_packages').set((eb) => ({ status: 'closed', closed_at: new Date(), closed_complete: left.length === 0, miss_reason: left.length ? b.missReason! : null, suspended: false, updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', p.id).execute();
       let carried: string | null = null;
       if (b.carry && left.length) {
         const id = uuidv7();
@@ -434,7 +450,7 @@ export class WorkFrontsService {
         await trx.insertInto('site_work_packages').values({ id: toBin(id), project_id: p.project_id, code: carried, title: `${p.title} (carried)`.slice(0, 200), discipline: p.discipline, area_location_id: p.area_location_id, crew_id: p.crew_id, week_start: next, status: 'preparing', carried_from_id: p.id, est_mh: String(left.reduce((t, r) => t + n(r.est_mh), 0)), created_by: toBin(me), updated_by: toBin(me) }).execute();
         for (const r of left) await trx.insertInto('site_package_cells').values({ id: toBin(uuidv7()), package_id: toBin(id), project_id: p.project_id, work_item_id: r.work_item_id, component_id: r.component_id, place_key: r.place_key, cell_key: r.cell_key, est_mh: r.est_mh, active: false }).execute();
       }
-      await this.audit.record(trx, ctx, { action: 'site.workfront.closed', objectModule: 'site', objectType: 'work-package', objectId: packageId, changes: { done: rows.length - left.length, left: left.length, carried } });
+      await this.audit.record(trx, ctx, { action: 'site.workfront.closed', objectModule: 'site', objectType: 'work-package', objectId: packageId, changes: { done: rows.length - left.length, left: left.length, carried, missReason: left.length ? b.missReason : null } });
       return { done: rows.length - left.length, left: left.length, carried, complete: left.length === 0 };
     });
   }
@@ -459,7 +475,7 @@ export class WorkFrontsService {
     return {
       crews: crews.map((c) => ({ id: fromBin(c.id), code: c.code as string, name: c.name as string, discipline: (c.discipline ?? null) as string | null, members: Number(c.members), weekHours: n(c.week_hours), availability: n(c.availability), capacity: capacity.find((x) => x.id === fromBin(c.id))!.capacity, version: Number(c.version) })),
       packages: items,
-      kpi: { atRisk: items.filter((i) => i.atRisk).length, suspended: items.filter((i) => i.suspended).length, lateConstraints: items.reduce((t, i) => t + i.lateConstraints, 0), riskPending: items.filter((i) => i.status === 'risk-pending').length },
+      kpi: { ppc: ppcOf(await this.packagePlansOf(db, projectId, s.p.legalEntityId, 12)), atRisk: items.filter((i) => i.atRisk).length, suspended: items.filter((i) => i.suspended).length, lateConstraints: items.reduce((t, i) => t + i.lateConstraints, 0), riskPending: items.filter((i) => i.status === 'risk-pending').length },
       today: T, can: { plan: await s.can('plan'), risk: await s.can('risk') },
     };
   }

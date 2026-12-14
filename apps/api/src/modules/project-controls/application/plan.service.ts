@@ -3,6 +3,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
+import type { WeeklyPlan } from '@pax/domain';
 import type { ClosePlanBody, RequestContext, WeeklyPlanBody } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -12,6 +13,16 @@ import { AuthzService, CompanyService } from '../../company-core/public-api';
 const instant = (d: Date) => d.toISOString().slice(0, 23).replace('T', ' ');
 const day = (v: unknown) => (v === null || v === undefined ? null : String(v).slice(0, 10));
 
+/* WF-1c (WORK-FRONTS.md §9.7): site registers how its released work packages read as weekly commitments (PPC on the
+   package), so the weekly plan shows them beside the activities. Project controls imports nothing of site and works
+   alone: with no source (no site, or site without work fronts), there are no package weeks. */
+export interface PackagePlanSource { packagePlans(db: Kysely<any>, projectId: string, legalEntityId: string): Promise<WeeklyPlan[]> }
+@Injectable()
+export class PackagePlanRegistry {
+  source: PackagePlanSource | null = null;
+  register(s: PackagePlanSource) { this.source = s; }
+}
+
 @Injectable()
 export class PlanService {
   constructor(
@@ -19,6 +30,7 @@ export class PlanService {
     @Inject(AuthzService) private readonly authz: AuthzService,
     @Inject(CompanyService) private readonly company: CompanyService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(PackagePlanRegistry) private readonly packages: PackagePlanRegistry,
   ) {}
 
   private db(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
@@ -36,6 +48,7 @@ export class PlanService {
         items: items.filter((i) => fromBin(i.plan_id) === fromBin(p.id)).map((i) => ({ activityId: fromBin(i.activity_id), code: i.activity_code, name: i.activity_name, targetPct: i.target_pct === null ? null : Number(i.target_pct), done: i.done === null ? null : Boolean(i.done), reason: i.reason ?? null, note: i.note ?? null })),
       })),
       canEdit: (await this.authz.check(ctx, 'project-controls.progress.update', rec)).allowed,
+      packageWeeks: this.packages.source ? await this.packages.source.packagePlans(db, projectId, rec.legalEntityId) : [],
     };
   }
 

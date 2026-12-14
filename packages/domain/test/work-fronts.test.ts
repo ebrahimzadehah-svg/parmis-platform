@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drawingsVerdict, predecessorsVerdict, scopeCellKey, mustSuspend, packagePpc, productivity, packageReadiness, releaseIssue, scopeClashes, splitBlocked, unreasonableDay, type WfConstraint, type ScopeCell } from '../src/work-fronts';
+import { drawingsVerdict, predecessorsVerdict, scopeCellKey, mustSuspend, packagePlans, productivity, packageReadiness, releaseIssue, scopeClashes, splitBlocked, unreasonableDay, type WfConstraint, type ScopeCell } from '../src/work-fronts';
 
 const cable = (n: number): ScopeCell => ({ workItemId: 'wi-cable', componentId: 'pull', key: `C${n}` });
 
@@ -40,10 +40,20 @@ describe('work fronts WF-1 (WORK-FRONTS.md)', () => {
     expect(splitBlocked(cells, [{ id: 'm', kind: 'materials', mandatory: true, green: false }]).free.length).toBe(0);
   });
 
-  it('§9.7 PPC: 5 committed, 4 done is 80%, the fifth for materials', () => {
-    const r = packagePpc([{ id: 'a', done: true }, { id: 'b', done: true }, { id: 'c', done: true }, { id: 'd', done: true }, { id: 'e', done: false, reason: 'materials' }]);
-    expect(r.percent).toBe(80);
-    expect(r.reasons).toEqual({ materials: 1 });
+  it('§9.7 PPC on packages: 5 committed, 4 closed complete in the week → 80%, the fifth "materials"; an open week does not count; closing after the week is not done', async () => {
+    const { ppc } = await import('../src/lookahead');
+    const W = '2026-11-28';
+    const ok = (id: string) => ({ id, weekStart: W, closedOn: '2026-12-02', complete: true, missReason: null });
+    const plans = packagePlans([ok('a'), ok('b'), ok('c'), ok('d'), { id: 'e', weekStart: W, closedOn: '2026-12-03', complete: false, missReason: 'materials' as const },
+      { id: 'f', weekStart: '2026-12-05', closedOn: null, complete: false, missReason: null }], '2026-12-06');
+    expect(plans.map((p) => p.closed)).toEqual([true, false]);
+    expect(plans[1]!.items[0]!.done).toBeNull();
+    const r = ppc(plans);
+    expect(r.last).toBe(0.8);
+    expect(r.reasons).toEqual([{ reason: 'materials', count: 1 }]);
+    const late = packagePlans([{ id: 'g', weekStart: W, closedOn: '2026-12-05', complete: true, missReason: null }, { id: 'h', weekStart: W, closedOn: null, complete: false, missReason: null }], '2026-12-05');
+    expect(late[0]!.items.map((i) => [i.done, i.reason])).toEqual([[false, 'other'], [false, 'other']]);
+    expect(packagePlans([ok('a')], '2026-12-04')[0]!.items[0]!.done).toBe(true);
   });
 
   it('§9.6 E11: 8 cables × 14 h in a day of 50 h present is flagged (112 > 75); productivity 224 ÷ 260 = 0.86', () => {

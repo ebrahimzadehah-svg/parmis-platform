@@ -1,6 +1,6 @@
 import type { EventHandler, PaxModule } from '../../kernel/module';
 import { ChangeService } from './application/change.service';
-import { PlanService } from './application/plan.service';
+import { PackagePlanRegistry, PlanService } from './application/plan.service';
 import { CostService } from './application/cost.service';
 import { CostFeed } from './application/cost-feed';
 import { PeriodService } from './application/period.service';
@@ -71,6 +71,6 @@ export const projectControlsModule: PaxModule = {
   manifest,
   eventHandlers: { 'site.progress.reported': { 'site-progress': siteProgress }, 'quality.inspection.accepted': { 'quality-cells': qualityCells }, 'quality.inspection.rejected': { 'quality-cells': qualityCells }, 'quality.cells.changed': { 'quality-cells': qualityCells }, 'engineering.progress.reported': { 'engineering-progress': engineeringProgress }, 'engineering.query.change-proposed': { 'engineering-query-change': queryChange } },
   controllers: [ScheduleController, ResourceController, CostController, ChangeController, PlanController, CreditController],
-  providers: [ScheduleService, ResourceService, CostService, CostFeed, PeriodService, ChangeService, PlanService, ProgressCellRegistry, ProgressCellService],
+  providers: [ScheduleService, ResourceService, CostService, CostFeed, PeriodService, ChangeService, PlanService, PackagePlanRegistry, ProgressCellRegistry, ProgressCellService],
   migrations: { '0018_project-controls_schedule': projectControlsSchedule, '0019_project-controls_progress': projectControlsProgress, '0020_project-controls_baselines': projectControlsBaselines, '0022_project-controls_milestones': projectControlsMilestones, '0023_project-controls_resources': projectControlsResources, '0024_project-controls_cost': projectControlsCost, '0025_project-controls_periods': projectControlsPeriods, '0026_project-controls_changes': projectControlsChanges, '0027_project-controls_calendars_weights': projectControlsCalendarsWeights, '0028_project-controls_weekly_plans': projectControlsWeeklyPlans , '0102_project-controls_progress_sources': projectControlsProgressSources, '0103_project-controls_progress_proposals': projectControlsProgressProposals, '0114_project-controls_change_source_ref': projectControlsChangeSourceRef, '0164_project-controls_credit_weights': projectControlsCreditWeights },
 };

@@ -11,6 +11,7 @@ const nid = (p) => `${p}-${(++seq).toString().padStart(4, '0')}`;
 const body = (raw) => { try { return JSON.parse(raw || '{}'); } catch { return {}; } };
 const problem = (status, slug, title, issues = []) => [status, { type: `https://pax/problems/${slug}`, title, status, slug, errors: issues.map((m) => ({ path: 'package', message: m })) }];
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const addDays = (d, k) => new Date(Date.parse(`${d}T00:00:00Z`) + k * 86_400_000).toISOString().slice(0, 10);
 const me = () => (S.role === 'manager' ? 'u-manager' : 'u-planner');
 const cell = (k) => ({ workItemId: W1, componentId: null, placeKey: k, cellKey: `${W1}|-|${k}`, estMh: 14 });
 function fresh() {
@@ -22,6 +23,8 @@ function fresh() {
         cells: Array.from({ length: 20 }, (_, i) => cell(`C${i + 1}`)) },
       { id: 'wp-2', projectId: P1, code: 'WF-0002', title: 'سینی‌کشی ردیف ۳', discipline: 'electrical', crewId: 'cr-1', weekStart: today(), status: 'released', suspended: false, suspendedReason: null, atRisk: false, estMh: 60, rev: 2, version: 3, riskRequestedBy: null, riskReason: null, cells: [cell('T3')] },
     ],
+    /* WF-1c (§9.7): five packages released for the week before last; four closed complete in it, one with "materials" */
+    past: ['a', 'b', 'c', 'd', 'e'].map((x, i) => ({ id: `wp-past-${x}`, weekStart: addDays(today(), -14), closedOn: addDays(today(), -12), complete: i < 4, missReason: i < 4 ? null : 'materials' })),
     constraints: [{ id: 'k-1', packageId: 'wp-1', kind: 'scaffold', title: 'داربست مسیر ۵', source: 'manual', mandatory: true, alwaysBlocking: false, state: 'manual-unconfirmed', evidence: null, validUntil: null, cells: [`${W1}|-|C7`, `${W1}|-|C15`], version: 1 }],
   };
 }
@@ -41,12 +44,15 @@ const evaluate = (p) => {
 };
 const held = (p) => S.packages.filter((x) => x.id !== p.id && dom.HOLDS_SCOPE.includes(x.status)).flatMap((x) => x.cells.map((c) => ({ packageId: x.code, cell: { workItemId: c.workItemId, componentId: c.componentId, key: c.placeKey } })));
 
+const plansOf = () => dom.packagePlans(S.past, today());
+const ppcKpi = () => { const r = dom.ppc(plansOf()); return { last: r.last, lastWeek: r.weeks.at(-1)?.weekStart ?? null, average: r.average, reasons: r.reasons.slice(0, 3) }; };
+
 export function workFrontsRoutes() {
   return [
     ['POST', /^\/__e2e\/wf\/reset$/, () => { fresh(); return [204, null]; }],
     ['POST', /^\/__e2e\/wf\/role$/, (u, raw) => { S.role = body(raw).role; return [204, null]; }],
     ['GET', /^\/site\/projects\/[^/]+\/work-fronts(\?|$)/, () => [200, { crews: S.crews.map((c) => ({ ...c, capacity: capacity(c) })), packages: S.packages.filter((p) => !['closed', 'cancelled'].includes(p.status)).map(view),
-      kpi: { atRisk: S.packages.filter((p) => p.atRisk).length, suspended: S.packages.filter((p) => p.suspended).length, lateConstraints: S.packages.map(view).reduce((t, p) => t + p.lateConstraints, 0), riskPending: S.packages.filter((p) => p.status === 'risk-pending').length },
+      kpi: { ppc: ppcKpi(), atRisk: S.packages.filter((p) => p.atRisk).length, suspended: S.packages.filter((p) => p.suspended).length, lateConstraints: S.packages.map(view).reduce((t, p) => t + p.lateConstraints, 0), riskPending: S.packages.filter((p) => p.status === 'risk-pending').length },
       today: today(), can: { plan: true, risk: S.role === 'manager' } }]],
     ['POST', /^\/site\/projects\/[^/]+\/crews$/, (u, raw) => { const b = body(raw); const c = { id: nid('cr'), code: b.code.toUpperCase(), name: b.name, discipline: b.discipline ?? null, members: b.members, weekHours: b.weekHours ?? 44, availability: b.availability ?? 0.85, version: 1 }; S.crews.push(c); return [201, { id: c.id }]; }],
     ['POST', /^\/site\/projects\/[^/]+\/work-packages$/, (u, raw) => { const b = body(raw); const p = { id: nid('wp'), projectId: P1, code: `WF-${String(S.packages.length + 1).padStart(4, '0')}`, title: b.title, discipline: b.discipline ?? null, crewId: b.crewId ?? null, weekStart: b.weekStart ?? null, status: 'preparing', suspended: false, suspendedReason: null, atRisk: false, estMh: b.estMh ?? null, rev: 1, version: 1, riskRequestedBy: null, riskReason: null, cells: [] }; S.packages.push(p); return [201, { id: p.id, code: p.code }]; }],
@@ -88,6 +94,13 @@ export function workFrontsRoutes() {
       const keys = new Set(r.blocked.map((c) => dom.scopeCellKey(c))); const np = { ...p, id: nid('wp'), code: `${p.code}-B`, title: `${p.title} (B)`, cells: p.cells.filter((c) => keys.has(c.cellKey)), version: 1, rev: 1 };
       p.cells = p.cells.filter((c) => !keys.has(c.cellKey)); S.constraints.filter((c) => c.packageId === p.id && c.cells?.length && !dom.isMet(domC(c))).forEach((c) => { c.packageId = np.id; }); p.version += 1; S.packages.push(np);
       return [201, { id: np.id, code: np.code, kept: p.cells.length, moved: np.cells.length }]; }],
-    ['POST', /^\/site\/work-packages\/[^/]+\/close$/, (u) => { const p = S.packages.find((x) => x.id === u.split('/')[3]); p.status = 'closed'; p.version += 1; return [200, { done: 0, left: p.cells.length, carried: null, complete: false }]; }],
+    /* §9.7: nothing is measured in the mock, so every cell is left: the reason is required (reason-needed) */
+    ['POST', /^\/site\/work-packages\/[^/]+\/close$/, (u, raw) => { const p = S.packages.find((x) => x.id === u.split('/')[3]); const b = body(raw);
+      if (p.cells.length && !b.missReason) return [422, { type: 'https://pax/problems/reason-needed', title: 'Work is left', status: 422, slug: 'reason-needed', errors: [{ path: 'missReason', message: `${p.cells.length} cells left` }] }];
+      p.status = 'closed'; p.version += 1; p.missReason = b.missReason ?? null; S.past.push({ id: p.id, weekStart: p.weekStart ?? today(), closedOn: today(), complete: !p.cells.length, missReason: p.missReason });
+      return [200, { done: 0, left: p.cells.length, carried: null, complete: !p.cells.length }]; }],
+    /* the weekly plan of project controls with the packages as commitments (PackagePlanRegistry) */
+    ['GET', /^\/project-controls\/projects\/[^/]+\/plans$/, () => [200, { items: [], canEdit: false, packageWeeks: plansOf() }]],
+    ['GET', /^\/project-controls\/projects\/[^/]+\/schedule$/, () => [200, { schedule: { version: 1, startDate: addDays(today(), -60), calendar: 'all', holidays: [], deadline: null, dataDate: today(), calculatedAt: null, finish: null }, activities: [] }]],
   ];
 }

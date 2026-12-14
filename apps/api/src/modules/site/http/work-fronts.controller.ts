@@ -1,6 +1,7 @@
 /* Work fronts WF-1a: the board, crews, packages, scope, readiness and release (WorkFrontsService checks the rights). */
 import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
+import { RNC_REASONS, type RncReason } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Authenticated } from '../../../kernel/access';
 import { Ctx } from '../../../kernel/request-context';
@@ -48,5 +49,5 @@ export class WorkFrontsController {
   @Post('work-packages/:id/split') @Authenticated() @HttpCode(201)
   split(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ expectedVersion: version }))) b: { expectedVersion: number }) { return this.wf.split(ctx, id, b.expectedVersion); }
   @Post('work-packages/:id/close') @Authenticated() @HttpCode(200)
-  close(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ carry: z.boolean().optional(), expectedVersion: version }))) b: { carry?: boolean; expectedVersion: number }) { return this.wf.close(ctx, id, b); }
+  close(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ carry: z.boolean().optional(), missReason: z.enum(RNC_REASONS).nullable().optional(), expectedVersion: version }))) b: { carry?: boolean; missReason?: RncReason | null; expectedVersion: number }) { return this.wf.close(ctx, id, b); }
 }

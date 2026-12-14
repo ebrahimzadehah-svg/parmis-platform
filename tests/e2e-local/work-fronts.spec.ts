@@ -100,3 +100,30 @@ test('WF-1b: drawings read from engineering show each drawing’s reason; a sour
   await expect(row.locator('[data-confirm-constraint]')).toHaveCount(0);
   await expect(page.locator('[data-release]')).toBeDisabled();
 });
+
+test('WF-1c: the board shows last week’s PPC on packages (4 of 5, materials); closing with work left asks for the reason; the weekly plan shows the packages’ PPC', async ({ page, request, baseURL }) => {
+  await page.goto(`/?lang=en#/p/${P1}?tab=fronts`);
+  const tile = page.locator('[data-ppc]');
+  await expect(tile).toHaveAttribute('data-ppc', '0.8');
+  await expect(tile).toContainText('80');
+  await expect(tile).toContainText('Materials');
+  await page.goto('/?lang=en#/wp/wp-2');
+  await page.locator('[data-close-carry]').click();
+  const dlg = page.getByRole('dialog');
+  await expect(dlg.locator('[data-miss-reason]')).toHaveCount(0);
+  await dlg.getByRole('button', { name: 'Close and carry the rest' }).click();
+  await expect(dlg.locator('[data-miss-reason]')).toBeVisible();
+  await expect(dlg.getByRole('button', { name: 'Close and carry the rest' })).toBeDisabled();
+  await dlg.getByLabel('Why was the rest not done?').selectOption('materials');
+  await dlg.getByRole('button', { name: 'Close and carry the rest' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('[data-status="closed"]')).toBeVisible();
+  /* the weekly plan belongs to project controls: a company with it reads the packages through its registry */
+  await request.post(api(baseURL, '/__e2e/modules'), { data: { add: ['project-controls'] } });
+  try {
+    await page.goto(`/?lang=en#/p/${P1}?tab=lookahead`);
+    await page.reload();
+    await expect(page.locator('[data-package-ppc]')).toHaveAttribute('data-package-ppc', '0.8');
+    await expect(page.locator('[data-package-ppc]')).toContainText('Work packages (PPC)');
+  } finally { await request.post(api(baseURL, '/__e2e/modules'), { data: { add: [] } }); }
+});

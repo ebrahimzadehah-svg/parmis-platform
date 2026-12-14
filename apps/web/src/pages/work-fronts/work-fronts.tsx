@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { AlertTriangle, CalendarRange, Plus, ShieldAlert, Split, Users } from 'lucide-react';
 import { Badge, Button, CaseHero, EmptyState, KpiTile, Panel, ProgressBar, type Tone } from '@pax/ui';
-import { expandTagRange } from '@pax/domain';
+import { expandTagRange, RNC_REASONS, type RncReason } from '@pax/domain';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -17,7 +17,7 @@ import { useSite } from '../site/site';
 
 interface Crew { id: string; code: string; name: string; discipline: string | null; members: number; weekHours: number; availability: number; capacity: number; version: number }
 interface Pkg { id: string; projectId?: string; code: string; title: string; discipline: string | null; crewId: string | null; weekStart: string | null; status: string; suspended: boolean; suspendedReason: string | null; atRisk: boolean; estMh: number | null; rev: number; version: number; cells?: number; ready?: boolean; openConstraints?: number; lateConstraints?: number }
-interface Board { crews: Crew[]; packages: Pkg[]; kpi: { atRisk: number; suspended: number; lateConstraints: number; riskPending: number }; today: string; can: { plan: boolean; risk: boolean } }
+interface Board { crews: Crew[]; packages: Pkg[]; kpi: { ppc: { last: number | null; lastWeek: string | null; average: number | null; reasons: { reason: RncReason; count: number }[] }; atRisk: number; suspended: number; lateConstraints: number; riskPending: number }; today: string; can: { plan: boolean; risk: boolean } }
 interface Constraint { id: string; kind: string; title: string; source: string; documents?: string[] | null; mandatory: boolean; alwaysBlocking: boolean; state: string; evidence: { reference?: string | null; detail?: { key: string; ok: boolean; reason: string | null }[] } | null; validUntil: string | null; due: string; late: boolean; version: number }
 interface Card { package: Pkg & { riskReason: string | null; riskRequestedBy: string | null }; cells: { id: string; workItemId: string; componentId: string | null; placeKey: string; estMh: number | null }[]; constraints: Constraint[]; ready: boolean; today: string; can: { plan: boolean; risk: boolean }; sources?: { eng: boolean; sched: boolean } }
 
@@ -45,7 +45,9 @@ export function WorkFrontsBoard({ projectId }: { projectId: string }) {
       const at = (crewId: string | null, week: string | null) => b.packages.filter((p) => p.crewId === crewId && (week ? inWeek(p.weekStart, week) : !weeks.some((w) => inWeek(p.weekStart, w))));
       return (
         <div className="mt-4" data-workfronts>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+            <div data-ppc={b.kpi.ppc.last === null ? '' : String(b.kpi.ppc.last)}><KpiTile label={W.kpi.ppc} value={b.kpi.ppc.last === null ? '—' : fmt.pct(b.kpi.ppc.last)} tone={b.kpi.ppc.last === null ? undefined : b.kpi.ppc.last >= 0.8 ? 'success' : b.kpi.ppc.last >= 0.6 ? 'warning' : 'danger'}
+              sub={b.kpi.ppc.lastWeek ? fill(W.kpi.ppcSub, { d: fmt.date(b.kpi.ppc.lastWeek), r: b.kpi.ppc.reasons.map((x) => `${t.la.rnc[x.reason]} ${fmt.num(x.count)}`).join('، ') || '—' }) : W.kpi.ppcNone} /></div>
             <KpiTile label={W.kpi.riskPending} value={String(b.kpi.riskPending)} />
             <KpiTile label={W.kpi.suspended} value={String(b.kpi.suspended)} />
             <KpiTile label={W.kpi.late} value={String(b.kpi.lateConstraints)} />
@@ -145,12 +147,29 @@ function MoveDialog({ p, crews, weeks, onClose }: { p: Pkg; crews: Crew[]; weeks
   );
 }
 
+/* §9.7: closing carries the cells not done to next week; with cells left, the reason goes into the week's PPC */
+function CloseDialog({ p, onClose }: { p: Pkg; onClose: () => void }) {
+  const { t } = useT();
+  const W = t.wf;
+  const [reason, setReason] = useState<RncReason | ''>(''); const [need, setNeed] = useState(false);
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={fill(W.closeTitle, { c: p.code })} submitLabel={W.closeCarry} canSubmit={!need || !!reason}
+      onSubmit={async () => {
+        try { await api('POST', `/site/work-packages/${p.id}/close`, { body: { carry: true, missReason: reason || null, expectedVersion: p.version } }); invalidate('workfronts'); }
+        catch (e) { if ((e as { code?: string }).code === 'reason-needed') setNeed(true); throw e; }
+      }}>
+      <p className="text-sm text-fg-2">{W.closeHint}</p>
+      {need && <div data-miss-reason><SelectField label={W.missReason} value={reason} onChange={(v) => setReason(v as RncReason | '')} options={[{ value: '', label: '…' }, ...RNC_REASONS.map((k) => ({ value: k, label: t.la.rnc[k] }))]} /><p className="mt-1 text-2xs text-fg-2">{W.missHint}</p></div>}
+    </FormDialog>
+  );
+}
+
 /* ---------------------------------------------------------------- the package's card */
 export function WorkPackagePage({ id }: { id: string }) {
   const { t, fmt } = useT();
   const W = t.wf;
   const r = useResource((signal) => api<Card>('GET', `/site/work-packages/${id}`, { signal }), [id], ['workfronts']);
-  const [dlg, setDlg] = useState<null | 'scope' | 'constraint' | 'risk' | 'refuse' | { confirm: Constraint }>(null);
+  const [dlg, setDlg] = useState<null | 'scope' | 'constraint' | 'risk' | 'refuse' | 'close' | { confirm: Constraint }>(null);
   const act = async (path: string, body: Record<string, unknown>) => { await api('POST', `/site/work-packages/${id}/${path}`, { body }); invalidate('workfronts'); };
   return (
     <Shell crumbs={[{ label: t.nav.projects, path: '/projects' }, { label: W.tab }, { label: r.data ? r.data.package.code : '…' }]}>
@@ -169,7 +188,7 @@ export function WorkPackagePage({ id }: { id: string }) {
                   {p.status === 'risk-pending' && c.can.risk && <Button size="sm" onClick={() => act('risk/decide', { approve: true, expectedVersion: v })} data-approve-risk>{W.approveRisk}</Button>}
                   {p.status === 'risk-pending' && c.can.risk && <Button size="sm" variant="ghost" onClick={() => setDlg('refuse')} data-refuse-risk>{W.refuseRisk}</Button>}
                   {p.suspended && <Button size="sm" onClick={() => act('resume', { expectedVersion: v })} data-resume>{W.resume}</Button>}
-                  {['released', 'in-progress'].includes(p.status) && <Button size="sm" variant="secondary" onClick={() => act('close', { carry: true, expectedVersion: v })} data-close-carry>{W.closeCarry}</Button>}
+                  {['released', 'in-progress'].includes(p.status) && <Button size="sm" variant="secondary" onClick={() => setDlg('close')} data-close-carry>{W.closeCarry}</Button>}
                 </div>} />
               {p.suspended && <p role="alert" className="mt-3 flex items-start gap-2 rounded-xl border border-danger bg-danger/10 px-4 py-3 text-sm" data-suspended-banner><AlertTriangle className="mt-0.5 size-4 text-danger" /><span>{fill(W.suspendedBanner, { r: p.suspendedReason ?? '' })}</span></p>}
               {p.status === 'risk-pending' && <p className="mt-3 rounded-xl bg-warning/10 px-4 py-3 text-sm" data-risk-pending>{fill(W.riskPending, { r: p.riskReason ?? '' })}</p>}
@@ -195,6 +214,7 @@ export function WorkPackagePage({ id }: { id: string }) {
               {dlg === 'constraint' && <ConstraintDialog packageId={p.id} projectId={p.projectId ?? ''} sources={c.sources ?? { eng: false, sched: false }} onClose={() => setDlg(null)} />}
               {dlg === 'risk' && <ReasonDialog title={W.atRiskRelease} label={W.riskReason} min={20} hint={W.riskHint} onClose={() => setDlg(null)} onSubmit={(reason) => act('risk', { reason, expectedVersion: v })} />}
               {dlg === 'refuse' && <ReasonDialog title={W.refuseRisk} label={W.refuseReason} min={10} onClose={() => setDlg(null)} onSubmit={(reason) => act('risk/decide', { approve: false, reason, expectedVersion: v })} />}
+              {dlg === 'close' && <CloseDialog p={p} onClose={() => setDlg(null)} />}
               {dlg && typeof dlg === 'object' && <ConfirmDialog k={dlg.confirm} onClose={() => setDlg(null)} />}
             </>
           );

@@ -6344,6 +6344,27 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
       !!auto && auto.state === 'red' && JSON.stringify(auto.evidence).includes('blocked-by:T10') && r10 === 'not-ready' && byHand === 'from-source'
         && k11.state === 'red' && JSON.stringify(k11.evidence).includes('not-issued') && JSON.stringify(k11.evidence).includes('missing') && r11 === 'not-ready' && swept > 0,
       JSON.stringify({ auto: auto?.state, ev: auto?.evidence, r10, byHand, k11: k11.state, ev11: k11.evidence, r11, swept }));
+
+    /* WF-1c (§9.7): PPC on the package. Two packages released for a week that has ended: one closed with work left needs
+       its reason (materials), the other still open counts as not done (other); the weekly plan of project controls reads
+       them through its registry, and the board shows the last week's PPC */
+    const { PlanService } = await import('./modules/project-controls/application/plan.service');
+    const wPast = new Date(Date.parse(`${T}T00:00:00Z`) - 14 * 86_400_000).toISOString().slice(0, 10);
+    const pq = [];
+    for (const [title, c] of [['Past week A', cells(120, 121)], ['Past week B', cells(122, 123)]] as const) {
+      const p = await wf.createPackage(ctxOf(to), pA, { title, crewId: crew.id, weekStart: wPast });
+      await wf.setScope(ctxOf(to), p.id, { cells: [...c], expectedVersion: 1 });
+      pq.push({ id: p.id, rel: await slug(wf.release(ctxOf(to), p.id, await ver(p.id))) });
+    }
+    const noReason = await slug(wf.close(ctxOf(to), pq[0]!.id, { expectedVersion: await ver(pq[0]!.id) }));
+    const closedA = await wf.close(ctxOf(to), pq[0]!.id, { missReason: 'materials', expectedVersion: await ver(pq[0]!.id) });
+    const weeks = (await app.get(PlanService).list(ctxOf(admin), pA)).packageWeeks;
+    const wk = weeks.find((w) => w.weekStart === wPast);
+    const kpi = (await wf.board(ctxOf(to), pA, { from: T, weeks: 4 })).kpi.ppc;
+    record('work fronts (WF-1c, 9.7): PPC on the package: a package closed with work left is refused without its reason and closed with "materials"; with another still open, the ended week reads 0 of 2 in the weekly plan of project controls (materials, other) and on the board',
+      pq.every((x) => x.rel === 'ok') && noReason === 'reason-needed' && !closedA.complete && !!wk && wk.closed && wk.items.length === 2 && wk.items.every((i) => i.done === false)
+        && wk.items.map((i) => i.reason).sort().join() === 'materials,other' && kpi.last === 0 && kpi.lastWeek === wPast,
+      JSON.stringify({ rel: pq.map((x) => x.rel), noReason, closedA, wk, kpi }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }
