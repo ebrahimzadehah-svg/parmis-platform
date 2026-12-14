@@ -674,9 +674,10 @@ export class ContractsService {
     const tot: ContractReconciled & typeof zero = { ...total, physical: Decimal.min(total.physical, ceiling).toString(), ...reconcileContract(total, ceiling) };
     /* audit RC-04: a newer certificate already with the client (submitted, not approved yet): what it adds is in flight */
     const lastNo = await db.selectFrom('con_certificates').select('number').where('contract_id', '=', c.id).where('state', '=', 'approved').orderBy('number', 'desc').executeTakeFirst() as Row | undefined;
-    const sent = await db.selectFrom('con_certificates').select(['number', 'result']).where('contract_id', '=', c.id).where('state', '=', 'submitted').where('number', '>', Number(lastNo?.number ?? 0)).orderBy('number', 'desc').executeTakeFirst() as Row | undefined;
-    const pendingRes = sent ? json<CertificateResult>(sent.result, null as never) : null;
-    const pending = sent ? { number: Number(sent.number), amount: pendingRes?.gross.current ?? null } : null;
+    const sent = await db.selectFrom('con_certificates').select(['number', 'lines']).where('contract_id', '=', c.id).where('state', '=', 'submitted').where('number', '>', Number(lastNo?.number ?? 0)).orderBy('number', 'desc').executeTakeFirst() as Row | undefined;
+    /* a submitted certificate has no result stored yet: the engine computes what it adds over what is booked */
+    const out = sent ? certificate({ ...(await this.engineInput(db, c, null)), lines: json<CertificateLine[]>(sent.lines, []) }) : null;
+    const pending = sent ? { number: Number(sent.number), amount: out && 'result' in out ? out.result.gross.current : null } : null;
     return { asOf, lines, total: tot, unlinked: { ...other, clientCut: Decimal.max(0, new Decimal(other.claimed).minus(other.certified)).toString() }, complete: allLinked, pending };
   }
   async siteQuantities(ctx: RequestContext, id: string, asOf: string) {
