@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { certificate, certificateInvoice, certificateRoles, contractCeiling, deductionToDate, type CertificateResult, type ContractItem, type DeductionRule } from '../src/contracts';
+import { advanceCap, advanceInvoice, advanceRoles, certificate, certificateInvoice, certificateRoles, contractCeiling, deductionToDate, type CertificateResult, type ContractItem, type DeductionRule } from '../src/contracts';
 import Decimal from 'decimal.js';
 
 /* the research's scenario A (F-11, docs/research/rnd/F-11-contracting.md §6.2): a contract of 10,000 with the client, an
@@ -116,5 +116,34 @@ describe('the linked invoice of a certificate (R-6)', () => {
     expect(v.credit).toBe(true); expect(v.payable).toBe(c2.net.slice(1)); expect(v.lines[0].unitPrice).toBe('500');
     const z = ok(certificate({ items, lines: [{ code: 'A', done: '150' }], previousLines: { A: '1500' }, previousDeductions: cum(c1), rules: rulesA, ceiling: '10000', decimals: 0 }));
     expect(certificateInvoice('client', z, 'Z', '411010')).toBeNull();
+  });
+});
+
+/* R-3: the advance recovered never goes beyond what was paid by the period's end (scenario C: an advance of 300 by the
+   rule, 200 actually paid; 25 % recovery) */
+describe('the advance recovered is capped by what was paid (R-3, scenario C)', () => {
+  const its: ContractItem[] = [{ code: 'A', unit: 'm3', quantity: '1000', unitPrice: '1' }];
+  const rule = (cap: string | null): DeductionRule[] => [{ code: 'ADV', kind: 'advance', ratePct: '25', cap }];
+  it('the effective cap is the smaller of the rule\'s and the paid; nothing recorded keeps the rule\'s', () => {
+    expect(advanceCap('300', '200')).toBe('200');
+    expect(advanceCap('300', '500')).toBe('300');
+    expect(advanceCap(null, '200')).toBe('200');
+    expect(advanceCap('300', null)).toBe('300');
+    expect(advanceCap(null, null)).toBeNull();
+  });
+  it('certificate 1 (400) recovers 100; certificate 2 (1,000 to date) stops at the 200 paid, not the rule\'s 300', () => {
+    const c1 = ok(certificate({ items: its, lines: [{ code: 'A', done: '400' }], previousLines: {}, previousDeductions: {}, rules: rule(advanceCap('300', '200')), ceiling: '1000', decimals: 0 }));
+    expect(ded(c1)).toEqual({ ADV: '100' });
+    const c2 = ok(certificate({ items: its, lines: [{ code: 'A', done: '1000' }], previousLines: { A: '400' }, previousDeductions: cum(c1), rules: rule(advanceCap('300', '200')), ceiling: '1000', decimals: 0 }));
+    expect(ded(c2)).toEqual({ ADV: '100' }); expect(cum(c2)).toEqual({ ADV: '200' });
+    /* once the last 100 is paid, the next certificate recovers it */
+    const c3 = ok(certificate({ items: its, lines: [{ code: 'A', done: '1000' }], previousLines: { A: '1000' }, previousDeductions: cum(c2), rules: rule(advanceCap('300', '300')), ceiling: '1000', decimals: 0 }));
+    expect(ded(c3)).toEqual({ ADV: '50' });
+  });
+  it('an installment: the client\'s is Dr receivable / Cr received in advance, a subcontractor\'s Dr paid in advance / Cr payable; its invoice is one line, payable its amount', () => {
+    expect(advanceRoles('client', '200').map((x) => `${x.role}:${x.debit}:${x.credit}`)).toEqual(['contract-receivable:200:0', 'advance-received:0:200']);
+    expect(advanceRoles('subcontract', '200').map((x) => `${x.role}:${x.debit}:${x.credit}`)).toEqual(['advance-paid:200:0', 'contract-payable:0:200']);
+    const v = advanceInvoice('subcontract', '200', 'Advance 1', '211001');
+    expect(v.kind).toBe('purchase'); expect(v.payable).toBe('200'); expect(v.totals.taxes).toEqual([]); expect(v.lines[0]!.unitPrice).toBe('200');
   });
 });

@@ -232,6 +232,21 @@ export class InvoiceService {
     return out;
   }
 
+  /* R-3: what is paid (or received) on a module's invoices of one type by a date: allocations of receipts and payments
+     dated by then, and of cheques due by then that still stand (a bounced or cancelled cheque paid nothing) */
+  async paidOf(db: Kysely<any>, le: string, module: string, type: string, keys: readonly string[], asOf: string): Promise<Decimal> {
+    if (!keys.length) return new Decimal(0);
+    const inv = await db.selectFrom('fin_invoices').select('id').where('legal_entity_id', '=', toBin(le)).where('source_module', '=', module).where('source_type', '=', type).where('source_key', 'in', [...keys]).execute() as Row[];
+    if (!inv.length) return new Decimal(0);
+    const al = await db.selectFrom('fin_allocations as a').leftJoin('fin_treasury_txns as t', 't.id', 'a.txn_id').leftJoin('fin_cheques as q', 'q.id', 'a.txn_id')
+      .select(['a.amount', 't.date as tdate', 'q.due_date as qdate', 'q.state as qstate']).where('a.invoice_id', 'in', inv.map((i) => i.id)).execute() as Row[];
+    return al.reduce((t: Decimal, a: Row): Decimal => {
+      const d = day(a.tdate ?? a.qdate);
+      const counts = d !== null && d <= asOf && (a.tdate !== null && a.tdate !== undefined ? true : chequeSettles(a.qstate as ChequeState));
+      return counts ? t.plus(a.amount) : t;
+    }, new Decimal(0));
+  }
+
   /* a credit note of an issued invoice: some or all of its lines (quantities at most the invoice's), issued at once */
   async creditNote(ctx: RequestContext, id: string, b: { date: string; lines: { index: number; quantity: string }[]; reason: string }): Promise<{ id: string; number: number; voucherId: string }> {
     const { inv, le } = await this.row(ctx, id);

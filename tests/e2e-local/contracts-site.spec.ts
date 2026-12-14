@@ -169,3 +169,35 @@ test('R-6: an approved certificate shows its finance invoice; in finance it is m
   await expect(row.locator('[data-credit]')).toHaveCount(0);
   await expect(page.locator('[data-invoice-row="IPC-3"] [data-credit]')).toBeVisible();
 });
+
+/* R-3, C-07: the advance installments on the Deductions tab: paid to date, recovered (the 300 of certificate 1) and
+   outstanding; an installment planned by someone else is invoiced in finance, one planned by me is not; a new one is
+   planned with its amount, due date and condition, and a planned one removed */
+test('R-3: advances: paid, recovered and outstanding; another\'s installment invoiced, mine not; one planned and one removed', async ({ page, request }) => {
+  await request.post(`${MOCK}/v1/__e2e/con-adv`, { data: { manage: true, paid: '500', list: [
+    { id: 'adv-1', number: 1, amount: '1000', dueDate: '2026-05-10', condition: 'On mobilisation', state: 'invoiced', invoice: { id: 'inv-a1', label: 'S-8', open: '500' }, plannedByMe: false },
+    { id: 'adv-2', number: 2, amount: '1000', dueDate: '2026-08-01', condition: null, state: 'planned', invoice: null, plannedByMe: false },
+    { id: 'adv-3', number: 3, amount: '200', dueDate: '2026-09-01', condition: null, state: 'planned', invoice: null, plannedByMe: true }] } });
+  await page.goto(`/?lang=en#/contracts/${CA}`);
+  await page.getByRole('radio', { name: 'Deductions' }).click();
+  const p = page.locator('[data-advances]');
+  await expect(p.locator('[data-adv-paid]')).toHaveText('500');
+  await expect(p.locator('[data-adv-recovered]')).toHaveText('300');
+  await expect(p.locator('[data-adv-outstanding]')).toHaveText('200');
+  await expect(p.locator('[data-adv-invoice="S-8"]')).toHaveAttribute('title', /500/);
+  await expect(p.locator('[data-adv-issue="3"]')).toHaveCount(0);
+  /* an invoiced installment is never removed */
+  await expect(p.locator('[data-adv-remove="1"]')).toHaveCount(0);
+  await expect(p.locator('[data-advance="3"] [data-adv-not-yours]')).toBeVisible();
+  await p.locator('[data-adv-issue="2"]').click();
+  await expect(p.locator('[data-adv-invoice="S-9"]')).toBeVisible();
+  await expect.poll(async () => (await (await request.get(`${MOCK}/v1/__mock/con-adv`)).json()).issued).toBe('adv-2');
+  await p.locator('[data-adv-remove="3"]').click();
+  await expect(p.locator('[data-advance="3"]')).toHaveCount(0);
+  await p.locator('[data-add-advance]').click();
+  await page.getByLabel('Amount (IRR)').fill('250');
+  await page.getByLabel('Condition').fill('Second mobilisation');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(async () => (await (await request.get(`${MOCK}/v1/__mock/con-adv`)).json()).added).toMatchObject({ amount: '250', condition: 'Second mobilisation' });
+  await expect(p.locator('[data-advance="3"]')).toContainText('250');
+});

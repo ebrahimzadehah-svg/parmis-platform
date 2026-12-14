@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
 import type { RequestContext } from '@pax/shared';
 import { Authenticated } from '../../../kernel/access';
@@ -57,6 +57,13 @@ export class ContractsController {
   revenueMethod(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ method: z.enum(['billing', 'output']), expectedVersion: version }))) b: { method: 'billing' | 'output'; expectedVersion: number }) { return this.contracts.setRevenueMethod(ctx, id, b); }
   @Post(':id/positions') @Authenticated()
   bookPosition(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ periodEnd: date }))) b: { periodEnd: string }) { return this.contracts.bookPosition(ctx, id, b); }
+  /* R-3, C-07: advance installments: planned, removed while planned, invoiced in finance by another person */
+  @Post(':id/advances') @Authenticated()
+  addAdvance(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ amount: z.string().max(30), dueDate: date, condition: z.string().max(300).nullish() }))) b: { amount: string; dueDate: string; condition?: string | null }) { return this.contracts.addAdvance(ctx, id, b); }
+  @Delete('advances/:aid') @Authenticated() @HttpCode(204)
+  async removeAdvance(@Ctx() ctx: RequestContext, @Param('aid', new ZodPipe(uuid)) aid: string) { await this.contracts.removeAdvance(ctx, aid); }
+  @Post('advances/:aid/invoice') @Authenticated()
+  invoiceAdvance(@Ctx() ctx: RequestContext, @Param('aid', new ZodPipe(uuid)) aid: string) { return this.contracts.invoiceAdvance(ctx, aid); }
   @Get(':id/links') @Authenticated()
   links(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.contracts.links(ctx, id); }
   @Put(':id/links') @Authenticated() @HttpCode(204)

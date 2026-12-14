@@ -9,7 +9,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { billable, cellKey, expectedLoss, localDay, positionRoles, reconcileContract, retentionHeld, type ExpectedLoss, workCredit, type ContractReconciled, certifyIssue, type PayRule, certificate, certificateInvoice, certificateRoles, contractCeiling, projectDetailCode, ruleIssue, type CertificateLine, type CertificateResult, type ContractDirection, type ContractItem, type ContractKind, type DeductionKind, type DeductionRule } from '@pax/domain';
+import { billable, cellKey, expectedLoss, localDay, positionRoles, reconcileContract, retentionHeld, type ExpectedLoss, workCredit, type ContractReconciled, certifyIssue, type PayRule, advanceCap, advanceInvoice, advanceRoles, certificate, certificateInvoice, certificateRoles, contractCeiling, projectDetailCode, ruleIssue, type CertificateLine, type CertificateResult, type ContractDirection, type ContractItem, type ContractKind, type DeductionKind, type DeductionRule, type RoleLine } from '@pax/domain';
 import { hasEntitlement, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -305,11 +305,14 @@ export class ContractsService {
     for (const x of rows) { add(json<CertificateResult>(x.result, null as never)); if (x.client_result && (asOf === null || (x.client_decided_at && localDay(country, new Date(x.client_decided_at).getTime()) <= asOf))) add(json<CertificateResult>(x.client_result, null as never)); }
     return { lines, deductions, gross: gross.toString(), retention: retention.toString() };
   }
-  private async engineInput(db: Kysely<any>, c: Row, beforeNumber: number | null) {
+  private async engineInput(db: Kysely<any>, c: Row, beforeNumber: number | null, asOf: string | null = null) {
     const items = (await db.selectFrom('con_items').selectAll().where('contract_id', '=', c.id).orderBy('sort').execute() as Row[])
       .map((i): ContractItem => ({ code: i.code, unit: i.unit, quantity: String(i.quantity), unitPrice: String(i.unit_price), lumpSum: !!i.lump_sum }));
     const rules = (await db.selectFrom('con_rules').selectAll().where('contract_id', '=', c.id).orderBy('sort').execute() as Row[])
       .map((x): DeductionRule => ({ code: x.code, kind: x.kind, ratePct: String(x.rate_pct), cap: x.cap === null ? null : String(x.cap) }));
+    /* R-3: with installments invoiced in PAX, the advance recovered never goes beyond what was paid by the period's end */
+    const paid = await this.advancePaid(db, c, asOf);
+    if (paid !== null) for (const x of rules) if (x.kind === 'advance') x.cap = advanceCap(x.cap, paid);
     const revs = await db.selectFrom('con_revisions').select('amount_change').where('contract_id', '=', c.id).where('state', '=', 'approved').execute() as Row[];
     /* audit CD-02: the next certificate starts from what is actually booked: every approved certificate's part and every
        client correction posted (money follows D, whatever the order the client's letters arrive in) */
@@ -374,14 +377,14 @@ export class ContractsService {
     /* internal audit CT-04: whoever may not see a subcontract's prices sees no amount from which to derive them */
     const hidden = c.direction === 'subcontract' && !r.rates;
     if (x.state === 'approved') return { result: hidden ? null : json<CertificateResult>(x.result, null as never), issue: null };
-    const res = certificate({ ...(await this.engineInput(r.db, c, Number(x.number))), lines: json<CertificateLine[]>(x.lines, []) });
+    const res = certificate({ ...(await this.engineInput(r.db, c, Number(x.number), day(x.period_end))), lines: json<CertificateLine[]>(x.lines, []) });
     return 'issue' in res ? { result: null, issue: { issue: res.issue, code: res.code ?? null } } : { result: hidden ? null : res.result, issue: null };
   }
   async submit(ctx: RequestContext, id: string, b: { expectedVersion: number }) {
     const { x, c, r } = await this.certRow(ctx, id);
     if (!r.prepare) throw denied('Preparing certificates needs its right');
     if (x.state !== 'draft') throw new ProblemException(409, 'invalid-state', 'Only a draft is submitted');
-    const res = certificate({ ...(await this.engineInput(r.db, c, Number(x.number))), lines: json<CertificateLine[]>(x.lines, []) });
+    const res = certificate({ ...(await this.engineInput(r.db, c, Number(x.number), day(x.period_end))), lines: json<CertificateLine[]>(x.lines, []) });
     if ('issue' in res) throw new ProblemException(409, res.issue, this.issueTitle(res.issue), { code: res.code ?? '' });
     /* F-11b: the site column frozen as it is at submission (up to the period end), with its hash */
     const snap = c.project_id ? await this.siteQuantities(ctx, fromBin(c.id), day(x.period_end)!) : null;
@@ -398,8 +401,84 @@ export class ContractsService {
      is the certificate) */
   /* F-11b: what is certified to date: the client's figure once recorded, else ours */
   private toDate(rows: Row[]): string { let g = new Decimal(0); for (const x of rows) { g = g.plus(json<CertificateResult>(x.result, null as never)?.gross.current ?? 0); if (x.client_result) g = g.plus(json<CertificateResult>(x.client_result, null as never).gross.current); } return g.toString(); }
+  /* R-3: what was paid (subcontract) or received (client) on the contract's invoiced advance installments by a date;
+     null when none is invoiced in PAX (an advance paid outside it keeps its rule's cap) */
+  private async advancePaid(db: Kysely<any>, c: Row, asOf: string | null): Promise<string | null> {
+    const inv = await db.selectFrom('con_advances').select('id').where('contract_id', '=', c.id).where('state', '=', 'invoiced').execute() as Row[];
+    if (!inv.length) return null;
+    return (await this.invoices.paidOf(db, fromBin(c.legal_entity_id), 'contracts', 'advance', inv.map((x) => fromBin(x.id)), asOf ?? '9999-12-31')).toString();
+  }
+
+  /* ---------------------------------------------------------------- advances (R-3, C-07) */
+  /* an installment is planned by who keeps the contract (amount, due date, condition) */
+  async addAdvance(ctx: RequestContext, id: string, b: { amount: string; dueDate: string; condition?: string | null }): Promise<{ id: string; number: number }> {
+    const { c, r } = await this.contractRights(ctx, id);
+    if (!r.manage) throw denied('Keeping contracts needs its right');
+    if (!num.test(b.amount) || new Decimal(b.amount).lte(0)) throw invalid('amount', 'amount', 'An amount above 0');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(b.dueDate)) throw invalid('dueDate', 'date', 'A date');
+    const aid = uuidv7();
+    const n = await r.db.transaction().execute(async (trx) => {
+      await trx.selectFrom('con_contracts').select('id').where('id', '=', c.id).forUpdate().executeTakeFirst();
+      const last = await trx.selectFrom('con_advances').select((eb) => eb.fn.max<number>('number').as('n')).where('contract_id', '=', c.id).executeTakeFirst() as Row | undefined;
+      const number = Number(last?.n ?? 0) + 1;
+      await trx.insertInto('con_advances').values({ id: toBin(aid), contract_id: c.id, number, amount: b.amount, due_date: b.dueDate, condition_text: b.condition?.trim().slice(0, 300) || null, state: 'planned', created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await this.audit.record(trx, ctx, { action: 'contracts.advance.planned', objectModule: 'contracts', objectType: 'contract', objectId: id, changes: { number, amount: b.amount, dueDate: b.dueDate } });
+      return number;
+    });
+    return { id: aid, number: n };
+  }
+  async removeAdvance(ctx: RequestContext, advanceId: string): Promise<void> {
+    const { a, c, r } = await this.advanceRow(ctx, advanceId);
+    if (!r.manage) throw denied('Keeping contracts needs its right');
+    if (a.state !== 'planned') throw new ProblemException(409, 'invalid-state', 'An invoiced installment is not removed');
+    await r.db.transaction().execute(async (trx) => {
+      const d = await trx.deleteFrom('con_advances').where('id', '=', a.id).where('state', '=', 'planned').executeTakeFirst();
+      if (!Number(d.numDeletedRows)) throw new ProblemException(409, 'invalid-state', 'Changed meanwhile');
+      await this.audit.record(trx, ctx, { action: 'contracts.advance.removed', objectModule: 'contracts', objectType: 'contract', objectId: fromBin(c.id), changes: { number: Number(a.number) } });
+    });
+  }
+  private async advanceRow(ctx: RequestContext, advanceId: string) {
+    const a = await this.database.tenant(ctx).selectFrom('con_advances').selectAll().where('id', '=', toBin(advanceId)).executeTakeFirst() as Row | undefined;
+    if (!a) throw new ProblemException(404, 'not-found', 'Not found');
+    const { c, r } = await this.contractRights(ctx, fromBin(a.contract_id));
+    return { a, c, r };
+  }
+  /* an installment is invoiced by someone with the right to approve who did not plan it: its voucher by role and its
+     invoice in finance (R-6) in one transaction, dated the company's day; finance then pays or receives it */
+  async invoiceAdvance(ctx: RequestContext, advanceId: string): Promise<{ voucherId: string; invoice: { id: string; label: string } }> {
+    const { a, c: c0, r } = await this.advanceRow(ctx, advanceId);
+    if (!r.approve) throw denied('Invoicing an advance needs the right to approve');
+    if (fromBin(a.created_by) === r.me) throw denied('Someone other than who planned the installment invoices it');
+    if (!['signed', 'active'].includes(c0.state)) throw new ProblemException(409, 'invalid-state', 'A signed contract');
+    const le = fromBin(c0.legal_entity_id);
+    if (!(await this.withFinance(ctx, r.db, le))) throw new ProblemException(409, 'no-books', 'The books of this legal entity are not connected: an advance is invoiced in finance');
+    const country = ((await r.db.selectFrom('core_legal_entities').select('country').where('id', '=', c0.legal_entity_id).executeTakeFirst()) as Row | undefined)?.country as string | undefined;
+    const date = localDay(country ?? null);
+    return r.db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
+      const c = await this.row(ctx, fromBin(c0.id), trx);
+      const x = await trx.selectFrom('con_advances').selectAll().where('id', '=', a.id).forUpdate().executeTakeFirst() as Row;
+      if (x.state !== 'planned') throw new ProblemException(409, 'invalid-state', 'Already invoiced');
+      await this.checkCurrency(trx, le, c.currency);
+      const amount = new Decimal(x.amount).toString();
+      const lines = (await this.voucherLinesOf(trx, c, le, r.me, advanceRoles(c.direction as ContractDirection, amount)));
+      const label = `${c.code} · ${c.direction === 'client' ? 'پیش‌دریافت' : 'پیش‌پرداخت'} ${x.number}`;
+      const voucherId = await this.finance.requestPosting(trx, ctx, le, r.me, { sourceModule: 'contracts', sourceType: 'advance', sourceKey: fromBin(x.id), date, description: label, reference: `${c.code}/A${x.number}`, qualifiers: { direction: c.direction, contractKind: c.kind }, lines });
+      if (!voucherId) throw new ProblemException(409, 'no-books', 'The books of this legal entity are not connected');
+      const client = c.direction === 'client';
+      const account = await this.finance.roleAccount(trx, le, client ? 'advance-received' : 'advance-paid', { direction: c.direction, contractKind: c.kind });
+      const invoice = await this.invoices.linkedIn(trx, ctx, le, r.me, { source: { module: 'contracts', type: 'advance', key: fromBin(x.id) }, partyCode: c.party_code, partyName: c.party_name ?? null, partyRole: client ? 'contract-receivable' : 'contract-payable',
+        qualifiers: { direction: c.direction, contractKind: c.kind }, date, reference: `${c.code}/A${x.number}`, description: label, voucherId, invoice: advanceInvoice(c.direction as ContractDirection, amount, label, account) });
+      await trx.updateTable('con_advances').set((eb) => ({ state: 'invoiced', voucher_id: toBin(voucherId), invoiced_by: toBin(r.me), invoiced_at: new Date(), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', x.id).execute();
+      await this.audit.record(trx, ctx, { action: 'contracts.advance.invoiced', objectModule: 'contracts', objectType: 'contract', objectId: fromBin(c.id), changes: { number: Number(x.number), amount, voucherId, invoice: invoice.label } });
+      return { voucherId, invoice };
+    });
+  }
+
   /* the voucher lines of a certificate result by role, with the party, the project and the contract as details */
-  private async voucherLines(trx: Kysely<any>, c: Row, le: string, me: string, result: CertificateResult) {
+  private voucherLines(trx: Kysely<any>, c: Row, le: string, me: string, result: CertificateResult) {
+    return this.voucherLinesOf(trx, c, le, me, certificateRoles(c.direction as ContractDirection, result));
+  }
+  private async voucherLinesOf(trx: Kysely<any>, c: Row, le: string, me: string, roles: RoleLine[]) {
     /* R&D review R-2: the party must be a detail of the books (else its balance would be incomplete, or approval would
        fail with a vague message); R-1: the voucher carries the project, its detail created when missing (as project
        costs do, ADR-070), so revenue and cost stay in the project's P&L */
@@ -416,8 +495,7 @@ export class ContractsService {
     }
     const party = [c.party_code as string];
     const partySide = new Set(['contract-receivable', 'contract-payable', 'retention-receivable', 'retention-payable', 'insurance-receivable', 'insurance-payable', 'advance-received', 'advance-paid', 'other-deduction-receivable', 'other-deduction-payable']);
-    const lines = certificateRoles(c.direction as ContractDirection, result).map((l) => ({ ...l, dims: { party: partySide.has(l.role) ? party[0] : null, project: projectDim, contract: c.code as string } }));
-    return lines;
+    return roles.map((l) => ({ ...l, dims: { party: partySide.has(l.role) ? party[0] : null, project: projectDim, contract: c.code as string } }));
   }
   /* R-6: the certificate's voucher seen as an invoice in finance (payment requests, allocation and aging work on it);
      no second voucher; a zero net makes none */
@@ -445,7 +523,7 @@ export class ContractsService {
         await this.audit.record(trx, ctx, { action: 'contracts.certificate.returned', objectModule: 'contracts', objectType: 'certificate', objectId: id, changes: { note: b.note } });
         return { voucherId: null, booksConnected: books };
       }
-      const res = certificate({ ...(await this.engineInput(trx, c, Number(x.number))), lines: json<CertificateLine[]>(x.lines, []) });
+      const res = certificate({ ...(await this.engineInput(trx, c, Number(x.number), day(x.period_end))), lines: json<CertificateLine[]>(x.lines, []) });
       if ('issue' in res) throw new ProblemException(409, res.issue, this.issueTitle(res.issue), { code: res.code ?? '' });
       let voucherId: string | null = null;
       if (books) await this.checkCurrency(trx, le, c.currency);
@@ -506,7 +584,7 @@ export class ContractsService {
         if (new Decimal(d.certified).lt(mine.done) && !d.reason?.trim()) throw invalid(`lines.${n}.reason`, 'required', 'Why the client cut this line');
       }
       /* the cumulative engine from what is actually booked now (audit CD-02): its "current" is the correction */
-      const input = await this.engineInput(trx, c, null);
+      const input = await this.engineInput(trx, c, null, day(x.period_end));
       const res = certificate({ ...input, lines });
       if ('issue' in res) throw new ProblemException(409, res.issue, this.issueTitle(res.issue), { code: res.code ?? '' });
       let voucherId: string | null = null;
@@ -616,7 +694,9 @@ export class ContractsService {
     const revs = await r.db.selectFrom('con_revisions').selectAll().where('contract_id', '=', c.id).orderBy('number').execute() as Row[];
     const certs = await r.db.selectFrom('con_certificates').selectAll().where('contract_id', '=', c.id).orderBy('number').execute() as Row[];
     /* R-6: each approved certificate's invoice in finance (and the client correction's), with what is still open */
-    const linked = hidePrices ? new Map() : await this.invoices.linkedOf(r.db, fromBin(c.legal_entity_id), 'contracts', certs.filter((x) => x.voucher_id || x.client_voucher_id).map((x) => fromBin(x.id)));
+    const advs = hidePrices ? [] : await r.db.selectFrom('con_advances').selectAll().where('contract_id', '=', c.id).orderBy('number').execute() as Row[];
+    const linked = hidePrices ? new Map() : await this.invoices.linkedOf(r.db, fromBin(c.legal_entity_id), 'contracts', [...certs.filter((x) => x.voucher_id || x.client_voucher_id).map((x) => fromBin(x.id)), ...advs.filter((x) => x.state === 'invoiced').map((x) => fromBin(x.id))]);
+    const advPaid = hidePrices ? null : await this.advancePaid(r.db, c, null);
     const ceiling = contractCeiling(String(c.initial_amount), revs.filter((x) => x.state === 'approved').map((x) => String(x.amount_change)));
     const approved = certs.filter((x) => x.state === 'approved');
     const last = approved.at(-1);
@@ -639,6 +719,10 @@ export class ContractsService {
       revisions: revs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), kind: x.kind, amountChange: D(x.amount_change), daysChange: Number(x.days_change), reason: x.reason, state: x.state, items: json<ItemBody[]>(x.items, []).length,
         mine: x.created_by ? fromBin(x.created_by) === r.me : false, decisionNote: x.decision_note ?? null })),
       disputes: disputes.map((d) => ({ id: fromBin(d.id), certificateId: fromBin(d.certificate_id), /* audit CD-03: the first later approved certificate that claims the line again up to what was cut */ reclaimedIn: (() => { const from = certs.find((k) => Buffer.compare(k.id, d.certificate_id) === 0); const later = approved.filter((k) => from && Number(k.number) > Number(from.number)).find((k) => new Decimal(json<CertificateLine[]>(k.lines, []).find((l) => l.code === d.item_code)?.done ?? 0).gte(d.claimed)); return later ? Number(later.number) : null; })(), itemCode: d.item_code, claimed: new Decimal(d.claimed).toString(), certified: new Decimal(d.certified).toString(), amount: hidePrices ? null : new Decimal(d.amount).toString(), reason: d.reason, state: d.state, resolution: d.resolution ?? null })),
+      /* R-3, C-07: the advance installments, each with its invoice and what is still open; what was paid to date caps
+         the recovery (null: none invoiced in PAX, the rule's cap stands) */
+      advances: advs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), amount: D(x.amount), dueDate: day(x.due_date), condition: x.condition_text ?? null, state: x.state as 'planned' | 'invoiced', invoice: linked.get(`advance:${fromBin(x.id)}`) ?? null, plannedByMe: fromBin(x.created_by) === r.me })),
+      advancePaid: advPaid,
       certificates: certs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), periodEnd: day(x.period_end), state: x.state, claimRef: x.claim_ref ?? null, clientLines: x.client_lines ? json<{ code: string; certified: string; reason: string | null }[]>(x.client_lines, []) : null, clientRef: x.client_ref ?? null, clientVoucherId: x.client_voucher_id ? fromBin(x.client_voucher_id) : null, invoice: linked.get(`certificate:${fromBin(x.id)}`) ?? null, clientInvoice: linked.get(`certificate-client:${fromBin(x.id)}`) ?? null, siteSnapshot: x.site_snapshot ? json<{ asOf: string; at: string; hash: string; lines: { code: string; rule: string | null; quantity: string | null; waitingAcceptance: number; issues: string[] }[] }>(x.site_snapshot, null as never) : null, lines: json<CertificateLine[]>(x.lines, []),
         grossToDate: x.gross_to_date === null || hidePrices ? null : D(x.gross_to_date), net: x.net === null || hidePrices ? null : D(x.net), voucherId: x.voucher_id ? fromBin(x.voucher_id) : null, version: Number(x.version),
         preparedByMe: this.editorsOf(x).includes(r.me), decisionNote: x.decision_note ?? null })),

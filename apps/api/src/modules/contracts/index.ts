@@ -8,11 +8,12 @@ import { contractsBilling } from './migrations/0168_contracts_billing';
 import { contractsSiteSnapshot } from './migrations/0170_contracts_site_snapshot';
 import { contractsClientDecision } from './migrations/0173_contracts_client_decision';
 import { contractsPositions } from './migrations/0177_contracts_positions';
+import { contractsAdvances } from './migrations/0181_contracts_advances';
 
 /* Contracts and progress certificates, a module of its own (ADR-090) */
 export const contractsModule: PaxModule = {
   manifest,
   controllers: [ContractsController],
   providers: [ContractsService],
-  migrations: { '0142_contracts_core': contractsCore, '0143_contracts_editors': contractsEditors, '0168_contracts_billing': contractsBilling, '0170_contracts_site_snapshot': contractsSiteSnapshot, '0173_contracts_client_decision': contractsClientDecision, '0177_contracts_positions': contractsPositions },
+  migrations: { '0142_contracts_core': contractsCore, '0143_contracts_editors': contractsEditors, '0168_contracts_billing': contractsBilling, '0170_contracts_site_snapshot': contractsSiteSnapshot, '0173_contracts_client_decision': contractsClientDecision, '0177_contracts_positions': contractsPositions, '0181_contracts_advances': contractsAdvances },
 };

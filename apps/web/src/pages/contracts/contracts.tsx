@@ -6,7 +6,7 @@
 import { Fragment, useMemo, useState } from 'react';
 import { CheckCircle2, FilePlus2, FileSignature, Lock, Plus, Send, Trash2, Undo2 } from 'lucide-react';
 import { Badge, Button, CaseHero, EmptyState, HeroFact, Panel, Segmented, cn, type Tone } from '@pax/ui';
-import { certificate, compareClaim, type CertificateResult, type ClaimReason, type DeductionKind } from '@pax/domain';
+import { advanceCap, certificate, compareClaim, type CertificateResult, type ClaimReason, type DeductionKind } from '@pax/domain';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -25,6 +25,7 @@ interface Rule { code: string; kind: DeductionKind; ratePct: string; cap: string
 interface Revision { id: string; number: number; kind: string; amountChange: string; daysChange: number; reason: string; state: string; items: number; mine: boolean; decisionNote: string | null }
 interface SiteLine { code: string; rule: string | null; quantity: string | null; waitingAcceptance: number; issues: string[]; partsDone?: { code: string; places: number }[]; factor?: string }
 interface Dispute { reclaimedIn?: number | null; id: string; certificateId: string; itemCode: string; claimed: string; certified: string; amount: string | null; reason: string; state: 'open' | 'resolved' | 'withdrawn'; resolution: string | null }
+interface Advance { id: string; number: number; amount: string; dueDate: string; condition: string | null; state: 'planned' | 'invoiced'; invoice: LinkedInv | null; plannedByMe: boolean }
 interface LinkedInv { id: string; label: string; open: string }
 interface Cert { invoice?: LinkedInv | null; clientInvoice?: LinkedInv | null; clientLines?: { code: string; certified: string; reason: string | null }[] | null; clientRef?: string | null; clientVoucherId?: string | null; id: string; number: number; periodEnd: string; state: 'draft' | 'submitted' | 'approved'; claimRef: string | null; siteSnapshot?: { asOf: string; at: string; hash: string; lines: SiteLine[] } | null; lines: { code: string; done: string; claimed?: string | null; reason?: string | null }[]; grossToDate: string | null; net: string | null; voucherId: string | null; version: number; preparedByMe: boolean; decisionNote: string | null }
 interface Contract {
@@ -33,6 +34,7 @@ interface Contract {
   ceiling: string; certifiedToDate: string; remaining: string; deductionsToDate: { code: string; kind: DeductionKind; amount: string }[];
   items: Item[]; rules: Rule[]; revisions: Revision[]; certificates: Cert[]; disputes?: Dispute[];
   expectedLoss?: null | { state: 'no-forecast' } | { state: 'no-rate'; currency: string } | { state: 'ok'; currency: string; eac: string; revenue: string; loss: string; dataDate: string | null };
+  advances?: Advance[]; advancePaid?: string | null;
   revenueMethod?: 'billing' | 'output'; positions?: { periodEnd: string; asset: string; liability: string; voucherId: string | null }[];
   can: { manage: boolean; revise: boolean; approveRevision: boolean; prepare: boolean; approve: boolean; rules: boolean };
 }
@@ -158,7 +160,7 @@ export function ContractPage({ id }: { id: string }) {
             <div className="mb-3"><Segmented ariaLabel={C.title} value={tab} onChange={(v) => setTab(v as typeof tab)} options={[{ value: 'certificates', label: C.tabs.certificates }, { value: 'items', label: C.tabs.items }, { value: 'rules', label: C.tabs.rules }, { value: 'revisions', label: C.tabs.revisions }, ...(c.projectId ? [{ value: 'site', label: C.site.tab }] : [])]} /></div>
             {tab === 'items' && <ItemsPanel c={c} />}
             {tab === 'site' && c.projectId && <><ReconcilePanel c={c} /><SitePanel c={c} /></>}
-            {tab === 'rules' && <RulesPanel c={c} />}
+            {tab === 'rules' && <><RulesPanel c={c} />{!c.pricesHidden && (c.rules.some((r) => r.kind === 'advance') || (c.advances?.length ?? 0) > 0) && <AdvancesPanel c={c} />}</>}
             {tab === 'revisions' && (
               <Panel flush title={C.tabs.revisions}>
                 {c.revisions.length === 0 ? <p className="p-4 text-sm text-fg-2">{C.noRevisions}</p> : (
@@ -458,6 +460,57 @@ function PositionBar({ c }: { c: Contract }) {
     </div>
   );
 }
+/* R-3, C-07: the advance installments. Who keeps the contract plans them; someone with the right to approve who did not
+   plan one invoices it in finance (its voucher and invoice, R-6), where it is paid or received. What is paid to date caps
+   the recovery on the certificates; what is paid and not yet recovered is the advance outstanding, to which the advance
+   guarantee may be reduced (a suggestion, never automatic). */
+function AdvancesPanel({ c }: { c: Contract }) {
+  const { t, fmt } = useT();
+  const A = t.con.adv;
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState(''); const [due, setDue] = useState(today()); const [cond, setCond] = useState('');
+  const advs = c.advances ?? [];
+  const recovered = c.deductionsToDate.filter((d) => d.kind === 'advance').reduce((t2, d) => t2 + Number(d.amount), 0);
+  const paid = c.advancePaid === null || c.advancePaid === undefined ? null : Number(c.advancePaid);
+  const act = async (fn: () => Promise<unknown>, ok?: string) => { try { await fn(); invalidate('contracts'); if (ok) toast(ok); } catch (z) { const m = errorText(t, z); if (m) toast(m, 'danger'); } };
+  return (
+    <div className="mt-4" data-advances>
+      <Panel flush title={A.title} actions={c.can.manage ? <Button size="sm" variant="ghost" onClick={() => { setAmount(''); setDue(today()); setCond(''); setOpen(true); }} data-add-advance><Plus className="size-4" />{A.add}</Button> : undefined}>
+        <div className="grid grid-cols-3 gap-3 px-4 py-3 text-sm">
+          <div><div className="text-2xs text-fg-2">{A.paid}</div><div className="num font-semibold" data-adv-paid>{paid === null ? '—' : fmt.dec(String(paid))}</div></div>
+          <div><div className="text-2xs text-fg-2">{A.recovered}</div><div className="num font-semibold" data-adv-recovered>{fmt.dec(String(recovered))}</div></div>
+          <div><div className="text-2xs text-fg-2">{A.outstanding}</div><div className="num font-semibold" data-adv-outstanding>{paid === null ? '—' : fmt.dec(String(Math.max(0, paid - recovered)))}</div></div>
+        </div>
+        <p className="px-4 pb-2 text-xs text-fg-2">{paid === null ? A.outside : A.capHint}</p>
+        {advs.length === 0 ? <p className="p-4 text-sm text-fg-2">{A.none}</p> : (
+          <div className="overflow-x-auto"><table className="w-full text-sm">
+            <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>#</th><th className="!text-end">{fill(A.amount, { c: c.currency })}</th><th>{A.due}</th><th className="hidden sm:table-cell">{A.condition}</th><th>{A.state}</th></tr></thead>
+            <tbody>{advs.map((a) => (
+              <tr key={a.id} className="border-t border-line [&>td]:px-3 [&>td]:py-2" data-advance={a.number}>
+                <td className="num">{fmt.num(a.number)}</td><td className="num text-end">{fmt.dec(a.amount)}</td><td><span className="num">{fmt.date(a.dueDate)}</span>{a.condition && <div className="text-2xs text-fg-2 sm:hidden">{a.condition}</div>}</td>
+                <td className="hidden max-w-[14rem] truncate sm:table-cell" title={a.condition ?? ''}>{a.condition ?? '—'}</td>
+                <td><Badge tone={a.state === 'invoiced' ? 'success' : 'neutral'}>{A.states[a.state]}</Badge>
+                  {a.invoice && <a className="ms-2 text-2xs text-accent hover:underline" href={`#/finance?le=${c.legalEntityId}&v=invoices`} title={fill(t.con.invoiceOpen, { a: fmt.dec(a.invoice.open), c: c.currency })} data-adv-invoice={a.invoice.label}>{fill(t.con.invoice, { n: a.invoice.label })}</a>}
+                  <div className="mt-1 flex flex-wrap items-center gap-1">
+                  {a.state === 'planned' && c.can.approve && !a.plannedByMe && c.booksConnected && <Button size="sm" variant="secondary" onClick={() => void act(() => api('POST', `/contracts/advances/${a.id}/invoice`), A.invoicedToast)} data-adv-issue={a.number}>{A.issue}</Button>}
+                  {a.state === 'planned' && c.can.approve && a.plannedByMe && <span className="text-2xs text-fg-3" data-adv-not-yours>{A.notYours}</span>}
+                  {a.state === 'planned' && c.can.manage && <button type="button" aria-label={A.remove} className="ms-1 inline-grid size-7 place-items-center rounded-md text-fg-2 hover:bg-surface-2 hover:text-danger" onClick={() => void act(() => api('DELETE', `/contracts/advances/${a.id}`))} data-adv-remove={a.number}><Trash2 className="size-4" /></button>}
+                  </div></td>
+              </tr>))}</tbody>
+          </table></div>)}
+        {!c.booksConnected && advs.some((a) => a.state === 'planned') && <p className="px-4 pb-3 text-xs text-warning" data-adv-no-books>{A.noBooks}</p>}
+      </Panel>
+      {open && <FormDialog open onOpenChange={(o) => { if (!o) setOpen(false); }} title={A.add} submitLabel={t.common.save} canSubmit={decRe.test(clean(amount)) && Number(clean(amount)) > 0 && !!due}
+        onSubmit={async () => { await act(() => api('POST', `/contracts/${c.id}/advances`, { body: { amount: clean(amount), dueDate: due, condition: cond.trim() || null } })); setOpen(false); }}>
+        <TextField label={fill(A.amount, { c: c.currency })} value={amount} onChange={setAmount} inputMode="numeric" dir="ltr" />
+        <TextField label={A.due} type="date" value={due} onChange={setDue} />
+        <TextField label={A.condition} value={cond} onChange={setCond} maxLength={300} />
+      </FormDialog>}
+    </div>
+  );
+}
+
 function DisputesPanel({ c }: { c: Contract }) {
   const { t, fmt } = useT();
   const C = t.con;
@@ -517,7 +570,8 @@ function CertificateDialog({ c, certId, onClose }: { c: Contract; certId: string
       items: c.items.map((i) => ({ code: i.code, unit: i.unit, quantity: i.quantity, unitPrice: i.unitPrice ?? '0', lumpSum: i.lumpSum })),
       lines: c.items.map((i) => ({ code: i.code, done: clean(done[i.code] ?? '0') || '0' })),
       previousLines: pr ? Object.fromEntries(pr.lines.map((l) => [l.code, l.amount])) : {}, previousDeductions: pr ? Object.fromEntries(pr.deductions.map((d) => [d.code, d.cumulative])) : {},
-      rules: c.rules, ceiling: c.ceiling, decimals: c.decimals, quantityAllowancePct: c.allowancePct,
+      /* R-3: the advance recovered never beyond what was paid (the server caps at the period's end) */
+      rules: c.rules.map((r) => (r.kind === 'advance' ? { ...r, cap: advanceCap(r.cap, c.advancePaid ?? null) } : r)), ceiling: c.ceiling, decimals: c.decimals, quantityAllowancePct: c.allowancePct,
     });
   }, [c, done, prevResult.data]);
   const result = x?.state === 'approved' ? frozen.data?.result ?? null : live && 'result' in live ? live.result : null;

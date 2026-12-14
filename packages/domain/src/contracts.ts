@@ -162,3 +162,28 @@ export function certificateInvoice(direction: ContractDirection, r: CertificateR
     payable: f(net),
   };
 }
+
+/* R-3 and C-07 (F-11bc-refinements.md §3.1): an advance is paid or received in installments, each an invoice in finance
+   (the same link as a certificate's, R-6). Its recovery on the certificates never goes beyond what was actually paid by
+   the period's end: the advance rule's effective cap is the smaller of its own cap and that. When no installment is
+   recorded in PAX (the advance was paid before, outside it), the rule's own cap stands. */
+export function advanceCap(ruleCap: string | null | undefined, paidToDate: string | null): string | null {
+  if (paidToDate === null) return ruleCap ?? null;
+  if (ruleCap === null || ruleCap === undefined) return D(paidToDate).toString();
+  return Decimal.min(D(ruleCap), D(paidToDate)).toString();
+}
+/* an installment's voucher by role: the client's advance is owed to us and held as received in advance; a
+   subcontractor's is owed to them and held as paid in advance (both recovered by the certificates' advance deduction) */
+export function advanceRoles(direction: ContractDirection, amount: string): RoleLine[] {
+  const a = D(amount).abs().toString();
+  return direction === 'client'
+    ? [{ role: 'contract-receivable', debit: a, credit: '0' }, { role: 'advance-received', debit: '0', credit: a }]
+    : [{ role: 'advance-paid', debit: a, credit: '0' }, { role: 'contract-payable', debit: '0', credit: a }];
+}
+/* its invoice in finance: one line, no tax or deduction, payable its amount */
+export function advanceInvoice(direction: ContractDirection, amount: string, description: string, account: string): CertificateInvoice {
+  const a = D(amount).toString();
+  return { kind: direction === 'client' ? 'sales' : 'purchase', credit: false,
+    lines: [{ description: description.slice(0, 200), quantity: '1', unitPrice: a, account, taxes: [] }],
+    totals: { lines: [{ net: a }], net: a, taxes: [], gross: a, deductions: [], payable: a }, payable: a };
+}

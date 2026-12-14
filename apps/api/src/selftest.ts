@@ -4760,6 +4760,42 @@ async function contractsSelftest(database: Database, mig: Kysely<any>, emails: s
           && plist.some((p) => p.code === 'EMP-1' && p.role === 'customer') && ag.parties.some((p) => p.party === 'EMP-1' && Number(p.total) > 0),
         JSON.stringify({ i1, k4, f1: f1 && { payable: f1.totals.payable, voucher: f1.voucherId === vouchersOfC1, source: f1.source, can: f1.can }, fk: fk && { credit: fk.credit, payable: fk.totals.payable }, byHand, parties: plist.map((p) => `${p.code}:${p.role}`), ag: ag.parties }));
     }
+    /* R-3, C-07 (scenario C): a subcontract with an advance of 300 by its rule (25 % recovery), one installment of 300
+       invoiced (not by its planner) and 200 of it paid on 2026-06-15: certificate 1 (400) recovers 100, certificate 2
+       (1,000 to date) stops at the 200 paid, not the rule's 300; the installment's invoice stays open for 100 */
+    {
+      const { InvoiceService, TreasuryService } = await import('./modules/finance/public-api');
+      const invs = app.get(InvoiceService); const tr = app.get(TreasuryService);
+      await fin.saveDetail(ctxOf(acc), le, { code: 'SUB-ADV', name: 'Advance subcontractor', type: 'party' });
+      const { id: sa } = await con.create(ctxOf(eng), { legalEntityId: le, projectId: pA, direction: 'subcontract', kind: 'unit-price', code: 'S-ADV', title: 'Advance', partyCode: 'SUB-ADV', currency: 'IRR', initialAmount: '1000' });
+      const sv = async () => (await con.get(ctxOf(eng), sa)).version;
+      await con.setItems(ctxOf(eng), sa, { items: [{ code: 'A', description: 'Work', unit: 'm3', quantity: '1000', unitPrice: '1' }], expectedVersion: await sv() });
+      await con.setRules(ctxOf(eng), sa, { rules: [{ code: 'ADV', kind: 'advance', ratePct: '25', cap: '300' }], expectedVersion: await sv() });
+      await con.sign(ctxOf(eng), sa, { signedOn: '2026-05-01', expectedVersion: await sv() });
+      const ad = await con.addAdvance(ctxOf(eng), sa, { amount: '300', dueDate: '2026-06-01', condition: 'On mobilisation' });
+      const byEng = await slug(con.invoiceAdvance(ctxOf(eng), ad.id));
+      const own = await con.addAdvance(ctxOf(mgr), sa, { amount: '50', dueDate: '2026-07-01' });
+      const byPlanner = await slug(con.invoiceAdvance(ctxOf(mgr), own.id));
+      await con.removeAdvance(ctxOf(mgr), own.id);
+      const iv = await con.invoiceAdvance(ctxOf(mgr), ad.id);
+      const again = await slug(con.invoiceAdvance(ctxOf(mgr), ad.id));
+      const fv = await fin.voucher(ctxOf(acc), iv.voucherId);
+      const fi = await invs.get(ctxOf(acc), iv.invoice.id);
+      const bank = await tr.saveAccount(ctxOf(acc), le, { code: 'B-ADV', name: 'Advance bank', kind: 'bank', ledgerAccount: '111001' });
+      const py = await tr.record(ctxOf(acc), le, { kind: 'payment', date: '2026-06-15', treasuryId: bank.id, counterAccount: fi.partyAccount, counterDetails: ['SUB-ADV'], amount: '200', method: 'transfer' });
+      await invs.allocate(ctxOf(acc), le, py.id, [{ invoiceId: iv.invoice.id, amount: '200' }]);
+      const scert = async (done: string, end: string) => { const k = await con.createCertificate(ctxOf(eng), sa, { periodEnd: end, lines: [{ code: 'A', done }] }); const kv = async () => (await con.get(ctxOf(eng), sa)).certificates.find((x) => x.id === k.id)!.version; await con.submit(ctxOf(eng), k.id, { expectedVersion: await kv() }); await con.decideCertificate(ctxOf(mgr), k.id, { approve: true, expectedVersion: await kv() }); return k.id; };
+      await scert('400', '2026-06-30');
+      const g1 = await con.get(ctxOf(mgr), sa);
+      await scert('1000', '2026-07-31');
+      const g2 = await con.get(ctxOf(mgr), sa);
+      const adv = (g: typeof g1) => g.deductionsToDate.find((d) => d.code === 'ADV')?.amount;
+      record('contracts R-3/C-07 (scenario C): an advance installment of 300 is invoiced by someone other than its planner (voucher Dr advance paid / Cr payable, a purchase invoice), once; with 200 paid, certificate 1 (400) recovers 100 and certificate 2 (1,000 to date) stops at the 200 paid, not the rule\'s 300; the invoice stays open for 100',
+        byEng === 'permission-denied' && byPlanner === 'permission-denied' && again === 'invalid-state' && fi.kind === 'purchase' && fi.totals.payable === '300' && fi.source?.type === 'advance'
+          && fv.lines.length === 2 && fv.lines.some((l) => Number(l.debit) === 300) && fv.lines.some((l) => Number(l.credit) === 300 && l.details[0] === 'SUB-ADV')
+          && adv(g1) === '100' && adv(g2) === '200' && g2.advancePaid === '200' && g2.advances[0]?.state === 'invoiced' && g2.advances[0]?.invoice?.open === '100' && g2.advances.length === 1,
+        JSON.stringify({ byEng, byPlanner, again, kind: fi.kind, payable: fi.totals.payable, lines: fv.lines.map((l) => `${l.account}:${l.debit}:${l.credit}:${l.details[0]}`), adv1: adv(g1), adv2: adv(g2), paid: g2.advancePaid, advances: g2.advances }));
+    }
     /* audit RC-01: a contract with no line linked to the site makes no position: its certified 10,000 stands in its own row,
        never as billing ahead of the work or a contract liability */
     const rcA = await con.reconciliation(ctxOf(mgr), ca, '2099-12-31');
