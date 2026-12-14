@@ -51,3 +51,13 @@ export function splitOrders(current: { supplier: string; day: string }, others: 
   const near = others.filter((o) => o.supplier === current.supplier && o.day >= from && o.day <= current.day);
   return { count: near.length, total: near.reduce((s, o) => s + o.total, 0) };
 }
+
+/* E-09 audit EXT-05: what a purchase line's unit text means for a hire (hour, day or month), so a term never prices hours
+   at a monthly price; another unit is not a hire unit */
+export function hireUnitOf(unit: string): 'hour' | 'day' | 'month' | null {
+  const u = unit.trim().toLowerCase().replace(/\.$/, '');
+  if (['h', 'hr', 'hrs', 'hour', 'hours', 'ساعت', 'heure', 'heures'].includes(u)) return 'hour';
+  if (['d', 'day', 'days', 'روز', 'jour', 'jours', 'j'].includes(u)) return 'day';
+  if (['mo', 'month', 'months', 'ماه', 'mois'].includes(u)) return 'month';
+  return null;
+}

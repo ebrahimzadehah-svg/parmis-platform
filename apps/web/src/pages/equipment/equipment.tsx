@@ -20,7 +20,7 @@ interface Hire { rate: { id: string; unit: string; bands: Band[] } | null; amoun
 interface InspItem { id: string; text: string; critical: boolean }
 interface Settings { certKinds: string[]; permitMaxDays: number; checklists?: Record<string, InspItem[]>; requireCheck?: boolean; version: number; can: { kinds: boolean; permit: boolean } }
 interface Can { view: boolean; manage: boolean; usage: boolean; maint: boolean; rate: boolean; permit: boolean; inspect?: boolean }
-interface Machine { id: string; legalEntityId: string; code: string; name: string; machineClass: string; maker: string | null; model: string | null; plate: string | null; ownership: string; meterUnit: string; meter: number; fuelNorm?: number | null; status: string; certificate?: CertState | null; permit?: { reason: string | null; until: string } | null; version: number }
+interface Machine { id: string; legalEntityId: string; code: string; name: string; machineClass: string; maker: string | null; model: string | null; plate: string | null; ownership: string; meterUnit: string; meter: number; fuelNorm?: number | null; idleDays?: number | null; status: string; certificate?: CertState | null; permit?: { reason: string | null; until: string } | null; version: number }
 interface Places { settingsEntities?: { id: string; name: string }[]; hireEntities?: { id: string; name: string }[]; entities: { id: string; name: string }[]; projects: { id: string; code: string; name: string; legalEntityId: string }[] }
 interface Card {
   machine: Machine; can: Can;
@@ -71,7 +71,7 @@ export function EquipmentPage() {
                 <tr key={m.id} className="cursor-pointer border-t border-line hover:bg-surface-2 [&>td]:px-3 [&>td]:py-2" onClick={() => navigate(`/equipment/${m.id}`)} data-machine={m.code}>
                   <td className="num whitespace-nowrap font-medium" dir="ltr"><a href={`#/equipment/${m.id}`} onClick={(z) => z.stopPropagation()} className="hover:underline">{m.code}</a></td>
                   <td>{m.name}</td><td className="text-fg-2">{clsLabel(E, m.machineClass)}</td>
-                  <td><Badge tone={STATUS_TONE[m.status] ?? 'neutral'}>{(E.statuses as Record<string, string>)[m.status] ?? m.status}</Badge></td>
+                  <td><Badge tone={STATUS_TONE[m.status] ?? 'neutral'}>{(E.statuses as Record<string, string>)[m.status] ?? m.status}</Badge>{m.idleDays ? <span className="ms-1" data-idle={m.idleDays}><Badge tone="warning">{fill(E.idleDays, { n: String(m.idleDays) })}</Badge></span> : null}</td>
                   <td>{m.certificate ? <span data-cert={m.certificate}><Badge tone={CERT_TONE[m.certificate]}>{E.certStates[m.certificate]}</Badge></span> : <span className="text-fg-2">—</span>}</td>
                   <td className="num whitespace-nowrap text-end">{fmt.qty(m.meter)} <span className="text-2xs text-fg-2">{(E.units as Record<string, string>)[m.meterUnit] ?? m.meterUnit}</span></td>
                 </tr>))}</tbody>
@@ -192,6 +192,7 @@ export function MachinePage({ id }: { id: string }) {
                 </table></div>
               )}
             </Panel>
+            {c.can.manage && c.machine.ownership !== 'own' && <ExternalPanel machine={c.machine} />}
             {<RatesPanel can={c.can.rate} machine={c.machine} onNew={() => setDlg('rate')} onHire={() => setDlg('hire')} onAmend={(x) => setDlg({ amend: x })} />}
             <div className="mt-4 grid gap-4 lg:grid-cols-2">
               <Panel flush title={E.workOrders}>
@@ -665,6 +666,90 @@ function EditMachineDialog({ m, onClose }: { m: Machine; onClose: () => void }) 
       <TextField label={E.name} value={name} onChange={setName} maxLength={200} />
       <div className="grid gap-2 sm:grid-cols-2"><TextField label={E.maker} value={maker} onChange={setMaker} maxLength={80} optional /><TextField label={E.model} value={model} onChange={setModel} maxLength={80} optional /></div>
       <div className="grid gap-2 sm:grid-cols-2"><TextField label={E.plate} value={plate} onChange={setPlate} maxLength={40} dir="ltr" optional /><TextField label={E.fuelNorm} value={norm} onChange={setNorm} inputMode="numeric" dir="ltr" optional hint={E.fuelNormHint} /></div>
+    </FormDialog>
+  );
+}
+
+/* E-09: external hire through procurement: the hired machine's term on a service line of an approved purchase order,
+   its receipts from verified hours, and the idle alert */
+interface ExtLine { orderId: string; lineId: string; number: string; supplier: string; currency: string; description: string; unit: string; unitPrice: number; qty: number; left: number }
+interface External { term: null | { id: string; orderLineId: string; line: ExtLine | null; unit: string; minimumUnits: number | null; idlePct: number; fuelBy: string; operatorBy: string; idleDays: number }; receipts: { periodStart: string; periodEnd: string; seq: number; units: number; amount: number }[]; idle: { days: number } | null; lines: ExtLine[] }
+function ExternalPanel({ machine }: { machine: Machine }) {
+  const { t, fmt } = useT();
+  const E = t.eqp;
+  const r = useResource((signal) => api<External>('GET', `/equipment/machines/${machine.id}/external`, { signal }), [machine.id], ['equipment']);
+  const [dlg, setDlg] = useState<null | 'term' | 'receive'>(null);
+  const x = r.data;
+  if (!x) return null;
+  return (
+    <Panel flush title={E.externalHire} className="mt-4" actions={<span className="flex gap-1">
+      {x.term && <Button size="sm" onClick={() => setDlg('receive')} data-receive-hours>{E.receiveHours}</Button>}
+      <Button size="sm" variant="secondary" onClick={() => setDlg('term')} data-hire-term>{x.term ? E.changeTerm : E.setTerm}</Button></span>}>
+      {x.idle && <p role="alert" className="mx-4 mt-3 rounded-md bg-warning/10 px-3 py-2 text-sm text-warning" data-idle-alert>{fill(E.idleAlert, { n: String(x.idle.days) })}</p>}
+      {!x.term ? <EmptyState icon={<Truck className="size-5" />} title={x.lines.length ? E.noTerm : E.noServiceLine} /> : (
+        <div className="px-4 py-3 text-sm" data-hire-term-summary>
+          <p><span className="font-medium">{x.term.line ? `${x.term.line.number} · ${x.term.line.supplier}` : '—'}</span>{x.term.line && <span className="ms-2 text-fg-2">{x.term.line.description}</span>}</p>
+          <p className="mt-1 text-2xs text-fg-2">
+            <span className="num">{x.term.line ? fmt.num(x.term.line.unitPrice) : '—'}</span> {x.term.line?.currency} / {(E.rateUnits as Record<string, string>)[x.term.unit] ?? x.term.unit}
+            {x.term.minimumUnits ? ` · ${fill(E.minimum, { n: String(x.term.minimumUnits) })}` : ''} · {fill(E.fuelOperator, { f: (E.byWhom as Record<string, string>)[x.term.fuelBy], o: (E.byWhom as Record<string, string>)[x.term.operatorBy] })}
+            {x.term.line ? ` · ${fill(E.leftOnOrder, { n: fmt.qty(x.term.line.left) })}` : ''}
+          </p>
+          {x.receipts.length > 0 && <ul className="mt-2 divide-y divide-line" data-hire-receipts>{x.receipts.map((rc) => (
+            <li key={`${rc.periodStart}-${rc.seq}`} className="flex justify-between py-1 text-2xs"><span className="num">{fmt.date(rc.periodStart)} – {fmt.date(rc.periodEnd)}</span><span className="num">{fmt.qty(rc.units)} · {fmt.num(rc.amount)}</span></li>))}</ul>}
+        </div>
+      )}
+      {dlg === 'term' && <TermDialog machine={machine} x={x} onClose={() => setDlg(null)} />}
+      {dlg === 'receive' && <ReceiveDialog machine={machine} onClose={() => setDlg(null)} />}
+    </Panel>
+  );
+}
+function TermDialog({ machine, x, onClose }: { machine: Machine; x: External; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const E = t.eqp;
+  const [line, setLine] = useState(x.term?.orderLineId ?? x.lines[0]?.lineId ?? ''); const [unit, setUnit] = useState(x.term?.unit ?? 'hour');
+  const [min, setMin] = useState(x.term?.minimumUnits ? String(x.term.minimumUnits) : ''); const [idle, setIdle] = useState(String(x.term?.idlePct ?? 0));
+  const [fuel, setFuel] = useState(x.term?.fuelBy ?? 'us'); const [op, setOp] = useState(x.term?.operatorBy ?? 'supplier'); const [days, setDays] = useState(String(x.term?.idleDays ?? 3)); const [from, setFrom] = useState(today());
+  const s = useSubmit();
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.setTerm} description={E.termHelp} submitLabel={t.common.save} canSubmit={!!line && Number(days) >= 1}
+      onSubmit={() => s.run(async () => { await api('PUT', `/equipment/machines/${machine.id}/external`, { body: { orderLineId: line, unit, minimumUnits: min ? Number(min) : null, idlePct: Number(idle) || 0, fuelBy: fuel, operatorBy: op, idleDays: Number(days), from } }); onClose(); })}>
+      <SelectField label={E.orderLine} value={line} onChange={setLine} options={x.lines.map((l) => ({ value: l.lineId, label: `${l.number} · ${l.supplier} · ${l.description} (${fmt.num(l.unitPrice)} ${l.currency}/${l.unit})` }))} />
+      <div className="grid gap-2 sm:grid-cols-2">
+        <SelectField label={E.rateUnit} value={unit} onChange={setUnit} options={(['hour', 'day', 'month'] as const).map((u) => ({ value: u, label: (E.rateUnits as Record<string, string>)[u] }))} />
+        <TextField label={E.minimumUnits} value={min} onChange={setMin} inputMode="numeric" dir="ltr" optional />
+        <SelectField label={E.fuelBy} value={fuel} onChange={setFuel} options={(['us', 'supplier'] as const).map((w) => ({ value: w, label: (E.byWhom as Record<string, string>)[w] }))} />
+        <SelectField label={E.operatorBy} value={op} onChange={setOp} options={(['us', 'supplier'] as const).map((w) => ({ value: w, label: (E.byWhom as Record<string, string>)[w] }))} />
+        <TextField label={E.idlePct} value={idle} onChange={setIdle} inputMode="numeric" dir="ltr" />
+        <TextField label={E.idleAfter} value={days} onChange={setDays} inputMode="numeric" dir="ltr" />
+        <TextField label={E.hireFrom} type="date" value={from} onChange={setFrom} dir="ltr" hint={E.hireFromHint} />
+      </div>
+    </FormDialog>
+  );
+}
+interface Receive { period: { startsOn: string; endsOn: string }; units: number; already: number; diff: number; amount: number; unitPrice: number; currency: string; left: number; dryRun: boolean }
+function ReceiveDialog({ machine, onClose }: { machine: Machine; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const E = t.eqp;
+  const lastMonth = new Date(); lastMonth.setDate(0);
+  const [d, setD] = useState(lastMonth.toISOString().slice(0, 10));
+  const [res, setRes] = useState<Receive | null>(null);
+  const stay = useRef(false);
+  const run = async (dryRun: boolean) => { const x = await api<Receive>('POST', `/equipment/machines/${machine.id}/external/receipts`, { body: { date: d, dryRun } }); setRes(x); stay.current = true; if (!dryRun) invalidate('equipment'); };
+  const previewed = !!res && res.dryRun && Math.abs(res.diff) >= 1e-4;
+  return (
+    <FormDialog open onOpenChange={(o) => { if (o) return; if (stay.current) { stay.current = false; return; } onClose(); }} title={E.receiveHours} description={E.receiveHelp}
+      submitLabel={previewed ? E.confirmReceipt : E.preview} canSubmit={!!d} onSubmit={() => run(!previewed)}>
+      <TextField label={E.dayInPeriod} type="date" value={d} onChange={(v) => { setD(v); setRes(null); }} dir="ltr" />
+      {res && (
+        <div className="rounded-md border border-line p-3 text-sm" data-receipt-result={res.dryRun ? 'preview' : 'done'}>
+          <p className="text-fg-2"><span className="num">{fmt.date(res.period.startsOn)}</span> – <span className="num">{fmt.date(res.period.endsOn)}</span></p>
+          <p className="mt-1 flex justify-between"><span>{E.unitsDue}</span><span className="num" data-receipt-units>{fmt.qty(res.units)}</span></p>
+          {res.already > 0 && <p className="flex justify-between text-2xs text-fg-2"><span>{E.alreadyReceived}</span><span className="num">{fmt.qty(res.already)}</span></p>}
+          <p className="mt-1 flex justify-between font-semibold"><span>{E.thisReceipt}</span><span className="num" data-receipt-diff>{fmt.qty(res.diff)} · {fmt.num(res.amount)} {res.currency}</span></p>
+          {!res.dryRun && Math.abs(res.diff) >= 1e-4 && <p className="mt-2 text-success" data-receipt-done>{E.receiptDone}</p>}
+          {Math.abs(res.diff) < 1e-4 && <p className="mt-2 text-fg-2" data-receipt-nothing>{E.nothingToReceive}</p>}
+        </div>
+      )}
     </FormDialog>
   );
 }

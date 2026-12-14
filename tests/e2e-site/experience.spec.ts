@@ -72,7 +72,7 @@ test('Persian is right-to-left with the navigation on the left; phones get a top
   await ctx.close();
 });
 
-/* Performance audit 1405/09/23 (DEF-205): scrolling is the browser's own. The wheel is never intercepted, nothing writes
+/* Performance audit 1405/09/23 (DEF-207): scrolling is the browser's own. The wheel is never intercepted, nothing writes
    a property on <html> while scrolling (it re-styled the whole page every frame), and the stage follows the same range
    as the script (counter and picture agree). */
 test('scrolling is native: wheel not intercepted, no page-wide restyle, CSS and script ranges agree', async ({ page }) => {

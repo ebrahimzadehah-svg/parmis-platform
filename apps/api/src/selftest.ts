@@ -4672,6 +4672,22 @@ async function contractsSelftest(database: Database, mig: Kysely<any>, emails: s
         && g4.deductionsToDate.find((d) => d.code === 'ADV')?.amount === '2000' && !vA4.lines.some((l) => l.account === '211202'),
       JSON.stringify({ unknownItem, revSelf, overCeiling, ceiling: g4.ceiling, toDate: g4.certifiedToDate, adv: g4.deductionsToDate.find((d) => d.code === 'ADV')?.amount, lines: lineSet(vA4) }));
 
+    /* F-11b: the client certifies 950 of item A on certificate 4 (we claimed 1,000): only the difference is booked (revenue
+       back by 500), a dispute of 500 opens with its reason, and the contract's certified to date follows the client */
+    const v4 = async () => (await con.get(ctxOf(mgr), ca)).certificates.find((x) => x.id === c4.id)!.version;
+    const kByEng = await slug(con.clientDecision(ctxOf(eng), c4.id, { lines: [{ code: 'A', certified: '950', reason: 'Client measured 950' }], ref: 'EMP-L-17', expectedVersion: await v4() }));
+    const kNoReason = await slug(con.clientDecision(ctxOf(mgr), c4.id, { lines: [{ code: 'A', certified: '950' }], ref: 'EMP-L-17', expectedVersion: await v4() }));
+    const kd = await con.clientDecision(ctxOf(mgr), c4.id, { lines: [{ code: 'A', certified: '950', reason: 'Client measured 950 m3 on the joint survey' }], ref: 'EMP-L-17', expectedVersion: await v4() });
+    const kAgain = await slug(con.clientDecision(ctxOf(mgr), c4.id, { lines: [{ code: 'A', certified: '900', reason: 'x' }], ref: 'EMP-L-18', expectedVersion: await v4() }));
+    const gk = await con.get(ctxOf(mgr), ca);
+    const vk = kd.voucherId ? await fin.voucher(ctxOf(acc), kd.voucherId) : null;
+    record('contracts F-11b: the client\'s figure (950 of 1,000) books only the difference (revenue back by 500, on its own voucher), opens a dispute of 500 with its reason, and is recorded once by someone with the right to approve',
+      kByEng === 'permission-denied' && kNoReason === 'validation' && kAgain === 'invalid-state' && kd.correction === '-500' && !!vk && vk.lines.some((l) => l.account === '411010' && l.debit === '500')
+        && gk.certifiedToDate === '10000' && gk.disputes.length === 1 && gk.disputes[0]!.amount === '500' && gk.disputes[0]!.state === 'open' && gk.certificates.find((x) => x.id === c4.id)?.clientRef === 'EMP-L-17',
+      JSON.stringify({ kByEng, kNoReason, kAgain, corr: kd.correction, lines: vk ? lineSet(vk) : null, disputes: gk.disputes }));
+    const settled = await slug(con.settleDispute(ctxOf(mgr), gk.disputes[0]!.id, { state: 'withdrawn', resolution: 'Accepted the joint survey' }));
+    record('contracts F-11b: a dispute is settled once, with how it was settled', settled === 'ok' && (await con.get(ctxOf(mgr), ca)).disputes[0]?.state === 'withdrawn' && (await slug(con.settleDispute(ctxOf(mgr), gk.disputes[0]!.id, { state: 'resolved', resolution: 'again' }))) === 'invalid-state');
+
     /* ---------- scenario B: a subcontractor, insurance 5 % only ---------- */
     const { id: cb } = await con.create(ctxOf(eng), { legalEntityId: le, projectId: pA, direction: 'subcontract', kind: 'unit-price', code: 'S-B', title: 'Piling', partyCode: 'SUB-1', currency: 'IRR', initialAmount: '1000' });
     await con.setItems(ctxOf(eng), cb, { items: [{ code: 'P', description: 'Piles', unit: 'm', quantity: '100', unitPrice: '10' }], expectedVersion: await cv(cb) });
@@ -6087,6 +6103,43 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
     record('equipment (internal audit FUEL-01..03): a late fill fits between its neighbours by day; a partial fill adds to the next full one (40 + 160 l over 10 h = 20); a replaced meter starts the fills again',
       late === 'ok' && afterSwap === 'ok' && r1203 === 20 && fCard2.find((x) => x.day === '2026-12-08')?.rate === null,
       JSON.stringify({ late, afterSwap, r1203, card: fCard2.map((x) => `${x.day}:${x.meter}:${x.rate}`) }));
+    /* E-09: external hire through procurement: a hired loader's term on a service line of an approved purchase order (set
+       up here as procurement would leave it); 10 accepted hours become a receipt of 10 h on the line; again nothing; more
+       than is left on the order is refused; an own machine has no external term */
+    const poId = uuidv7(); const plId = uuidv7();
+    await mig.insertInto('prc_orders').values({ tenant_id: toBin(tid), id: toBin(poId), legal_entity_id: toBin(le), number: 'PO-ST-1', revision: 0, state: 'approved', supplier_code: 'SUP-1', supplier_name: 'Hire supplier', currency: 'IRR', total: '24000' }).execute();
+    await mig.insertInto('prc_order_lines').values({ tenant_id: toBin(tid), id: toBin(plId), order_id: toBin(poId), seq: 1, description: 'Loader hire', unit: 'h', qty: '12', unit_price: '2000' }).execute();
+    const { id: hr1 } = await eq.saveMachine(ctxOf(mgr), null, { legalEntityId: le, code: 'ld-h1', name: 'Hired loader', machineClass: 'loader', ownership: 'hired' });
+    await eq.assign(ctxOf(mgr), hr1, { projectId: pA, from: '2026-10-01' });
+    const ownTerm = await slug(eq.saveExternalTerm(ctxOf(mgr), ex2, { orderLineId: plId, unit: 'hour', fuelBy: 'us', operatorBy: 'supplier' }));
+    const wrongUnit = await slug(eq.saveExternalTerm(ctxOf(mgr), hr1, { orderLineId: plId, unit: 'month', fuelBy: 'us', operatorBy: 'supplier', from: '2026-10-01' }));
+    await eq.saveExternalTerm(ctxOf(mgr), hr1, { orderLineId: plId, unit: 'hour', fuelBy: 'us', operatorBy: 'supplier', idleDays: 3, from: '2026-10-01' });
+    await eq.recordUsage(ctxOf(rec), hr1, { projectId: pA, day: '2026-11-10', work: 10 });
+    const rc1 = await eq.receiveExternal(ctxOf(mgr), hr1, { date: '2026-11-15' });
+    const received1 = Number((await mig.selectFrom('prc_order_lines').select('received_qty').where('id', '=', toBin(plId)).executeTakeFirst() as { received_qty: unknown }).received_qty);
+    const rc2 = await eq.receiveExternal(ctxOf(mgr), hr1, { date: '2026-11-15' });
+    await eq.recordUsage(ctxOf(rec), hr1, { projectId: pA, day: '2026-11-12', work: 5 });
+    const overOrder = await slug(eq.receiveExternal(ctxOf(mgr), hr1, { date: '2026-11-15' }));
+    /* E-09 audit: the order's preparer never confirms its receipt (EXT-01); a closed order takes none (EXT-03) */
+    await mig.updateTable('prc_orders').set({ created_by: toBin(mgr) }).where('id', '=', toBin(poId)).execute();
+    const byBuyer = await slug(eq.receiveExternal(ctxOf(mgr), hr1, { date: '2026-11-15', dryRun: true }));
+    await mig.updateTable('prc_orders').set({ created_by: null, state: 'closed' }).where('id', '=', toBin(poId)).execute();
+    const closedOrder = await slug(eq.receiveExternal(ctxOf(mgr), hr1, { date: '2026-11-15', dryRun: true }));
+    await mig.updateTable('prc_orders').set({ state: 'approved' }).where('id', '=', toBin(poId)).execute();
+    /* EXT-02/02b: a new term never starts inside a period already received (Aban, to 21 Nov); from Azar (22 Nov) on another
+       line it counts only its own days: the 25 Nov hours (5), never Aban's */
+    const pl2 = uuidv7();
+    await mig.insertInto('prc_order_lines').values({ tenant_id: toBin(tid), id: toBin(pl2), order_id: toBin(poId), seq: 2, description: 'Loader hire, new rate', unit: 'h', qty: '100', unit_price: '2500' }).execute();
+    const insideReceived = await slug(eq.saveExternalTerm(ctxOf(mgr), hr1, { orderLineId: pl2, unit: 'hour', fuelBy: 'us', operatorBy: 'supplier', from: '2026-11-11' }));
+    await eq.saveExternalTerm(ctxOf(mgr), hr1, { orderLineId: pl2, unit: 'hour', fuelBy: 'us', operatorBy: 'supplier', from: '2026-11-22' });
+    await eq.recordUsage(ctxOf(rec), hr1, { projectId: pA, day: '2026-11-25', work: 5 });
+    const t2 = await eq.receiveExternal(ctxOf(mgr), hr1, { date: '2026-11-25', dryRun: true });
+    record('equipment (internal audit EXT-01..05): the order\'s preparer never confirms its receipt; a closed order takes none; a term mid-period counts only its own days; a term in another unit than its line is refused',
+      byBuyer === 'permission-denied' && closedOrder === 'invalid-state' && insideReceived === 'validation' && t2.units === 5 && t2.already === 0 && wrongUnit === 'validation',
+      JSON.stringify({ byBuyer, closedOrder, insideReceived, t2: [t2.units, t2.already], wrongUnit }));
+    record('equipment (E-09): a hired machine\'s term sits on a service line of an approved order; accepted hours become its receipt on the line (10 h, 20,000); again nothing; past what is left on the order refused; an own machine has no external term',
+      ownTerm === 'not-hired' && rc1.diff === 10 && rc1.amount === 20000 && received1 === 10 && rc2.diff === 0 && overOrder === 'over-order',
+      JSON.stringify({ ownTerm, rc1, received1, rc2: rc2.diff, overOrder }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }
