@@ -13,9 +13,9 @@ export const minUsable = (design: number, r: CutRules = DEFAULT_CUT_RULES) => de
 
 /* ---------------------------------------------------------------- §6.1 the schedule and its revisions */
 export interface ScheduleRow { row: number; tag: string; from?: string | null; to?: string | null; size: string; route?: string | null; design: number }
-export interface ScheduleIssue { row: number; tag: string; field: string; code: string; level: 'error' | 'warning' }
-export function checkSchedule(rows: readonly ScheduleRow[], known: { equipment: ReadonlySet<string>; sizes: ReadonlySet<string>; routes: ReadonlySet<string>; longestDrum: (size: string) => number }): ScheduleIssue[] {
-  const out: ScheduleIssue[] = [];
+export interface CableScheduleIssue { row: number; tag: string; field: string; code: string; level: 'error' | 'warning' }
+export function checkSchedule(rows: readonly ScheduleRow[], known: { equipment: ReadonlySet<string>; sizes: ReadonlySet<string>; routes: ReadonlySet<string>; longestDrum: (size: string) => number }): CableScheduleIssue[] {
+  const out: CableScheduleIssue[] = [];
   const seen = new Map<string, number>();
   for (const r of rows) {
     const tag = r.tag.trim();

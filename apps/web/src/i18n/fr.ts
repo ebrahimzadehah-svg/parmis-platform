@@ -15,7 +15,7 @@ export const fr: Dict = {
     employee: 'Salarié', external: 'Externe', contractor: 'Sous-traitant',
   },
   errors: {
-    'reason-needed': 'Il reste du travail : indiquez pourquoi il n’a pas été fait.', 'from-source': 'Cet élément suit son module ; il n’est pas confirmé à la main.',
+    'unit-stock': 'Cette longueur n’est pas libre sur l’unité (une partie peut être réservée pour un lot).', 'unit-free': 'Pas autant de libre sur cette unité.', 'unit-moved-on': 'L’unité a bougé depuis : pas assez pour annuler.', 'unit-back': 'Une unité ne reprend pas plus qu’elle n’avait.', 'unit-split': 'Un transfert déplace une unité entière.', 'unit-reserved': 'Une unité réservée ne se déplace pas.', 'has-moves': 'Le suivi par unité se choisit avant le premier mouvement.', 'reason-needed': 'Il reste du travail : indiquez pourquoi il n’a pas été fait.', 'from-source': 'Cet élément suit son module ; il n’est pas confirmé à la main.',
     'scope-taken': 'Certaines cellules sont déjà dans un autre lot libéré.',
     'not-ready': 'Une contrainte obligatoire n’est pas prête : séparez le lot ou libérez-le avec risque.',
     'always-blocking': 'Un permis absent ou expiré, ou un plan au code 3 ou 4, n’est jamais libéré, même avec risque.',
@@ -753,6 +753,7 @@ export const fr: Dict = {
     woStates: { open: 'Ouvert', closed: 'Clos' }, cause: 'Cause de la panne', cost: 'Coût', labourHours: 'Heures de main-d’œuvre', assignments: 'Affectations', noAssignment: 'Jamais affecté', withPermit: 'Avec une autorisation sécurité : {r}',
   },
   inv: {
+    units: 'Unités (tourets, couronnes)', serial: 'Numéro', left: 'Reste', reserved: 'Réservé', free: 'Libre', nominal: 'Nominal', unitTitle: 'Unité {s}', unitStates: { active: 'En stock', empty: 'Vide', void: 'Annulée' }, printLabel: 'Imprimer l’étiquette', leftFromMoves: 'Le reste vient seulement des documents validés ; il n’est jamais saisi.', marksStartIs: 'marquage au début {m} ({d})', countsDown: 'décroissant', countsUp: 'croissant', unitMoves: 'Mouvements', reservations: 'Réservations', noReservation: 'Rien de réservé.', release: 'Libérer', released: 'Réservation libérée', labelTitle: 'Étiquette d’unité', maker: 'Fabricant', batch: 'Lot', scanUnit: 'Scanner pour ouvrir l’unité', newUnitsHelp: 'Chaque touret avec son numéro et sa longueur ; la ligne prend leur somme ({n} {u}).', length: 'Longueur', marksStart: 'Marquage au début', addUnit: 'Ajouter une unité', takeUnitsHelp: 'Combien de quelle unité ; la ligne prend la somme.', noUnits: 'Aucune unité de cet article dans ce magasin.', freeOf: '{f} libres sur {l} {u}', take: 'Prendre sur', unitTracked: 'Suivi unité par unité (touret, couronne, bobine)', unitTrackedHint: 'Chaque réception nomme ses unités ; le reste de chacune vient des documents. Choisi avant le premier mouvement.', 
     againstOrder: 'Sur une commande d’achat', noOrder: 'Sans commande (dites pourquoi)', leftOnOrder: '{n} {u} restant sur la commande, à {p}', 
     returnHelp: 'Retourne des lignes de {n} à leur propre coût ; seule la quantité se choisit.', returnable: '{n} {u} retournables', returnReason: 'Pourquoi ce retour ?', 
     title: 'Entrepôts et stocks', sub: 'Entrepôts, articles, entrées et sorties, le stock et sa fiche, valorisés au coût moyen pondéré.',

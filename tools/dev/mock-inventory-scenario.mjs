@@ -16,7 +16,10 @@ function fresh() {
   S = {
     role: 'manager',
     items: [{ id: 'i-cem', code: 'CEM', name: 'سیمان تیپ ۲', unit: 'کیسه', group: 'مصالح', stocked: true, taxCode: null, reorder: null, status: 'active', version: 1 },
-      { id: 'i-reb', code: 'REB12', name: 'میلگرد ۱۲', unit: 'تن', group: 'مصالح', stocked: true, taxCode: null, reorder: null, status: 'active', version: 1 }],
+      { id: 'i-reb', code: 'REB12', name: 'میلگرد ۱۲', unit: 'تن', group: 'مصالح', stocked: true, taxCode: null, reorder: null, status: 'active', version: 1 },
+      /* INV-x: a cable kept drum by drum */
+      { id: 'i-cab', code: 'CAB4X16', name: 'کابل ۴×۱۶', unit: 'm', group: 'برق', stocked: true, taxCode: null, reorder: null, status: 'active', version: 1, unitTracked: true }],
+    units: [], reservations: [],
     whs: [{ id: 'w1', legalEntityId: LE, projectId: null, code: 'WH1', name: 'انبار مرکزی', kind: 'central', keepers: [], status: 'active', version: 1 },
       { id: 'w2', legalEntityId: LE, projectId: P1, code: 'WH2', name: 'انبار کارگاه برج الف', kind: 'site', keepers: [], status: 'active', version: 1 }],
     docs: [], lines: [], moves: [], bal: new Map(), nums: {},
@@ -67,6 +70,14 @@ function post(d) {
 export function inventoryRoutes() {
   return [
     ['POST', /^\/__e2e\/inv\/reset$/, () => { fresh(); return [204, null]; }],
+    /* INV-x: the units of a warehouse, one unit, reservations */
+    ['GET', /^\/inventory\/units\?/, (u) => { const q = new URL(`http://x${u}`).searchParams; const res = (x) => S.reservations.filter((r) => r.unitId === x.id && r.state === 'active').reduce((t, r) => t + r.qty, 0);
+      return [200, { items: S.units.filter((x) => x.warehouseId === q.get('warehouseId') && (!q.get('itemId') || x.itemId === q.get('itemId')) && x.status === 'active').map(({ moves, ...x }) => ({ ...x, reserved: res(x), free: x.left - res(x) })), can: { reserve: true } }]; }],
+    ['GET', /^\/inventory\/units\/[^/]+$/, (u) => { const x = S.units.find((y) => y.id === u.split('/')[3]); if (!x) return problem(404, 'not-found', 'Not found'); const rs = S.reservations.filter((r) => r.unitId === x.id && r.state === 'active'); const reserved = rs.reduce((t, r) => t + r.qty, 0); const { moves, ...unit } = x; const it = S.items.find((i) => i.id === x.itemId); const w = S.whs.find((y) => y.id === x.warehouseId);
+      return [200, { unit: { ...unit, reserved, free: x.left - reserved }, item: it, warehouse: { id: w.id, code: w.code, name: w.name }, reservations: rs.map((r) => ({ id: r.id, qty: r.qty, owner: r.owner, note: null })), moves, can: { reserve: true } }]; }],
+    ['POST', /^\/inventory\/units\/[^/]+\/reservations$/, (u, raw) => { const x = S.units.find((y) => y.id === u.split('/')[3]); const b = body(raw); const reserved = S.reservations.filter((r) => r.unitId === x.id && r.state === 'active').reduce((t, r) => t + r.qty, 0);
+      if (!dom.canReserve({ left: x.left, reserved }, b.qty)) return problem(409, 'unit-free', 'Not that much free on this unit'); const r = { id: nid('r'), unitId: x.id, qty: b.qty, owner: b.owner, state: 'active' }; S.reservations.push(r); return [201, { id: r.id }]; }],
+    ['POST', /^\/inventory\/reservations\/[^/]+\/release$/, (u) => { const r = S.reservations.find((y) => y.id === u.split('/')[3]); if (!r || r.state !== 'active') return problem(409, 'invalid-state', 'Only an active reservation'); r.state = 'released'; return [204, null]; }],
     ['POST', /^\/__e2e\/inv\/role$/, (u, raw) => { S.role = body(raw).role; return [204, null]; }],
     ['GET', /^\/inventory\/places$/, () => [200, { entities: S.role === 'manager' ? [{ id: LE, name: 'شرکت نمونه', currency: 'IRR' }] : [], projects: S.role === 'manager' ? [{ id: P1, code: 'A', name: 'برج مسکونی الف', legalEntityId: LE }] : [], canItems: S.role === 'manager', targets: [{ id: P1, code: 'A', name: 'برج مسکونی الف', legalEntityId: LE }] }]],
     ['GET', /^\/inventory\/items/, (u) => { const q = new URL(`http://x${u}`).searchParams.get('search')?.trim(); return [200, { items: S.items.filter((x) => !q || x.code.includes(q.toUpperCase()) || x.name.includes(q)) }]; }],
@@ -102,10 +113,13 @@ export function inventoryRoutes() {
       /* INV-05, INV-06: a return names its source line */
       if ((b.kind === 'return-in' || b.kind === 'return-supplier') && b.lines.some((l) => !S.lines.find((x) => x.id === l.sourceLineId))) return problem(400, 'validation', 'A return names the line it returns');
       if (b.kind === 'scrap' && S.role !== 'manager') return problem(403, 'permission-denied', 'Needs inventory.stock.adjust');
+      /* INV-x: an item kept by unit names its units (the real rule) */
+      const uIssues = b.lines.flatMap((l, i) => (S.items.find((x) => x.id === l.itemId)?.unitTracked ? dom.checkUnitShape(dom.unitDirection(b.kind), l.qty, l.units ?? {}, new Set(S.units.filter((u) => u.itemId === l.itemId).map((u) => u.serial))).map((x) => `lines.${i}:${x.code}`) : []));
+      if (uIssues.length) return [400, { type: 'https://pax/problems/validation', title: 'The units of a line need attention', status: 400, slug: 'validation', errors: uIssues.map((m) => ({ path: 'units', message: m })) }];
       const d = { id: nid('d'), legalEntityId: LE, warehouseId: b.warehouseId, toWarehouseId: b.toWarehouseId ?? null, kind: b.kind, number: null, docDate: b.docDate, projectId: b.projectId ?? null, activityId: null, partyCode: null, partyName: b.partyName ?? null,
         orderId: b.orderId ?? null, deliveryRef: null, reason: b.reason ?? null, note: null, state: 'draft', postedAt: null, reversesId: null, reversedById: null, voucherId: null, version: 1 };
       S.docs.push(d);
-      for (const l of b.lines) S.lines.push({ id: nid('l'), documentId: d.id, itemId: l.itemId, qty: l.qty, orderLineId: l.orderLineId ?? null, unitCost: b.kind === 'receipt' ? (l.orderLineId ? S.orders.flatMap((o) => o.lines).find((x) => x.id === l.orderLineId).unitPrice : l.unitCost ?? null) : null, value: null, note: null, sourceLineId: l.sourceLineId ?? null, returnedQty: 0 });
+      for (const l of b.lines) S.lines.push({ id: nid('l'), documentId: d.id, itemId: l.itemId, qty: l.qty, units: l.units ?? null, orderLineId: l.orderLineId ?? null, unitCost: b.kind === 'receipt' ? (l.orderLineId ? S.orders.flatMap((o) => o.lines).find((x) => x.id === l.orderLineId).unitPrice : l.unitCost ?? null) : null, value: null, note: null, sourceLineId: l.sourceLineId ?? null, returnedQty: 0 });
       return [201, { id: d.id }];
     }],
     ['GET', /^\/inventory\/documents\/[^/]+$/, (u) => { const d = S.docs.find((x) => x.id === u.split('/')[3]); if (!d) return problem(404, 'not-found', 'Not found'); return [200, { document: docView(d), warehouse: { ...S.whs.find((w) => w.id === d.warehouseId), can: can() }, currency: 'IRR' }]; }],
@@ -118,7 +132,18 @@ export function inventoryRoutes() {
       for (const l of S.lines.filter((x) => x.documentId === d.id && x.orderLineId)) { const ol = S.orders.flatMap((o) => o.lines).find((x) => x.id === l.orderLineId); if (l.qty > ol.qty - ol.received) return problem(409, 'over-order', 'More than is left to receive on the order', [`over-order:${ol.id}`]); }
       if (d.kind === 'receipt' && !d.orderId && S.role !== 'manager') return problem(403, 'permission-denied', 'A receipt without an order is posted by someone other than who drafted it');
       for (const l of S.lines.filter((x) => x.documentId === d.id && x.sourceLineId)) { const src = S.lines.find((x) => x.id === l.sourceLineId); if (l.qty > src.qty - (src.returnedQty ?? 0)) return problem(409, 'over-return', 'More than is left to return on that line', [`over-return:${src.id}`]); l.unitCost = src.value / src.qty; }
+      /* INV-x: units move with the document (length left only from moves) */
+      const tl = S.lines.filter((x) => x.documentId === d.id && S.items.find((i) => i.id === x.itemId)?.unitTracked);
+      if (d.kind !== 'receipt') {
+        const st = new Map(S.units.map((u) => { const rs = S.reservations.filter((r) => r.unitId === u.id && r.state === 'active'); return [u.id, { itemId: u.itemId, warehouseId: u.warehouseId, left: u.left, reserved: rs.reduce((t, r) => t + r.qty, 0), reservations: rs }]; }));
+        const ui = tl.flatMap((l) => dom.checkUnitTake(l.itemId, d.warehouseId, l.units?.out ?? [], st).map((x) => `${x.code}:${x.ref}`));
+        if (ui.length) return problem(409, 'unit-stock', 'A unit does not have that length free', ui);
+      }
       const short = post(d);
+      if (!short) for (const l of tl) {
+        if (d.kind === 'receipt') for (const u of l.units?.in ?? []) { const id = `u-${u.serial.toLowerCase()}`; S.units.push({ id, itemId: l.itemId, warehouseId: d.warehouseId, serial: u.serial, nominal: u.qty, left: u.qty, marksStart: u.marksStart ?? null, countsDown: !!u.countsDown, maker: null, batch: null, status: 'active', moves: [{ qty: u.qty, left: u.qty, on: d.docDate, kind: 'receipt', number: d.number, documentId: d.id }] }); }
+        else for (const t of l.units?.out ?? []) { const u = S.units.find((x) => x.id === t.unitId); u.left -= t.qty; u.status = u.left <= 0 ? 'empty' : 'active'; u.moves.push({ qty: -t.qty, left: u.left, on: d.docDate, kind: d.kind, number: d.number, documentId: d.id }); }
+      }
       if (!short) for (const l of S.lines.filter((x) => x.documentId === d.id && x.orderLineId)) S.orders.flatMap((o) => o.lines).find((x) => x.id === l.orderLineId).received += l.qty;
       if (!short) for (const l of S.lines.filter((x) => x.documentId === d.id && x.sourceLineId)) { const src = S.lines.find((x) => x.id === l.sourceLineId); src.returnedQty = (src.returnedQty ?? 0) + l.qty; }
       if (short) return problem(409, 'negative-stock', 'Not enough stock for this document', short);

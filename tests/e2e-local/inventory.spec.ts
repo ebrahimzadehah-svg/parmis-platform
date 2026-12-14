@@ -30,8 +30,8 @@ test('warehouses and items: a new item is added and found', async ({ page }) => 
   await page.locator('[data-new-item]').click();
   const dlg = page.getByRole('dialog');
   await dlg.getByLabel('Code').fill('pipe4');
-  await dlg.getByLabel('Name').fill('Steel pipe 4"');
-  await dlg.getByLabel('Unit').fill('m');
+  await dlg.getByLabel('Name', { exact: true }).fill('Steel pipe 4"');
+  await dlg.getByLabel('Unit', { exact: true }).fill('m');
   await dlg.getByRole('button', { name: 'Create' }).click();
   await expect(page.locator('[data-item="PIPE4"]')).toBeVisible();
   await page.getByLabel('Search items').fill('PIPE');

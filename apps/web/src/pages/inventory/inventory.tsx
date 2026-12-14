@@ -12,13 +12,14 @@ import { navigate } from '@/lib/router';
 import { ConfirmDialog, FormDialog, SelectField, TextField, errorText, useToast } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
 import { Loaded } from '../common';
+import { NewUnitsEditor, TakeUnitsEditor, UnitsPanel, unitQty, type NewUnit, type TakeUnit } from './units';
 
 type Kind = 'receipt' | 'issue' | 'transfer' | 'return-in' | 'return-supplier' | 'scrap';
 const KINDS: Kind[] = ['receipt', 'issue', 'transfer', 'return-in', 'return-supplier', 'scrap'];
 type WKind = 'central' | 'site' | 'transit' | 'quarantine' | 'consigned';
 interface Can { view: boolean; receive: boolean; issue: boolean; count: boolean; adjust: boolean; settings: boolean }
 interface Wh { id: string; legalEntityId: string; projectId: string | null; code: string; name: string; kind: WKind; status: string; version: number; can: Can }
-interface Item { id: string; code: string; name: string; unit: string; group: string | null; stocked: boolean; status: string; version: number }
+interface Item { id: string; code: string; name: string; unit: string; group: string | null; stocked: boolean; status: string; version: number; unitTracked?: boolean }
 interface Places { entities: { id: string; name: string; currency: string }[]; projects: { id: string; code: string; name: string; legalEntityId: string }[]; canItems: boolean; targets?: { id: string; code: string; name: string; legalEntityId: string }[] }
 interface StockRow { itemId: string; code: string; name: string; unit: string; qty: number; value: number; average: number | null }
 interface DocHead { id: string; kind: Kind; number: string | null; docDate: string; state: 'draft' | 'posted' | 'cancelled'; warehouseId: string; toWarehouseId: string | null; projectId: string | null; partyName: string | null; reason: string | null; reversesId: string | null; reversedById: string | null; voucherId: string | null; version: number }
@@ -118,11 +119,11 @@ function ItemsPane({ canEdit }: { canEdit: boolean }) {
 function ItemDialog({ item, onClose }: { item: Item | null; onClose: () => void }) {
   const { t } = useT();
   const I = t.inv;
-  const [code, setCode] = useState(item?.code ?? ''); const [name, setName] = useState(item?.name ?? ''); const [unit, setUnit] = useState(item?.unit ?? ''); const [group, setGroup] = useState(item?.group ?? '');
+  const [code, setCode] = useState(item?.code ?? ''); const [name, setName] = useState(item?.name ?? ''); const [unit, setUnit] = useState(item?.unit ?? ''); const [group, setGroup] = useState(item?.group ?? ''); const [byUnit, setByUnit] = useState(!!item?.unitTracked);
   return (
     <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={item ? I.editItem : I.newItem} submitLabel={item ? t.common.save : I.create} canSubmit={!!code.trim() && !!name.trim() && !!unit.trim()}
       onSubmit={async () => {
-        const body = { code: code.trim(), name: name.trim(), unit: unit.trim(), group: group.trim() || null };
+        const body = { code: code.trim(), name: name.trim(), unit: unit.trim(), group: group.trim() || null, unitTracked: byUnit };
         if (item) await api('PUT', `/inventory/items/${item.id}`, { body: { ...body, expectedVersion: item.version } }); else await api('POST', '/inventory/items', { body });
         invalidate('inventory'); onClose();
       }}>
@@ -130,6 +131,7 @@ function ItemDialog({ item, onClose }: { item: Item | null; onClose: () => void 
       <TextField label={I.name} value={name} onChange={setName} maxLength={300} />
       <TextField label={I.unit} value={unit} onChange={setUnit} maxLength={20} hint={I.unitHint} />
       <TextField label={I.group} value={group} onChange={setGroup} maxLength={60} optional />
+      <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={byUnit} onChange={(e) => setByUnit(e.target.checked)} data-unit-tracked /><span>{I.unitTracked}<span className="block text-2xs text-fg-2">{I.unitTrackedHint}</span></span></label>
     </FormDialog>
   );
 }
@@ -167,6 +169,7 @@ export function WarehousePage({ id }: { id: string }) {
               </table></div>
             )}
           </Panel>
+          <UnitsPanel warehouseId={id} items={s.items} />
         </>)}</Loaded>
         <Panel flush title={I.documents} className="mt-4">
           <Loaded r={docs}>{(d) => d.items.length === 0 ? <EmptyState icon={<Boxes className="size-5" />} title={I.noDocument} /> : (
@@ -198,7 +201,10 @@ function DocumentDialog({ warehouse, kind: k0, onClose }: { warehouse: Wh; kind:
   const [kind, setKind] = useState<Kind>(k0);
   const [docDate, setDate] = useState(today()); const [projectId, setProject] = useState(warehouse.projectId ?? ''); const [toWh, setToWh] = useState('');
   const [party, setParty] = useState(''); const [reason, setReason] = useState('');
-  const [lines, setLines] = useState([{ itemId: '', qty: '', unitCost: '' }]);
+  const [lines, setLines] = useState<{ itemId: string; qty: string; unitCost: string; newUnits: NewUnit[]; take: TakeUnit[] }[]>([{ itemId: '', qty: '', unitCost: '', newUnits: [{ serial: '', qty: '', marksStart: '' }], take: [] }]);
+  /* INV-x: a line of an item kept by unit names its units, and its quantity is their sum */
+  const tracked = (itemId: string) => !!(items.data?.items ?? []).find((x) => x.id === itemId)?.unitTracked;
+  const lineQty = (l: (typeof lines)[number]) => (!tracked(l.itemId) ? Number(clean(l.qty)) : kind === 'receipt' ? l.newUnits.reduce((t, u) => t + unitQty(u.qty), 0) : l.take.reduce((t, u) => t + unitQty(u.qty), 0));
   const [err, setErr] = useState<string | null>(null);
   /* a receipt against an approved order: its lines with what is left, at the order's price; only the quantity is typed */
   const open = useResource((signal) => (warehouse.can.receive ? api<{ items: OpenOrder[] }>('GET', `/inventory/warehouses/${warehouse.id}/open-orders`, { signal }) : Promise.resolve({ items: [] as OpenOrder[] })), [warehouse.id], ['inventory', 'procurement']);
@@ -210,12 +216,13 @@ function DocumentDialog({ warehouse, kind: k0, onClose }: { warehouse: Wh; kind:
   /* INV-04: the projects one may issue to, not the warehouse set-up places */
   const projects = (places.data?.targets ?? []).filter((p) => p.legalEntityId === warehouse.legalEntityId);
   const needsProject = kind === 'issue' || kind === 'return-in';
-  const linesOk = lines.every((l) => l.itemId && numOk(l.qty) && (kind !== 'receipt' || /^\d{1,15}(\.\d{1,4})?$/.test(clean(l.unitCost))));
+  const linesOk = lines.every((l) => l.itemId && (tracked(l.itemId) ? lineQty(l) > 0 && (kind !== 'receipt' || l.newUnits.every((u) => u.serial.trim() && unitQty(u.qty) > 0)) : numOk(l.qty)) && (kind !== 'receipt' || /^\d{1,15}(\.\d{1,4})?$/.test(clean(l.unitCost))));
   const fromOrder = kind === 'receipt' && !!order;
   const orderLines = order ? order.lines.filter((l) => numOk(oqty[l.id] ?? '')) : [];
   const orderOk = orderLines.length > 0 && orderLines.every((l) => Number(clean(oqty[l.id]!)) <= l.left + 1e-9);
   const ok = fromOrder ? orderOk : linesOk && (!needsProject || !!projectId) && (kind !== 'transfer' || !!toWh) && (kind !== 'receipt' || !!reason.trim());
   const upd = (i: number, f: 'itemId' | 'qty' | 'unitCost', v: string) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, [f]: v } : l)));
+  const updUnits = (i: number, patch: Partial<(typeof lines)[number]>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   return (
     <FormDialog open wide onOpenChange={(o) => { if (!o) onClose(); }} title={I.docKinds[kind]} submitLabel={I.saveDraft} canSubmit={ok}
       onSubmit={async () => {
@@ -224,7 +231,8 @@ function DocumentDialog({ warehouse, kind: k0, onClose }: { warehouse: Wh; kind:
           const body = fromOrder
             ? { warehouseId: warehouse.id, kind, docDate, orderId: order!.id, partyName: order!.supplierName, lines: orderLines.map((l) => ({ itemId: l.itemId, qty: Number(clean(oqty[l.id]!)), orderLineId: l.id })) }
             : { warehouseId: warehouse.id, kind, docDate, projectId: projectId || null, toWarehouseId: kind === 'transfer' ? toWh : null, partyName: party.trim() || null,
-              reason: reason.trim() || null, lines: lines.map((l) => ({ itemId: l.itemId, qty: Number(clean(l.qty)), unitCost: kind === 'receipt' ? Number(clean(l.unitCost)) : null })) };
+              reason: reason.trim() || null, lines: lines.map((l) => ({ itemId: l.itemId, qty: lineQty(l), unitCost: kind === 'receipt' ? Number(clean(l.unitCost)) : null,
+                units: !tracked(l.itemId) ? null : kind === 'receipt' ? { in: l.newUnits.map((u) => ({ serial: u.serial.trim(), qty: unitQty(u.qty), marksStart: u.marksStart.trim() ? unitQty(u.marksStart) : null, countsDown: true })) } : { out: l.take.filter((u) => unitQty(u.qty) > 0).map((u) => ({ unitId: u.unitId, qty: unitQty(u.qty) })) } })) };
           const res = await api<{ id: string }>('POST', '/inventory/documents', { body });
           invalidate('inventory'); onClose(); navigate(`/inventory/d/${res.id}`);
         } catch (e) { setErr(errorText(t, e)); throw e; }
@@ -248,12 +256,15 @@ function DocumentDialog({ warehouse, kind: k0, onClose }: { warehouse: Wh; kind:
         {lines.map((l, i) => (
           <div key={i} className="grid grid-cols-[1fr_6rem_auto] items-end gap-2 sm:grid-cols-[1fr_7rem_8rem_auto]" data-doc-line={i + 1}>
             <SelectField label={`${I.item} ${i + 1}`} value={l.itemId} onChange={(v) => upd(i, 'itemId', v)} options={[{ value: '', label: '—' }, ...(items.data?.items ?? []).filter((x) => x.stocked && x.status === 'active').map((x) => ({ value: x.id, label: `${x.code} · ${x.name} (${x.unit})` }))]} />
-            <TextField label={I.qty} value={l.qty} onChange={(v) => upd(i, 'qty', v)} inputMode="numeric" dir="ltr" />
+            {tracked(l.itemId) ? <TextField label={I.qty} value={fmt.qty(lineQty(l))} onChange={() => undefined} dir="ltr" disabled /> : <TextField label={I.qty} value={l.qty} onChange={(v) => upd(i, 'qty', v)} inputMode="numeric" dir="ltr" />}
             {kind === 'receipt' && <TextField label={I.unitCost} value={l.unitCost} onChange={(v) => upd(i, 'unitCost', v)} inputMode="numeric" dir="ltr" />}
             <Button size="sm" variant="ghost" aria-label={I.removeLine} disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}><Trash2 className="size-3.5" /></Button>
+            {tracked(l.itemId) && (kind === 'receipt'
+              ? <NewUnitsEditor units={l.newUnits} onChange={(u) => updUnits(i, { newUnits: u })} unit={(items.data?.items ?? []).find((x) => x.id === l.itemId)?.unit ?? ''} />
+              : kind !== 'return-in' && <TakeUnitsEditor warehouseId={warehouse.id} itemId={l.itemId} units={l.take} onChange={(u) => updUnits(i, { take: u })} unit={(items.data?.items ?? []).find((x) => x.id === l.itemId)?.unit ?? ''} />)}
           </div>
         ))}
-        <div><Button size="sm" variant="ghost" onClick={() => setLines((ls) => [...ls, { itemId: '', qty: '', unitCost: '' }])} data-add-line><Plus className="size-3.5" />{I.addLine}</Button></div>
+        <div><Button size="sm" variant="ghost" onClick={() => setLines((ls) => [...ls, { itemId: '', qty: '', unitCost: '', newUnits: [{ serial: '', qty: '', marksStart: '' }], take: [] }])} data-add-line><Plus className="size-3.5" />{I.addLine}</Button></div>
       </div>}
       {err && <p className="text-sm text-danger" role="alert">{err}</p>}
     </FormDialog>

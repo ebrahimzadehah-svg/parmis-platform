@@ -12,10 +12,14 @@ const code = z.string().trim().min(1).max(40);
 const version = z.number().int();
 const qty = z.number().positive().max(1e12);
 const money = z.number().min(0).max(1e15);
-const itemBody = z.strictObject({ code, name: z.string().trim().min(1).max(300), unit: z.string().trim().min(1).max(20), group: z.string().trim().max(60).nullable().optional(), stocked: z.boolean().optional(),
+const itemBody = z.strictObject({ unitTracked: z.boolean().optional(), code, name: z.string().trim().min(1).max(300), unit: z.string().trim().min(1).max(20), group: z.string().trim().max(60).nullable().optional(), stocked: z.boolean().optional(),
   taxCode: z.string().trim().max(20).nullable().optional(), reorder: z.strictObject({ dailyUse: z.number().min(0).max(1e9), leadDays: z.number().int().min(0).max(3650), safetyDays: z.number().int().min(0).max(3650) }).nullable().optional() });
 const whBody = z.strictObject({ legalEntityId: uuid, projectId: uuid.nullable().optional(), code, name: z.string().trim().min(1).max(200), kind: z.enum(['central', 'site', 'transit', 'quarantine', 'consigned']), keepers: z.array(uuid).max(50).optional() });
-const line = z.strictObject({ itemId: uuid, qty, unitCost: money.nullable().optional(), orderLineId: uuid.nullable().optional(), sourceLineId: uuid.nullable().optional(), note: z.string().trim().max(500).nullable().optional() });
+/* INV-x: the units of a line of an item tracked by unit: new units on a receipt, named units otherwise */
+const unitIn = z.strictObject({ serial: z.string().trim().min(1).max(60), qty, marksStart: z.number().min(0).max(1e7).nullable().optional(), countsDown: z.boolean().nullable().optional(), maker: z.string().trim().max(120).nullable().optional(), batch: z.string().trim().max(60).nullable().optional(), certificate: z.string().trim().max(120).nullable().optional() });
+const unitOut = z.strictObject({ unitId: uuid, qty, reservationId: uuid.nullable().optional() });
+const lineUnits = z.strictObject({ in: z.array(unitIn).max(200).nullable().optional(), out: z.array(unitOut).max(200).nullable().optional() });
+const line = z.strictObject({ itemId: uuid, qty, unitCost: money.nullable().optional(), orderLineId: uuid.nullable().optional(), sourceLineId: uuid.nullable().optional(), note: z.string().trim().max(500).nullable().optional(), units: lineUnits.nullable().optional() });
 const docFields = { warehouseId: uuid, kind: z.enum(DOC_KINDS as unknown as [string, ...string[]]), docDate: date, toWarehouseId: uuid.nullable().optional(), projectId: uuid.nullable().optional(), activityId: uuid.nullable().optional(),
   partyCode: z.string().trim().max(40).nullable().optional(), partyName: z.string().trim().max(200).nullable().optional(), deliveryRef: z.string().trim().max(100).nullable().optional(), reason: z.string().trim().max(1000).nullable().optional(),
   note: z.string().trim().max(4000).nullable().optional(), orderId: uuid.nullable().optional(), lines: z.array(line).min(1).max(500) };
@@ -29,6 +33,15 @@ const reverseBody = z.strictObject({ reason: z.string().trim().min(5).max(1000),
 export class InventoryController {
   constructor(@Inject(InventoryService) private readonly inv: InventoryService) {}
 
+  /* INV-x: the units of a warehouse (a cable drum with its length left, reserved and free), one unit, and reservations */
+  @Get('units') @Authenticated()
+  units(@Ctx() ctx: RequestContext, @Query(new ZodPipe(z.strictObject({ warehouseId: uuid, itemId: uuid.optional(), withEmpty: z.enum(['true', 'false']).optional() }))) q: { warehouseId: string; itemId?: string; withEmpty?: string }) { return this.inv.unitsOf(ctx, { warehouseId: q.warehouseId, itemId: q.itemId ?? null, withEmpty: q.withEmpty === 'true' }); }
+  @Get('units/:id') @Authenticated()
+  unit(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.inv.unit(ctx, id); }
+  @Post('units/:id/reservations') @Authenticated() @HttpCode(201)
+  reserve(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ qty, owner: z.strictObject({ module: z.string().trim().min(1).max(40), type: z.string().trim().min(1).max(40), id: uuid, ref: z.string().trim().max(80).nullable().optional() }), note: z.string().trim().max(300).nullable().optional() }))) b: { qty: number; owner: { module: string; type: string; id: string; ref?: string | null }; note?: string | null }) { return this.inv.reserve(ctx, id, b); }
+  @Post('reservations/:id/release') @Authenticated() @HttpCode(204)
+  async release(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { await this.inv.releaseReservation(ctx, id); }
   @Get('places') @Authenticated()
   places(@Ctx() ctx: RequestContext) { return this.inv.places(ctx); }
   @Get('items') @Authenticated()

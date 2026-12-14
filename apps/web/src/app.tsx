@@ -56,6 +56,7 @@ import { CorrespondenceSettingsPage } from './pages/correspondence/settings';
 /* the composer carries the word processor: loaded only when a letter is written */
 const ComposerPage = lazy(() => import('./pages/correspondence/composer').then((m) => ({ default: m.ComposerPage })));
 import { InventoryDocumentPage, InventoryPage, StockCardPage, WarehousePage } from './pages/inventory/inventory';
+import { InventoryUnitPage } from './pages/inventory/units';
 import { OrderPage, ProcurementPage, RequisitionPage } from './pages/procurement/procurement';
 import { EquipmentPage, MachinePage } from './pages/equipment/equipment';
 import { WorkPackagePage } from './pages/work-fronts/work-fronts';
@@ -184,6 +185,7 @@ function Router() {
             if (second === 'w' && rid && route.segments[3] === 'card' && route.segments[4]) return <StockCardPage key={`${rid}:${route.segments[4]}`} warehouseId={rid} itemId={route.segments[4]} />;
             if (second === 'w' && rid) return <WarehousePage key={rid} id={rid} />;
             if (second === 'd' && rid) return <InventoryDocumentPage key={rid} id={rid} />;
+            if (second === 'u' && rid) return <InventoryUnitPage key={rid} id={rid} />;
             return second ? <NotFound /> : <InventoryPage />;
           }
           case 'finance': return second === 'voucher' && route.segments[2] ? <VoucherPage key={route.segments[2]} id={route.segments[2] === 'new' ? null : route.segments[2]} /> : <FinancePage />;

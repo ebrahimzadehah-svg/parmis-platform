@@ -13,7 +13,7 @@ export const en = {
     employee: 'Employee', external: 'External', contractor: 'Contractor',
   },
   errors: {
-    'reason-needed': 'Work is left: give the reason it was not done.', 'from-source': 'This item follows its module; it is not confirmed by hand.',
+    'unit-stock': 'A unit does not have that length free (part of it may be reserved for a package).', 'unit-free': 'Not that much free on this unit.', 'unit-moved-on': 'A unit has moved on since: not enough left to reverse.', 'unit-back': 'A unit takes back at most what it had.', 'unit-split': 'A transfer moves a whole unit.', 'unit-reserved': 'A reserved unit does not move.', 'has-moves': 'Keeping by unit is set before the item first moves.', 'reason-needed': 'Work is left: give the reason it was not done.', 'from-source': 'This item follows its module; it is not confirmed by hand.',
     'scope-taken': 'Some cells are already held by another released package.',
     'not-ready': 'A mandatory constraint is not ready: split the package or release it at risk.',
     'always-blocking': 'A missing or expired permit, or a drawing coded 3 or 4, is never released, not even at risk.',
@@ -751,6 +751,7 @@ export const en = {
     woStates: { open: 'Open', closed: 'Closed' }, cause: 'Cause of the breakdown', cost: 'Cost', labourHours: 'Labour hours', assignments: 'Assignments', noAssignment: 'Never assigned', withPermit: 'With a safety permission: {r}',
   },
   inv: {
+    units: 'Units (drums, coils)', serial: 'Number', left: 'Left', reserved: 'Reserved', free: 'Free', nominal: 'Nominal', unitTitle: 'Unit {s}', unitStates: { active: 'In stock', empty: 'Empty', void: 'Cancelled' }, printLabel: 'Print the label', leftFromMoves: 'The length left comes only from posted documents; it is never typed.', marksStartIs: 'printed mark at the start {m} ({d})', countsDown: 'counting down', countsUp: 'counting up', unitMoves: 'Moves', reservations: 'Reservations', noReservation: 'Nothing reserved.', release: 'Release', released: 'Reservation released', labelTitle: 'Unit label', maker: 'Maker', batch: 'Batch', scanUnit: 'Scan to open the unit', newUnitsHelp: 'Each drum with its number and length; the line takes their sum ({n} {u}).', length: 'Length', marksStart: 'Printed mark at start', addUnit: 'Add a unit', takeUnitsHelp: 'How much from which unit; the line takes the sum.', noUnits: 'No unit of this item in this warehouse.', freeOf: '{f} free of {l} {u}', take: 'Take from', unitTracked: 'Kept unit by unit (drum, coil, reel)', unitTrackedHint: 'Each receipt lists its units; the length left of each comes from the documents. Chosen before the item first moves.', 
     againstOrder: 'Against a purchase order', noOrder: 'No order (say why)', leftOnOrder: '{n} {u} left on the order, at {p}', 
     returnHelp: 'Returns lines of {n} at their own cost; only the quantity is chosen.', returnable: '{n} {u} can be returned', returnReason: 'Why is it returned?', 
     title: 'Warehouse and inventory', sub: 'Warehouses, items, receipts and issues, the stock and its card, valued at the moving average.',

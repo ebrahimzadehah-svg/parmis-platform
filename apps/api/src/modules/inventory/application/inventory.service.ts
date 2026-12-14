@@ -19,6 +19,7 @@ import { NumberingService } from '../../numbering/public-api';
 import { PlatformService } from '../../platform/public-api';
 import { FinanceService } from '../../finance/public-api';
 import { ProcurementService } from '../../procurement/public-api';
+import { UnitsService, type LineUnits } from './units.service';
 
 type Row = Record<string, any>;
 const P = { view: 'inventory.stock.view', receive: 'inventory.stock.receive', issue: 'inventory.stock.issue', count: 'inventory.stock.count', adjust: 'inventory.stock.adjust', settings: 'inventory.settings.manage' } as const;
@@ -40,9 +41,9 @@ export type DocKind = 'receipt' | 'issue' | 'transfer' | 'return-in' | 'return-s
 export const DOC_KINDS: readonly DocKind[] = ['receipt', 'issue', 'transfer', 'return-in', 'return-supplier', 'scrap'];
 const NEEDS: Record<DocKind, keyof typeof P> = { receipt: 'receive', issue: 'issue', transfer: 'issue', 'return-in': 'receive', 'return-supplier': 'issue', scrap: 'adjust' };
 export type WarehouseKind = 'central' | 'site' | 'transit' | 'quarantine' | 'consigned';
-export interface ItemBody { code: string; name: string; unit: string; group?: string | null; stocked?: boolean; taxCode?: string | null; reorder?: { dailyUse: number; leadDays: number; safetyDays: number } | null }
+export interface ItemBody { code: string; name: string; unit: string; group?: string | null; stocked?: boolean; taxCode?: string | null; reorder?: { dailyUse: number; leadDays: number; safetyDays: number } | null; unitTracked?: boolean }
 export interface WarehouseBody { legalEntityId: string; projectId?: string | null; code: string; name: string; kind: WarehouseKind; keepers?: string[] }
-export interface DocLine { itemId: string; qty: number; unitCost?: number | null; orderLineId?: string | null; sourceLineId?: string | null; note?: string | null }
+export interface DocLine { itemId: string; qty: number; unitCost?: number | null; orderLineId?: string | null; sourceLineId?: string | null; note?: string | null; units?: LineUnits | null }
 export interface DocBody { warehouseId: string; kind: DocKind; docDate: string; toWarehouseId?: string | null; projectId?: string | null; activityId?: string | null; partyCode?: string | null; partyName?: string | null; deliveryRef?: string | null; reason?: string | null; note?: string | null; orderId?: string | null; lines: DocLine[] }
 
 interface Place { db: Kysely<any>; me: string; can: Record<keyof typeof P, boolean> }
@@ -57,6 +58,7 @@ export class InventoryService {
     @Inject(PlatformService) private readonly platform: PlatformService,
     @Inject(FinanceService) private readonly finance: FinanceService,
     @Inject(ProcurementService) private readonly procurement: ProcurementService,
+    @Inject(UnitsService) private readonly units: UnitsService,
   ) {}
 
   private me(ctx: RequestContext) { if (ctx.actor.kind !== 'user') throw denied('Stock is kept by people'); return ctx.actor.userId; }
@@ -125,7 +127,7 @@ export class InventoryService {
   }
   private itemView(r: Row) {
     return { id: fromBin(r.id), code: r.code as string, name: r.name as string, unit: r.unit as string, group: (r.item_group ?? null) as string | null, stocked: Boolean(r.stocked), taxCode: (r.tax_code ?? null) as string | null,
-      reorder: r.reorder_daily_use === null ? null : { dailyUse: n(r.reorder_daily_use), leadDays: n(r.reorder_lead_days), safetyDays: n(r.reorder_safety_days) }, status: r.status as string, version: Number(r.version) };
+      reorder: r.reorder_daily_use === null ? null : { dailyUse: n(r.reorder_daily_use), leadDays: n(r.reorder_lead_days), safetyDays: n(r.reorder_safety_days) }, status: r.status as string, unitTracked: Boolean(r.unit_tracked), version: Number(r.version) };
   }
   /* items are the company's: whoever manages the settings of any place may keep them */
   private async settingsAnywhere(ctx: RequestContext) {
@@ -137,7 +139,10 @@ export class InventoryService {
     const me = await this.settingsAnywhere(ctx);
     const db = this.database.tenant(ctx);
     const cols = { code: b.code.trim().toUpperCase(), name: b.name.trim(), unit: b.unit.trim(), item_group: b.group?.trim() || null, stocked: b.stocked ?? true, tax_code: b.taxCode?.trim() || null,
-      reorder_daily_use: b.reorder ? String(b.reorder.dailyUse) : null, reorder_lead_days: b.reorder?.leadDays ?? null, reorder_safety_days: b.reorder?.safetyDays ?? null };
+      reorder_daily_use: b.reorder ? String(b.reorder.dailyUse) : null, reorder_lead_days: b.reorder?.leadDays ?? null, reorder_safety_days: b.reorder?.safetyDays ?? null, unit_tracked: !!b.unitTracked };
+    /* INV-x: tracking by unit is chosen before the item first moves; afterwards its stock would not match its units */
+    if (id) { const cur = await db.selectFrom('inv_items').select('unit_tracked').where('id', '=', toBin(id)).executeTakeFirst() as Row | undefined;
+      if (cur && Boolean(cur.unit_tracked) !== cols.unit_tracked && await db.selectFrom('inv_moves').select('id').where('item_id', '=', toBin(id)).limit(1).executeTakeFirst()) throw conflict('has-moves', 'Tracking by unit is set before the item first moves'); }
     const dup = await db.selectFrom('inv_items').select('id').where('code', '=', cols.code).executeTakeFirst() as Row | undefined;
     if (dup && (!id || fromBin(dup.id) !== id)) throw conflict('duplicate-code', 'An item with this code exists');
     if (!id) {
@@ -150,6 +155,47 @@ export class InventoryService {
     if (!Number(u.numUpdatedRows)) throw conflict('version-conflict', 'Changed meanwhile; reload');
     await this.audit.record(db, ctx, { action: 'inventory.item.updated', objectModule: 'inventory', objectType: 'item', objectId: id, changes: cols });
     return { id };
+  }
+
+  /* ---------------------------------------------------------------- INV-x: units and reservations */
+  async unitsOf(ctx: RequestContext, q: { warehouseId: string; itemId?: string | null; withEmpty?: boolean }) {
+    const db0 = this.database.tenant(ctx);
+    const w = await this.warehouseRow(db0, q.warehouseId);
+    const p = await this.place(ctx, fromBin(w.legal_entity_id), w.project_id ? fromBin(w.project_id) : null, ['view']);
+    return { items: await this.units.list(p.db, { warehouseIds: [q.warehouseId], itemId: q.itemId ?? null, withEmpty: q.withEmpty }), can: { reserve: p.can.issue } };
+  }
+  async unit(ctx: RequestContext, id: string) {
+    const db0 = this.database.tenant(ctx);
+    const r = await this.units.unitRow(db0, id);
+    if (!r) throw notFound();
+    const w = await this.warehouseRow(db0, fromBin(r.warehouse_id));
+    const p = await this.place(ctx, fromBin(w.legal_entity_id), w.project_id ? fromBin(w.project_id) : null, ['view']);
+    const item = await p.db.selectFrom('inv_items').selectAll().where('id', '=', r.item_id).executeTakeFirstOrThrow() as Row;
+    return { ...(await this.units.detail(p.db, id))!, item: this.itemView(item), warehouse: { id: fromBin(w.id), code: w.code as string, name: w.name as string }, can: { reserve: p.can.issue } };
+  }
+  async reserve(ctx: RequestContext, unitId: string, b: { qty: number; owner: { module: string; type: string; id: string; ref?: string | null }; note?: string | null }) {
+    const db0 = this.database.tenant(ctx);
+    const r = await this.units.unitRow(db0, unitId);
+    if (!r) throw notFound();
+    const w = await this.warehouseRow(db0, fromBin(r.warehouse_id));
+    const p = await this.place(ctx, fromBin(w.legal_entity_id), w.project_id ? fromBin(w.project_id) : null, ['issue']);
+    return p.db.transaction().execute(async (trx) => {
+      const id = await this.units.reserve(trx, unitId, b, p.me);
+      await this.audit.record(trx, ctx, { action: 'inventory.unit.reserved', objectModule: 'inventory', objectType: 'unit', objectId: unitId, changes: { qty: b.qty, owner: b.owner } });
+      return { id };
+    });
+  }
+  async releaseReservation(ctx: RequestContext, reservationId: string) {
+    const db0 = this.database.tenant(ctx);
+    const res = await db0.selectFrom('inv_reservations').select('unit_id').where('id', '=', toBin(reservationId)).executeTakeFirst() as Row | undefined;
+    if (!res) throw notFound();
+    const r = (await this.units.unitRow(db0, fromBin(res.unit_id)))!;
+    const w = await this.warehouseRow(db0, fromBin(r.warehouse_id));
+    const p = await this.place(ctx, fromBin(w.legal_entity_id), w.project_id ? fromBin(w.project_id) : null, ['issue']);
+    await p.db.transaction().execute(async (trx) => {
+      await this.units.release(trx, reservationId, p.me);
+      await this.audit.record(trx, ctx, { action: 'inventory.unit.released', objectModule: 'inventory', objectType: 'unit', objectId: fromBin(r.id), changes: { reservationId } });
+    });
   }
 
   /* ---------------------------------------------------------------- warehouses */
@@ -304,6 +350,8 @@ export class InventoryService {
     const items = await db.selectFrom('inv_items').select(['id', 'stocked', 'status']).where('id', 'in', ids.map(toBin)).execute() as Row[];
     if (items.length !== ids.length) throw invalid('lines', 'unknown-item', 'Unknown item');
     if (items.some((x) => !x.stocked || x.status !== 'active')) throw invalid('lines', 'not-stocked', 'Only active stocked items move in a warehouse');
+    /* INV-x: an item tracked by unit names its units (a cable drum: its number, length and printed start mark) */
+    await this.units.checkDraft(db, b.kind, b.lines);
   }
   async createDocument(ctx: RequestContext, b: DocBody) {
     const db0 = this.database.tenant(ctx);
@@ -326,7 +374,7 @@ export class InventoryService {
   private async insertLines(trx: Kysely<any>, id: string, lines: DocLine[], me: string) {
     for (const [i, l] of lines.entries()) {
       await trx.insertInto('inv_document_lines').values({ id: toBin(uuidv7()), document_id: toBin(id), seq: i + 1, item_id: toBin(l.itemId), qty: String(l.qty), unit_cost: l.unitCost === null || l.unitCost === undefined ? null : String(l.unitCost),
-        value: null, order_line_id: l.orderLineId ? toBin(l.orderLineId) : null, source_line_id: l.sourceLineId ? toBin(l.sourceLineId) : null, note: l.note?.trim() || null, created_by: toBin(me), updated_by: toBin(me) }).execute();
+        value: null, order_line_id: l.orderLineId ? toBin(l.orderLineId) : null, source_line_id: l.sourceLineId ? toBin(l.sourceLineId) : null, note: l.note?.trim() || null, units: l.units ? JSON.stringify(l.units) : null, created_by: toBin(me), updated_by: toBin(me) }).execute();
     }
   }
   async updateDocument(ctx: RequestContext, id: string, b: DocBody & { expectedVersion: number }) {
@@ -480,6 +528,8 @@ export class InventoryService {
       }
       if (short.length) throw conflict('negative-stock', 'Not enough stock for this document', short);
       const at = new Date().toISOString().slice(0, 23).replace('T', ' ');
+      /* INV-x: the units of tracked items move with the document (their length left only from these moves, E8) */
+      await this.units.post(trx, d, lines, p.me, at);
       for (const m of moves) {
         await trx.insertInto('inv_moves').values({ id: toBin(uuidv7()), warehouse_id: m.w, item_id: m.line.item_id, kind: m.kind, qty: String(m.qty), value: String(m.value), moved_on: day(d.doc_date), document_id: d.id, line_id: m.line.id,
           project_id: d.project_id ?? null, activity_id: d.activity_id ?? null, balance_qty: String(m.balance.qty), balance_value: String(m.balance.value), created_at: at, created_by: toBin(p.me) }).execute();
@@ -612,6 +662,7 @@ export class InventoryService {
         await trx.insertInto('inv_moves').values({ id: toBin(uuidv7()), warehouse_id: m.m.warehouse_id, item_id: m.m.item_id, kind: m.kind, qty: m.m.qty, value: m.m.value, moved_on: today(), document_id: toBin(rid), line_id: lineIds.get(lk)!,
           project_id: m.m.project_id, activity_id: m.m.activity_id, balance_qty: String(m.balance.qty), balance_value: String(m.balance.value), created_at: at, created_by: toBin(p.me) }).execute();
       }
+      await this.units.reverse(trx, d, toBin(rid), lineIds, p.me, at, today());
       for (const x of bal.values()) await trx.updateTable('inv_balances').set((eb) => ({ qty: String(x.qty), value: String(x.value), updated_by: toBin(p.me), version: eb('version', '+', 1) })).where('id', '=', x.id).execute();
       /* what came back off the order is to receive again */
       for (const l of srcLines) await this.procurement.addReceived(trx, l.order_line_id, -n(l.qty));

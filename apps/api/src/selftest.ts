@@ -5967,6 +5967,33 @@ async function inventorySelftest(database: Database, mig: Kysely<any>, emails: s
     record('procurement (internal audit PRC-07): a second order to the same supplier within 30 days shows the first; its route gets the currency and the combined total',
       po2a.split.count === 1 && po2a.split.numbers.includes(String(appr.number)) && (!ctx2 || (ctx2.fields?.currency === 'IRR' && Number(ctx2.fields?.combinedTotal) === 200 + 800)),
       JSON.stringify({ split: po2a.split, fields: ctx2?.fields }));
+
+    /* INV-x (WORK-FRONTS.md §6.2, §9.2-9.4): a cable tracked by drum. Received as two drums (1,000 and 600 m) the line's
+       units must add up; a serial twice is refused; 413 m reserved for a package leaves 587 free on A; issuing 600 from A
+       without the reservation is refused, 413 with it consumes it; then 297 more leaves 290 (length only from moves, E8);
+       reversing the 297 brings it back; tracking cannot be switched off once the item has moved */
+    const { id: cab } = await inv.saveItem(ctxOf(mgr), null, { code: 'CAB-4x16', name: 'Cable 4×16', unit: 'm', unitTracked: true });
+    const twice = await slug(inv.createDocument(ctxOf(keeper), { warehouseId: w1, kind: 'receipt', docDate: '2026-07-10', reason: 'Drums', lines: [{ itemId: cab, qty: 1600, unitCost: 5, units: { in: [{ serial: 'DR-A', qty: 1000 }, { serial: 'DR-A', qty: 600 }] } }] }));
+    const noUnits = await slug(inv.createDocument(ctxOf(keeper), { warehouseId: w1, kind: 'receipt', docDate: '2026-07-10', reason: 'Drums', lines: [{ itemId: cab, qty: 1600, unitCost: 5 }] }));
+    await post(keeper, { warehouseId: w1, kind: 'receipt', docDate: '2026-07-10', reason: 'Drums', lines: [{ itemId: cab, qty: 1600, unitCost: 5, units: { in: [{ serial: 'DR-A', qty: 1000, marksStart: 1500, countsDown: true }, { serial: 'DR-B', qty: 600 }] } }] });
+    const us0 = (await inv.unitsOf(ctxOf(keeper), { warehouseId: w1, itemId: cab })).items;
+    const A = us0.find((u) => u.serial === 'DR-A')!;
+    const pkg = uuidv7();
+    const resv = await inv.reserve(ctxOf(keeper), A.id, { qty: 413, owner: { module: 'site', type: 'work-package', id: pkg, ref: 'WF-0001' } });
+    const overRes = await slug(inv.reserve(ctxOf(keeper), A.id, { qty: 588, owner: { module: 'site', type: 'work-package', id: uuidv7() } }));
+    const free1 = (await inv.unit(ctxOf(keeper), A.id)).unit.free;
+    const takeAll = await slug(post(keeper, { warehouseId: w1, kind: 'issue', docDate: '2026-07-11', projectId: pA, lines: [{ itemId: cab, qty: 600, units: { out: [{ unitId: A.id, qty: 600 }] } }] }));
+    await post(keeper, { warehouseId: w1, kind: 'issue', docDate: '2026-07-11', projectId: pA, lines: [{ itemId: cab, qty: 413, units: { out: [{ unitId: A.id, qty: 413, reservationId: resv.id }] } }] });
+    const cut2 = await post(keeper, { warehouseId: w1, kind: 'issue', docDate: '2026-07-11', projectId: pA, lines: [{ itemId: cab, qty: 297, units: { out: [{ unitId: A.id, qty: 297 }] } }] });
+    const a1 = await inv.unit(ctxOf(keeper), A.id);
+    const revU = await slug(inv.reverse(ctxOf(mgr), cut2.id, { reason: 'Cut recorded on the wrong drum', expectedVersion: await dv(cut2.id) }));
+    const a2 = await inv.unit(ctxOf(mgr), A.id);
+    const cabItem = (await inv.items(ctxOf(mgr))).items.find((x) => x.id === cab)!;
+    const switchOff = await slug(inv.saveItem(ctxOf(mgr), cab, { code: 'CAB-4x16', name: 'Cable 4×16', unit: 'm', unitTracked: false, expectedVersion: cabItem.version }));
+    record('inventory (INV-x, 6.2): a cable kept by drum: units must name each drum once and add up; 413 m reserved for a package leaves 587 free; 600 without the reservation is refused, 413 with it consumes it; 297 more leaves 290 from moves only; the reversal brings 587 back; tracking is not switched off after moves',
+      twice === 'validation' && noUnits === 'validation' && us0.length === 2 && A.left === 1000 && overRes === 'unit-free' && free1 === 587 && takeAll === 'unit-stock'
+        && a1.unit.left === 290 && a1.reservations.length === 0 && a1.moves.map((m) => m.qty).join() === '1000,-413,-297' && revU === 'ok' && a2.unit.left === 587 && switchOff === 'has-moves',
+      JSON.stringify({ twice, noUnits, units: us0.map((u) => [u.serial, u.left]), overRes, free1, takeAll, a1: [a1.unit.left, a1.moves.map((m) => m.qty)], revU, a2: a2.unit.left, switchOff }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }
