@@ -4796,6 +4796,40 @@ async function contractsSelftest(database: Database, mig: Kysely<any>, emails: s
           && adv(g1) === '100' && adv(g2) === '200' && g2.advancePaid === '200' && g2.advances[0]?.state === 'invoiced' && g2.advances[0]?.invoice?.open === '100' && g2.advances.length === 1,
         JSON.stringify({ byEng, byPlanner, again, kind: fi.kind, payable: fi.totals.payable, lines: fv.lines.map((l) => `${l.account}:${l.debit}:${l.credit}:${l.details[0]}`), adv1: adv(g1), adv2: adv(g2), paid: g2.advancePaid, advances: g2.advances }));
     }
+    /* C-09: a subcontractor's final-installment certificate is invoiced in finance but held: a payment request and an
+       allocation naming it are refused, the invoice list says why; the clearance is recorded by the engineer and approved
+       by the manager (not by who recorded it); then the allocation passes. The final installment is a subcontract's only */
+    {
+      const { InvoiceService, TreasuryService, PaymentService } = await import('./modules/finance/public-api');
+      const invs = app.get(InvoiceService); const tr = app.get(TreasuryService); const pay = app.get(PaymentService);
+      await fin.saveDetail(ctxOf(acc), le, { code: 'SUB-CLR', name: 'Clearance subcontractor', type: 'party' });
+      const { id: sc } = await con.create(ctxOf(eng), { legalEntityId: le, projectId: pA, direction: 'subcontract', kind: 'unit-price', code: 'S-CLR', title: 'Final', partyCode: 'SUB-CLR', currency: 'IRR', initialAmount: '100' });
+      const scv = async () => (await con.get(ctxOf(eng), sc)).version;
+      await con.setItems(ctxOf(eng), sc, { items: [{ code: 'A', description: 'Work', unit: 'm3', quantity: '100', unitPrice: '1' }], expectedVersion: await scv() });
+      await con.sign(ctxOf(eng), sc, { signedOn: '2026-05-01', expectedVersion: await scv() });
+      const onClient = await slug(con.createCertificate(ctxOf(eng), ca, { periodEnd: '2026-11-30', lines: [], finalInstallment: true }));
+      const k = await con.createCertificate(ctxOf(eng), sc, { periodEnd: '2026-10-31', lines: [{ code: 'A', done: '100' }], finalInstallment: true });
+      const kv = async () => (await con.get(ctxOf(eng), sc)).certificates.find((x) => x.id === k.id)!.version;
+      await con.submit(ctxOf(eng), k.id, { expectedVersion: await kv() });
+      await con.decideCertificate(ctxOf(mgr), k.id, { approve: true, expectedVersion: await kv() });
+      const g = await con.get(ctxOf(mgr), sc);
+      const ki = g.certificates.find((x) => x.id === k.id)!;
+      const fi = await invs.get(ctxOf(acc), ki.invoice!.id);
+      const listed = (await invs.list(ctxOf(acc), le, { kind: 'purchase' })).items.find((x) => x.id === ki.invoice!.id);
+      const reqHeld = await slug(pay.request(ctxOf(acc), le, { partyCode: 'SUB-CLR', partyAccount: fi.partyAccount, amount: '100', dueDate: '2026-11-30', reason: 'Final installment', invoiceIds: [ki.invoice!.id] }));
+      const bank = await tr.saveAccount(ctxOf(acc), le, { code: 'B-CLR', name: 'Clearance bank', kind: 'bank', ledgerAccount: '111001' });
+      const py = await tr.record(ctxOf(acc), le, { kind: 'payment', date: '2026-11-20', treasuryId: bank.id, counterAccount: fi.partyAccount, counterDetails: ['SUB-CLR'], amount: '100', method: 'transfer' });
+      const allocHeld = await slug(invs.allocate(ctxOf(acc), le, py.id, [{ invoiceId: ki.invoice!.id, amount: '100' }]));
+      const cl = await con.recordClearance(ctxOf(eng), sc, { date: '2026-11-25', letterRef: 'SSO-1405-778', branch: 'Branch 12' });
+      const byEng = await slug(con.decideClearance(ctxOf(eng), cl.id, { approve: true }));
+      await con.decideClearance(ctxOf(mgr), cl.id, { approve: true });
+      const allocOk = await slug(invs.allocate(ctxOf(acc), le, py.id, [{ invoiceId: ki.invoice!.id, amount: '100' }]));
+      const g2 = await con.get(ctxOf(mgr), sc);
+      record('contracts C-09: a subcontractor\'s final installment is invoiced but held until its clearance: a payment request and an allocation naming it are refused, finance shows why; the clearance is recorded by one and approved by another; then it is paid. The final installment is a subcontract\'s only',
+        onClient === 'validation' && ki.held === true && ki.finalInstallment === true && listed?.held === 'clearance' && reqHeld === 'invoice-held' && allocHeld === 'invoice-held' && byEng === 'permission-denied' && allocOk === 'ok'
+          && g2.cleared === true && g2.certificates.find((x) => x.id === k.id)?.held === false && g2.certificates.find((x) => x.id === k.id)?.invoice?.open === '0',
+        JSON.stringify({ onClient, held: ki.held, listed: listed?.held, reqHeld, allocHeld, byEng, allocOk, cleared: g2.cleared, open: g2.certificates.find((x) => x.id === k.id)?.invoice?.open }));
+    }
     /* audit RC-01: a contract with no line linked to the site makes no position: its certified 10,000 stands in its own row,
        never as billing ahead of the work or a contract liability */
     const rcA = await con.reconciliation(ctxOf(mgr), ca, '2099-12-31');

@@ -25,11 +25,12 @@ interface Rule { code: string; kind: DeductionKind; ratePct: string; cap: string
 interface Revision { id: string; number: number; kind: string; amountChange: string; daysChange: number; reason: string; state: string; items: number; mine: boolean; decisionNote: string | null }
 interface SiteLine { code: string; rule: string | null; quantity: string | null; waitingAcceptance: number; issues: string[]; partsDone?: { code: string; places: number }[]; factor?: string }
 interface Dispute { reclaimedIn?: number | null; id: string; certificateId: string; itemCode: string; claimed: string; certified: string; amount: string | null; reason: string; state: 'open' | 'resolved' | 'withdrawn'; resolution: string | null }
+interface Clearance { id: string; number: number; date: string; letterRef: string; branch: string | null; note: string | null; state: 'recorded' | 'approved' | 'rejected'; decisionNote: string | null; recordedByMe: boolean }
 type RelCond = 'provisional-acceptance' | 'final-acceptance' | 'clearance' | 'other';
 interface Release { id: string; number: number; kind: 'retention' | 'insurance'; amount: string; date: string; condition: RelCond; evidence: string; state: 'requested' | 'approved' | 'rejected'; note: string | null; invoice: LinkedInv | null; requestedByMe: boolean }
 interface Advance { id: string; number: number; amount: string; dueDate: string; condition: string | null; state: 'planned' | 'invoiced'; invoice: LinkedInv | null; plannedByMe: boolean }
 interface LinkedInv { id: string; label: string; open: string }
-interface Cert { invoice?: LinkedInv | null; clientInvoice?: LinkedInv | null; clientLines?: { code: string; certified: string; reason: string | null }[] | null; clientRef?: string | null; clientVoucherId?: string | null; id: string; number: number; periodEnd: string; state: 'draft' | 'submitted' | 'approved'; claimRef: string | null; siteSnapshot?: { asOf: string; at: string; hash: string; lines: SiteLine[] } | null; lines: { code: string; done: string; claimed?: string | null; reason?: string | null }[]; grossToDate: string | null; net: string | null; voucherId: string | null; version: number; preparedByMe: boolean; decisionNote: string | null }
+interface Cert { finalInstallment?: boolean; held?: boolean; invoice?: LinkedInv | null; clientInvoice?: LinkedInv | null; clientLines?: { code: string; certified: string; reason: string | null }[] | null; clientRef?: string | null; clientVoucherId?: string | null; id: string; number: number; periodEnd: string; state: 'draft' | 'submitted' | 'approved'; claimRef: string | null; siteSnapshot?: { asOf: string; at: string; hash: string; lines: SiteLine[] } | null; lines: { code: string; done: string; claimed?: string | null; reason?: string | null }[]; grossToDate: string | null; net: string | null; voucherId: string | null; version: number; preparedByMe: boolean; decisionNote: string | null }
 interface Contract {
   id: string; code: string; title: string; direction: Dir; kind: string; state: string; legalEntityId: string; projectId: string | null; partyCode: string; partyName: string | null; currency: string;
   initialAmount: string; startsOn: string | null; endsOn: string | null; signedOn: string | null; allowancePct: string; version: number; pricesHidden: boolean; decimals: number; booksConnected: boolean;
@@ -37,6 +38,7 @@ interface Contract {
   items: Item[]; rules: Rule[]; revisions: Revision[]; certificates: Cert[]; disputes?: Dispute[];
   expectedLoss?: null | { state: 'no-forecast' } | { state: 'no-rate'; currency: string } | { state: 'ok'; currency: string; eac: string; revenue: string; loss: string; dataDate: string | null };
   advances?: Advance[]; advancePaid?: string | null;
+  clearances?: Clearance[]; cleared?: boolean; clearanceOverdue?: boolean;
   deposits?: { held: Record<'retention' | 'insurance', string>; released: Record<'retention' | 'insurance', string> } | null; releases?: Release[];
   revenueMethod?: 'billing' | 'output'; positions?: { periodEnd: string; asset: string; liability: string; voucherId: string | null }[];
   can: { manage: boolean; revise: boolean; approveRevision: boolean; prepare: boolean; approve: boolean; rules: boolean };
@@ -191,13 +193,15 @@ export function ContractPage({ id }: { id: string }) {
                         <td className="num"><button type="button" className="font-medium text-accent hover:underline" onClick={() => setCert(x.id)} aria-label={fill(C.certN, { n: fmt.num(x.number) })}>{fmt.num(x.number)}</button></td><td>{fmt.date(x.periodEnd)}</td>
                         <td className="num text-end">{x.grossToDate === null ? '—' : fmt.dec(x.grossToDate)}</td><td className="num text-end">{x.net === null ? '—' : fmt.dec(x.net)}</td>
                         <td><Badge tone={STATE_TONE[x.state] ?? 'neutral'}>{C.states[x.state]}</Badge>{x.voucherId && <a className="ms-2 text-2xs text-accent hover:underline" href={`#/finance/voucher/${x.voucherId}`} data-voucher>{C.voucher}</a>}
-                          {[x.invoice, x.clientInvoice].filter((v): v is LinkedInv => !!v).map((v) => <a key={v.id} className="ms-2 text-2xs text-accent hover:underline" href={`#/finance?le=${c.legalEntityId}&v=invoices`} title={fill(C.invoiceOpen, { a: fmt.dec(v.open), c: c.currency })} data-cert-invoice={v.label}>{fill(C.invoice, { n: v.label })}</a>)}</td>
+                          {[x.invoice, x.clientInvoice].filter((v): v is LinkedInv => !!v).map((v) => <a key={v.id} className="ms-2 text-2xs text-accent hover:underline" href={`#/finance?le=${c.legalEntityId}&v=invoices`} title={fill(C.invoiceOpen, { a: fmt.dec(v.open), c: c.currency })} data-cert-invoice={v.label}>{fill(C.invoice, { n: v.label })}</a>)}
+                          {x.held && <span className="ms-2" title={C.clr.heldHint} data-cert-held><Badge tone="warning">{C.clr.held}</Badge></span>}</td>
                         <td className="text-end"><Button size="sm" variant="ghost" onClick={() => setCert(x.id)} data-open-cert={x.number}>{C.open}</Button></td>
                       </tr>))}</tbody>
                   </table></div>)}
               </Panel>
             )}
             {tab === 'certificates' && (c.disputes?.length ?? 0) > 0 && <DisputesPanel c={c} />}
+            {tab === 'certificates' && c.direction === 'subcontract' && <ClearancesPanel c={c} />}
             {cert && <CertificateDialog c={c} certId={cert} onClose={() => setCert(null)} />}
             {revise && <RevisionDialog c={c} onClose={() => setRevise(false)} />}
             {sign && <FormDialog open onOpenChange={(o) => { if (!o) setSign(false); }} title={C.sign} description={C.signHelp} submitLabel={C.sign} canSubmit={c.items.length > 0}
@@ -574,6 +578,54 @@ function DepositsPanel({ c }: { c: Contract }) {
   );
 }
 
+/* C-09: the clearances of a subcontract: recorded by who keeps the contract (date, letter, branch), approved or refused
+   (with its reason) by someone else; the final installment is held in finance until one is approved; a year after the
+   contract's end without one, a reminder */
+function ClearancesPanel({ c }: { c: Contract }) {
+  const { t, fmt } = useT();
+  const K = t.con.clr;
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [date, setDate] = useState(today()); const [ref, setRef] = useState(''); const [branch, setBranch] = useState('');
+  const [refuse, setRefuse] = useState<string | null>(null); const [note, setNote] = useState('');
+  const act = async (fn: () => Promise<unknown>, ok?: string) => { try { await fn(); invalidate('contracts'); if (ok) toast(ok); return true; } catch (z) { const m = errorText(t, z); if (m) toast(m, 'danger'); return false; } };
+  const list = c.clearances ?? [];
+  return (
+    <div className="mt-4" data-clearances>
+      <Panel flush title={K.title} actions={c.can.manage ? <Button size="sm" variant="ghost" onClick={() => { setDate(today()); setRef(''); setBranch(''); setOpen(true); }} data-add-clearance><Plus className="size-4" />{K.record}</Button> : undefined}>
+        <p className={cn('px-4 pt-3 text-xs', c.cleared ? 'text-success' : 'text-fg-2')} data-cleared={c.cleared ? 'yes' : 'no'}>{c.cleared ? K.cleared : K.notCleared}</p>
+        {c.clearanceOverdue && <p className="px-4 pt-1 text-xs font-medium text-danger" data-clearance-overdue>{K.overdue}</p>}
+        {list.length === 0 ? <p className="p-4 text-sm text-fg-2">{K.none}</p> : (
+          <div className="overflow-x-auto"><table className="mt-2 w-full text-sm">
+            <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>#</th><th>{K.date}</th><th>{K.letter}</th><th>{K.state}</th></tr></thead>
+            <tbody>{list.map((x) => (
+              <tr key={x.id} className="border-t border-line align-top [&>td]:px-3 [&>td]:py-2" data-clearance={x.number}>
+                <td className="num">{fmt.num(x.number)}</td><td className="num">{fmt.date(x.date)}</td>
+                <td>{x.letterRef}{x.branch && <div className="text-2xs text-fg-2">{x.branch}</div>}</td>
+                <td><span data-clearance-state={x.state}><Badge tone={x.state === 'approved' ? 'success' : x.state === 'rejected' ? 'danger' : 'warning'}>{K.states[x.state]}</Badge></span>
+                  {x.decisionNote && <div className="text-2xs text-fg-2">{x.decisionNote}</div>}
+                  {x.state === 'recorded' && c.can.approve && !x.recordedByMe && <div className="mt-1 flex gap-1">
+                    <Button size="sm" variant="secondary" onClick={() => void act(() => api('POST', `/contracts/clearances/${x.id}/decision`, { body: { approve: true } }), K.approvedToast)} data-clearance-approve={x.number}>{K.approve}</Button>
+                    <Button size="sm" variant="ghost" onClick={() => { setRefuse(x.id); setNote(''); }} data-clearance-refuse={x.number}>{K.refuse}</Button></div>}
+                  {x.state === 'recorded' && c.can.approve && x.recordedByMe && <div className="text-2xs text-fg-3" data-clearance-not-yours>{K.notYours}</div>}
+                </td>
+              </tr>))}</tbody>
+          </table></div>)}
+      </Panel>
+      {open && <FormDialog open onOpenChange={(o) => { if (!o) setOpen(false); }} title={K.record} submitLabel={t.common.save} canSubmit={ref.trim().length > 0 && !!date}
+        onSubmit={async () => { if (await act(() => api('POST', `/contracts/${c.id}/clearances`, { body: { date, letterRef: ref.trim(), branch: branch.trim() || null } }))) setOpen(false); }}>
+        <TextField label={K.date} type="date" value={date} onChange={setDate} />
+        <TextField label={K.letter} value={ref} onChange={setRef} maxLength={80} />
+        <TextField label={K.branch} value={branch} onChange={setBranch} maxLength={120} optional />
+      </FormDialog>}
+      {refuse && <FormDialog open onOpenChange={(o) => { if (!o) setRefuse(null); }} title={K.refuse} submitLabel={K.refuse} canSubmit={note.trim().length >= 3}
+        onSubmit={async () => { if (await act(() => api('POST', `/contracts/clearances/${refuse}/decision`, { body: { approve: false, note: note.trim() } }))) setRefuse(null); }}>
+        <TextField label={K.why} value={note} onChange={setNote} maxLength={500} />
+      </FormDialog>}
+    </div>
+  );
+}
+
 function DisputesPanel({ c }: { c: Contract }) {
   const { t, fmt } = useT();
   const C = t.con;
@@ -610,6 +662,7 @@ function CertificateDialog({ c, certId, onClose }: { c: Contract; certId: string
   const x = certId === 'new' ? null : c.certificates.find((k) => k.id === certId) ?? null;
   const editable = certId === 'new' || x?.state === 'draft';
   const [periodEnd, setPeriod] = useState(x?.periodEnd ?? today());
+  const [finalInst, setFinalInst] = useState(!!x?.finalInstallment);
   const [done, setDone] = useState<Record<string, string>>(() => Object.fromEntries(c.items.map((i) => [i.code, x?.lines.find((l) => l.code === i.code)?.done ?? i.doneToDate])));
   const [note, setNote] = useState('');
   const [clientOn, setClientOn] = useState(false);
@@ -647,7 +700,7 @@ function CertificateDialog({ c, certId, onClose }: { c: Contract; certId: string
   const title = x ? fill(C.certN, { n: fmt.num(x.number) }) : C.newCert;
   const footer = (
     <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
-      {x?.state === 'draft' && c.can.prepare && <Button variant="secondary" disabled={!!issue || !linesOk} onClick={() => void run(async () => { await api('PUT', `/contracts/certificates/${x.id}`, { body: { periodEnd, lines, expectedVersion: x.version } }); const fresh = await api<Contract>('GET', `/contracts/${c.id}`); const v = fresh.certificates.find((k) => k.id === x.id)!.version; await api('POST', `/contracts/certificates/${x.id}/submit`, { body: { expectedVersion: v } }); }, C.submitted)} data-submit-cert><Send className="size-4" />{C.submit}</Button>}
+      {x?.state === 'draft' && c.can.prepare && <Button variant="secondary" disabled={!!issue || !linesOk} onClick={() => void run(async () => { await api('PUT', `/contracts/certificates/${x.id}`, { body: { periodEnd, lines, ...(sub ? { finalInstallment: finalInst } : {}), expectedVersion: x.version } }); const fresh = await api<Contract>('GET', `/contracts/${c.id}`); const v = fresh.certificates.find((k) => k.id === x.id)!.version; await api('POST', `/contracts/certificates/${x.id}/submit`, { body: { expectedVersion: v } }); }, C.submitted)} data-submit-cert><Send className="size-4" />{C.submit}</Button>}
       {x?.state === 'submitted' && c.can.approve && !x.preparedByMe && <>
         <input aria-label={C.decisionNote} placeholder={C.decisionNote} className="h-8 w-56 rounded-md border border-line-input bg-surface px-2 text-sm" value={note} onChange={(z) => setNote(z.target.value)} />
         <Button variant="ghost" disabled={note.trim().length < 3} onClick={() => void run(() => api('POST', `/contracts/certificates/${x.id}/decision`, { body: { approve: false, note: note.trim(), expectedVersion: x.version } }), C.returned)} data-return-cert><Undo2 className="size-4" />{C.sendBack}</Button>
@@ -663,11 +716,13 @@ function CertificateDialog({ c, certId, onClose }: { c: Contract; certId: string
     <FormDialog open wide onOpenChange={(o) => { if (!o) onClose(); }} title={title} description={x?.decisionNote ? fill(C.sentBackBecause, { n: x.decisionNote }) : C.certHelp}
       submitLabel={certId === 'new' ? C.createCert : x?.state === 'draft' ? t.common.save : t.common.close} canSubmit={certId === 'new' || x?.state === 'draft' ? linesOk && !issue : true}
       onSubmit={async () => {
-        if (certId === 'new') { await api('POST', `/contracts/${c.id}/certificates`, { body: { periodEnd, lines } }); invalidate('contracts'); toast(C.created); onClose(); return; }
-        if (x?.state === 'draft') { await api('PUT', `/contracts/certificates/${x.id}`, { body: { periodEnd, lines, expectedVersion: x.version } }); invalidate('contracts'); toast(t.common.saved); }
+        if (certId === 'new') { await api('POST', `/contracts/${c.id}/certificates`, { body: { periodEnd, lines, ...(sub ? { finalInstallment: finalInst } : {}) } }); invalidate('contracts'); toast(C.created); onClose(); return; }
+        if (x?.state === 'draft') { await api('PUT', `/contracts/certificates/${x.id}`, { body: { periodEnd, lines, ...(sub ? { finalInstallment: finalInst } : {}), expectedVersion: x.version } }); invalidate('contracts'); toast(t.common.saved); }
         onClose();
       }}>
       <label className="grid gap-1 text-sm">{C.period}<input type="date" className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm" value={periodEnd} onChange={(z) => setPeriod(z.target.value)} disabled={!editable} aria-label={C.period} dir="ltr" /></label>
+      {/* C-09: a subcontractor's final installment waits for the contract's clearance before it is paid */}
+      {sub && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={finalInst} onChange={(z) => setFinalInst(z.target.checked)} disabled={!editable} data-final-installment />{C.clr.finalInstallment}<span className="text-2xs text-fg-2">{C.clr.finalHint}</span></label>}
       <div className="grid gap-4 md:grid-cols-[1fr_17rem]">
         <div className="overflow-x-auto">
           <table className="w-full text-sm" data-cert-lines>

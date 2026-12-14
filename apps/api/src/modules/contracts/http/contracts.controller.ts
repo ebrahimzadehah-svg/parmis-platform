@@ -29,8 +29,8 @@ const signBody = z.strictObject({ signedOn: date, expectedVersion: version });
 const revisionBody = z.strictObject({ kind: z.enum(['amendment', 'addendum', 'work-order', 'minutes']), amountChange: signed, daysChange: z.number().int().min(-36500).max(36500).optional(), reason: z.string().trim().min(5).max(1000), items: z.array(item).max(1000).optional() });
 const decideBody = z.strictObject({ approve: z.boolean(), note: z.string().trim().max(1000).nullable().optional() });
 const lines = z.array(z.strictObject({ code, done: dec, claimed: dec.nullable().optional(), reason: z.string().trim().max(500).nullable().optional() })).max(5000);
-const certBody = z.strictObject({ periodEnd: date, lines, claimRef: z.string().trim().max(100).nullable().optional() });
-const certUpdate = z.strictObject({ periodEnd: date, lines, claimRef: z.string().trim().max(100).nullable().optional(), expectedVersion: version });
+const certBody = z.strictObject({ periodEnd: date, lines, claimRef: z.string().trim().max(100).nullable().optional(), finalInstallment: z.boolean().optional() });
+const certUpdate = z.strictObject({ periodEnd: date, lines, claimRef: z.string().trim().max(100).nullable().optional(), finalInstallment: z.boolean().optional(), expectedVersion: version });
 const listQuery = z.strictObject({ legalEntityId: uuid.optional(), projectId: uuid.optional(), direction: z.enum(['client', 'subcontract']).optional() });
 
 /* Contracts and progress certificates (ADR-090): the service checks the rights at the contract's place */
@@ -64,6 +64,11 @@ export class ContractsController {
   async removeAdvance(@Ctx() ctx: RequestContext, @Param('aid', new ZodPipe(uuid)) aid: string) { await this.contracts.removeAdvance(ctx, aid); }
   @Post('advances/:aid/invoice') @Authenticated()
   invoiceAdvance(@Ctx() ctx: RequestContext, @Param('aid', new ZodPipe(uuid)) aid: string) { return this.contracts.invoiceAdvance(ctx, aid); }
+  /* C-09: clearances: recorded, decided by another person */
+  @Post(':id/clearances') @Authenticated()
+  recordClearance(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ date, letterRef: z.string().min(1).max(80), branch: z.string().max(120).nullish(), note: z.string().max(300).nullish() }))) b: { date: string; letterRef: string; branch?: string | null; note?: string | null }) { return this.contracts.recordClearance(ctx, id, b); }
+  @Post('clearances/:cid/decision') @Authenticated() @HttpCode(204)
+  async decideClearance(@Ctx() ctx: RequestContext, @Param('cid', new ZodPipe(uuid)) cid: string, @Body(new ZodPipe(z.strictObject({ approve: z.boolean(), note: z.string().max(500).nullish() }))) b: { approve: boolean; note?: string | null }) { await this.contracts.decideClearance(ctx, cid, b); }
   /* C-08: deposit releases: asked with condition and evidence, decided by another person */
   @Post(':id/releases') @Authenticated()
   requestRelease(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ kind: z.enum(['retention', 'insurance']), amount: z.string().max(30), date, condition: z.enum(['provisional-acceptance', 'final-acceptance', 'clearance', 'other']), evidence: z.string().min(1).max(300) }))) b: { kind: 'retention' | 'insurance'; amount: string; date: string; condition: 'provisional-acceptance' | 'final-acceptance' | 'clearance' | 'other'; evidence: string }) { return this.contracts.requestRelease(ctx, id, b); }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advanceCap, advanceInvoice, advanceRoles, heldByKind, depositReleaseIssue, releaseRoles, certificate, certificateInvoice, certificateRoles, contractCeiling, deductionToDate, type CertificateResult, type ContractItem, type DeductionRule } from '../src/contracts';
+import { clearanceOverdue, finalHeld, advanceCap, advanceInvoice, advanceRoles, heldByKind, depositReleaseIssue, releaseRoles, certificate, certificateInvoice, certificateRoles, contractCeiling, deductionToDate, type CertificateResult, type ContractItem, type DeductionRule } from '../src/contracts';
 import Decimal from 'decimal.js';
 
 /* the research's scenario A (F-11, docs/research/rnd/F-11-contracting.md §6.2): a contract of 10,000 with the client, an
@@ -165,5 +165,21 @@ describe('deposits held and released (C-08)', () => {
   it('its voucher moves the deposit back to the party, no revenue or cost', () => {
     expect(releaseRoles('subcontract', 'retention', '50').map((x) => `${x.role}:${x.debit}:${x.credit}`)).toEqual(['retention-payable:50:0', 'contract-payable:0:50']);
     expect(releaseRoles('client', 'insurance', '50').map((x) => `${x.role}:${x.debit}:${x.credit}`)).toEqual(['contract-receivable:50:0', 'insurance-receivable:0:50']);
+  });
+});
+
+/* C-09: the final installment waits for the clearance; a year after the end without it, a reminder */
+describe('the final installment and the clearance (C-09)', () => {
+  it('only a subcontractor\'s final installment is held, until the clearance is approved', () => {
+    expect(finalHeld('subcontract', true, false)).toBe(true);
+    expect(finalHeld('subcontract', true, true)).toBe(false);
+    expect(finalHeld('subcontract', false, false)).toBe(false);
+    expect(finalHeld('client', true, false)).toBe(false);
+  });
+  it('a year after the end with no clearance is overdue; not before, not with one, not without an end', () => {
+    expect(clearanceOverdue('2025-06-30', '2026-06-30', false)).toBe(true);
+    expect(clearanceOverdue('2025-06-30', '2026-06-29', false)).toBe(false);
+    expect(clearanceOverdue('2025-06-30', '2026-12-01', true)).toBe(false);
+    expect(clearanceOverdue(null, '2026-12-01', false)).toBe(false);
   });
 });

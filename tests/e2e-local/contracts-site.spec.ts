@@ -243,3 +243,53 @@ test('C-08: deposits: held, released and still held; a release asked, another\'s
   await expect(p.locator('[data-release="3"] [data-release-not-yours]')).toBeVisible();
   await expect(p.locator('[data-release-approve="3"]')).toHaveCount(0);
 });
+
+/* C-09: a subcontract's final installment is held until its clearance: the certificate says so; a clearance recorded by
+   someone else is approved here (mine is not), a refusal needs its reason; once approved the hold goes; a year after the
+   end with none, a red reminder; the draft certificate is marked as the final installment */
+test('C-09: final installment held until the clearance; another\'s clearance approved, mine not; a year late is red; a draft marked final', async ({ page, request }) => {
+  await request.post(`${MOCK}/v1/__e2e/con-direction`, { data: { direction: 'subcontract' } });
+  await request.post(`${MOCK}/v1/__e2e/con-adv`, { data: { manage: true, paid: null, list: [] } });
+  await request.post(`${MOCK}/v1/__e2e/con-clr`, { data: { final: true, overdue: true, list: [
+    { id: 'clr-1', number: 1, date: '2026-11-01', letterRef: 'SSO-1405-778', branch: 'Branch 12', note: null, state: 'recorded', decisionNote: null, recordedByMe: false },
+    { id: 'clr-2', number: 2, date: '2026-11-02', letterRef: 'SSO-1405-779', branch: null, note: null, state: 'recorded', decisionNote: null, recordedByMe: true }] } });
+  await page.goto(`/?lang=en#/contracts/${CA}`);
+  await expect(page.locator('[data-cert="1"] [data-cert-held]')).toContainText('Held until clearance');
+  const p = page.locator('[data-clearances]');
+  await expect(p.locator('[data-cleared]')).toHaveAttribute('data-cleared', 'no');
+  await expect(p.locator('[data-clearance-overdue]')).toBeVisible();
+  await expect(p.locator('[data-clearance-approve="2"]')).toHaveCount(0);
+  await expect(p.locator('[data-clearance="2"] [data-clearance-not-yours]')).toBeVisible();
+  /* a refusal needs its reason */
+  await p.locator('[data-clearance-refuse="1"]').click();
+  const refuse = page.getByRole('dialog').getByRole('button', { name: 'Refuse' });
+  await expect(refuse).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await p.locator('[data-clearance-approve="1"]').click();
+  await expect(p.locator('[data-clearance="1"] [data-clearance-state]')).toHaveAttribute('data-clearance-state', 'approved');
+  await expect(p.locator('[data-cleared]')).toHaveAttribute('data-cleared', 'yes');
+  await expect(p.locator('[data-clearance-overdue]')).toHaveCount(0);
+  await expect(page.locator('[data-cert="1"] [data-cert-held]')).toHaveCount(0);
+  await expect.poll(async () => (await (await request.get(`${MOCK}/v1/__mock/con-clr`)).json()).decided).toMatchObject({ id: 'clr-1', approve: true });
+  /* record a new one */
+  await p.locator('[data-add-clearance]').click();
+  await page.getByLabel('Letter number').fill('SSO-1405-900');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(async () => (await (await request.get(`${MOCK}/v1/__mock/con-clr`)).json()).recorded).toMatchObject({ letterRef: 'SSO-1405-900' });
+  /* the draft certificate is marked as the final installment */
+  await page.locator('[data-cert="2"]').getByRole('button', { name: 'Open' }).click();
+  await page.locator('[data-final-installment]').check();
+  /* beyond the site (400 for 375) needs its reason before saving (F-11b) */
+  await page.locator('[data-over-site-reason="A"]').fill('Measured jointly with the subcontractor, minutes M-7');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect.poll(async () => (await (await request.get(`${MOCK}/v1/__mock/con-clr`)).json()).certPut).toMatchObject({ finalInstallment: true });
+});
+
+/* C-09: in finance, a held invoice says so (a final installment until its clearance) */
+test('C-09: finance marks an invoice held by its contract', async ({ page }) => {
+  await page.goto('/?lang=en#/finance?le=le1&v=invoices');
+  await page.getByRole('radio', { name: 'Purchase' }).click();
+  const row = page.locator('[data-invoice-row="S-CLR/3"]');
+  await expect(row.locator('[data-invoice-held]')).toHaveAttribute('data-invoice-held', 'clearance');
+  await expect(row.locator('[data-invoice-held]')).toContainText('Held');
+});

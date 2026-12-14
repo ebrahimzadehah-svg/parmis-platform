@@ -19,6 +19,7 @@ import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
 import { FinanceService } from './finance.service';
 import { TreasuryService } from './treasury.service';
+import { InvoiceHoldRegistry } from './invoice-holds';
 
 type Row = Record<string, any>;
 const json = <T>(v: unknown, d: T): T => { if (v === null || v === undefined) return d; if (typeof v !== 'string') return v as T; try { return JSON.parse(v) as T; } catch { return d; } };
@@ -32,6 +33,7 @@ export class PaymentService {
     @Inject(FinanceService) private readonly finance: FinanceService,
     @Inject(TreasuryService) private readonly treasury: TreasuryService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(InvoiceHoldRegistry) private readonly holds: InvoiceHoldRegistry,
   ) {}
 
   private async rights(ctx: RequestContext, le: string) {
@@ -42,7 +44,10 @@ export class PaymentService {
   /* the open amount of purchase invoices of a party: payable less allocations */
   private async openInvoices(db: Kysely<any>, le: string, party: string, ids: string[]): Promise<{ id: string; open: string }[]> {
     if (!ids.length) return [];
-    const inv = await db.selectFrom('fin_invoices').select(['id', 'payable', 'party_code', 'kind', 'state', 'credit']).where('legal_entity_id', '=', toBin(le)).where('id', 'in', ids.map(toBin)).execute();
+    const inv = await db.selectFrom('fin_invoices').select(['id', 'payable', 'party_code', 'kind', 'state', 'credit', 'source_module', 'source_type', 'source_key']).where('legal_entity_id', '=', toBin(le)).where('id', 'in', ids.map(toBin)).execute();
+    /* C-09: an invoice its module holds (a final installment waiting for its clearance) is not paid */
+    const held = await this.holds.holdsOf(db, le, inv as Row[]);
+    if (held.size) throw new ProblemException(409, 'invoice-held', 'An invoice is held by its module', {}, [...held].map(([id, why]) => ({ path: 'invoiceIds', message: `${id}:${why}` })));
     const al = await db.selectFrom('fin_allocations').select(['invoice_id', (eb) => eb.fn.sum<string>('amount').as('a')]).where('invoice_id', 'in', ids.map(toBin)).groupBy('invoice_id').execute();
     return ids.map((id) => {
       const i = inv.find((x: Row) => fromBin(x.id) === id);

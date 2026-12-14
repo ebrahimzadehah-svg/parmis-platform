@@ -210,3 +210,15 @@ export function releaseRoles(direction: ContractDirection, kind: ReleaseKind, am
     ? [{ role: 'contract-receivable', debit: a, credit: '0' }, { role: ROLE_OF.client[kind], debit: '0', credit: a }]
     : [{ role: ROLE_OF.subcontract[kind], debit: a, credit: '0' }, { role: 'contract-payable', debit: '0', credit: a }];
 }
+
+/* C-09 (F-11bc-refinements.md §3.3): a subcontractor's final installment is not paid without a valid clearance of the
+   same contract (the social-security clearance); its invoice in finance is held until then. Separate from the insurance
+   deposit (AUD-008). A year after the contract's end with no clearance, a reminder (note to article 38). */
+export function finalHeld(direction: ContractDirection, finalInstallment: boolean, clearanceApproved: boolean): boolean {
+  return direction === 'subcontract' && finalInstallment && !clearanceApproved;
+}
+export function clearanceOverdue(endsOn: string | null, today: string, clearanceApproved: boolean): boolean {
+  if (clearanceApproved || !endsOn) return false;
+  const due = new Date(Date.parse(`${endsOn}T00:00:00Z`)); due.setUTCFullYear(due.getUTCFullYear() + 1);
+  return today >= due.toISOString().slice(0, 10);
+}

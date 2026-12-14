@@ -14,6 +14,7 @@ import type { RequestContext } from '@pax/shared';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
 import { FinanceService, type PostingQualifiers } from './finance.service';
+import { InvoiceHoldRegistry } from './invoice-holds';
 
 type Row = Record<string, any>;
 const json = <T>(v: unknown, d: T): T => { if (v === null || v === undefined) return d; if (typeof v !== 'string') return v as T; try { return JSON.parse(v) as T; } catch { return d; } };
@@ -31,6 +32,7 @@ export class InvoiceService {
   constructor(
     @Inject(FinanceService) private readonly finance: FinanceService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(InvoiceHoldRegistry) private readonly holds: InvoiceHoldRegistry,
   ) {}
 
   private async rights(ctx: RequestContext, le: string, need: 'read' | 'write' | 'issue') {
@@ -283,18 +285,19 @@ export class InvoiceService {
   async list(ctx: RequestContext, le: string, q: { kind?: InvoiceKind; state?: string; party?: string }) {
     const r = await this.rights(ctx, le, 'read');
     let s = r.db.selectFrom('fin_invoices as i').leftJoin('fin_parties as p', (j) => j.onRef('p.code', '=', 'i.party_code').onRef('p.legal_entity_id', '=', 'i.legal_entity_id')).leftJoin('fin_vouchers as v', 'v.id', 'i.voucher_id')
-      .select(['i.id', 'i.kind', 'i.credit', 'i.number', 'i.state', 'i.party_code', 'p.name as party_name', 'i.date', 'i.due_date', 'i.reference', 'i.description', 'i.payable', 'i.totals', 'i.version', 'i.voucher_id', 'v.state as vstate', 'i.credit_of', 'i.source_module', 'i.source_type']).where('i.legal_entity_id', '=', toBin(le));
+      .select(['i.id', 'i.kind', 'i.credit', 'i.number', 'i.state', 'i.party_code', 'p.name as party_name', 'i.date', 'i.due_date', 'i.reference', 'i.description', 'i.payable', 'i.totals', 'i.version', 'i.voucher_id', 'v.state as vstate', 'i.credit_of', 'i.source_module', 'i.source_type', 'i.source_key']).where('i.legal_entity_id', '=', toBin(le));
     if (q.kind) s = s.where('i.kind', '=', q.kind);
     if (q.state) s = s.where('i.state', '=', q.state);
     if (q.party) s = s.where('i.party_code', '=', q.party);
     const rows = await s.orderBy('i.date', 'desc').limit(500).execute();
     const alloc = await this.openOf(r.db, le);
+    const held = await this.holds.holdsOf(r.db, le, rows as Row[]);
     return {
       can: { write: r.invWrite, issue: r.invIssue },
       items: rows.map((i: Row) => {
         const paid = alloc.get(fromBin(i.id)) ?? new Decimal(0);
         const payable = new Decimal(i.payable);
-        return { id: fromBin(i.id), kind: i.kind, credit: !!i.credit, creditOf: i.credit_of ? fromBin(i.credit_of) : null, number: i.number === null ? null : Number(i.number), state: i.state, partyCode: i.party_code, partyName: i.party_name ?? null, date: day(i.date), dueDate: day(i.due_date), reference: i.reference ?? null, description: i.description ?? null, payable: payable.toFixed(r.book.decimals), open: i.state === 'issued' && !i.credit ? payable.minus(paid).toFixed(r.book.decimals) : null, totals: json<InvoiceTotals>(i.totals, null as never), version: Number(i.version), voucher: i.voucher_id ? { id: fromBin(i.voucher_id), state: i.vstate } : null, source: i.source_module ? `${i.source_module}:${i.source_type}` : null };
+        return { id: fromBin(i.id), kind: i.kind, credit: !!i.credit, creditOf: i.credit_of ? fromBin(i.credit_of) : null, number: i.number === null ? null : Number(i.number), state: i.state, partyCode: i.party_code, partyName: i.party_name ?? null, date: day(i.date), dueDate: day(i.due_date), reference: i.reference ?? null, description: i.description ?? null, payable: payable.toFixed(r.book.decimals), open: i.state === 'issued' && !i.credit ? payable.minus(paid).toFixed(r.book.decimals) : null, totals: json<InvoiceTotals>(i.totals, null as never), version: Number(i.version), voucher: i.voucher_id ? { id: fromBin(i.voucher_id), state: i.vstate } : null, source: i.source_module ? `${i.source_module}:${i.source_type}` : null, held: held.get(fromBin(i.id)) ?? null };
       }),
     };
   }
@@ -345,6 +348,9 @@ export class InvoiceService {
         if ((txn.kind === 'receipt') !== (inv.kind === 'sales') || inv.party_code !== party) throw new ProblemException(400, 'validation', 'An invoice of the same party and side (receipt: sales; payment: purchase)', {}, [{ path: 'invoiceId', message: 'party' }]);
         items.push({ inv, open: new Decimal(inv.payable).minus(open.get(fromBin(inv.id)) ?? 0).toString(), amount: p.amount });
       }
+      /* C-09: a held invoice (a final installment waiting for its clearance) takes no payment */
+      const held = await this.holds.holdsOf(trx, le, items.filter((it) => it.inv.kind === 'purchase').map((it) => it.inv));
+      if (held.size) throw new ProblemException(409, 'invoice-held', 'An invoice is held by its module', {}, [...held].map(([id, why]) => ({ path: 'invoiceId', message: `${id}:${why}` })));
       const issue = allocationIssue(String(txn.amount), String(already), items);
       if (issue) throw new ProblemException(409, issue === 'over-payment' ? 'over-allocation' : issue === 'over-invoice' ? 'over-invoice' : 'validation', issue === 'over-payment' ? 'More than the payment' : issue === 'over-invoice' ? 'More than the open amount of an invoice' : 'A positive amount in the book currency');
       for (const it of items) await trx.insertInto('fin_allocations').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), txn_id: txn.id, invoice_id: it.inv.id, amount: new Decimal(it.amount).toFixed(r.book.decimals), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
