@@ -18,7 +18,7 @@ interface Entity { id: string; book: { standard: 'ir' | 'fr'; decimals: number }
 interface Code extends TaxCode { name: string; active: boolean; draft: boolean }
 interface Party { code: string; name: string; role: 'customer' | 'supplier' | 'both'; nationalId: string | null; economicCode: string | null; siret: string | null; vatNo: string | null; iban: string | null; pendingIban: string | null; pendingBy: string | null; paymentDays: number; active: boolean }
 interface Totals { net: string; taxes: { code: string; amount: string }[]; gross: string; deductions: { code: string; amount: string }[]; payable: string }
-interface Inv { id: string; kind: 'sales' | 'purchase'; credit: boolean; creditOf: string | null; number: number | null; state: 'draft' | 'issued'; partyCode: string; partyName: string | null; date: string; dueDate: string; reference: string | null; description: string | null; payable: string; open: string | null; totals: Totals; version: number; voucher: { id: string; state: string } | null }
+interface Inv { source?: string | null; id: string; kind: 'sales' | 'purchase'; credit: boolean; creditOf: string | null; number: number | null; state: 'draft' | 'issued'; partyCode: string; partyName: string | null; date: string; dueDate: string; reference: string | null; description: string | null; payable: string; open: string | null; totals: Totals; version: number; voucher: { id: string; state: string } | null }
 interface InvFull { open?: string; discountAccount?: string; discounts?: { id: string; date: string; amount: string; account: string; voucherId: string; note: string | null }[]; id: string; kind: 'sales' | 'purchase'; credit: boolean; number: number | null; state: string; partyCode: string; partyAccount: string; date: string; dueDate: string; reference: string | null; description: string | null; lines: InvoiceLineIn[]; deductions: string[]; totals: Totals; version: number; voucherId: string | null; can: { edit: boolean; issue: boolean; credit: boolean } }
 
 const field = 'h-8 rounded-lg border border-line-input bg-surface px-2 text-sm';
@@ -57,11 +57,11 @@ export function InvoicesView({ e }: { e: Entity }) {
               <td className={cn('num', x.credit && 'text-danger')}>{x.credit ? '−' : ''}{fmt.num(Number(x.payable))}</td>
               <td className="num">{x.open === null ? '—' : fmt.num(Number(x.open))}</td>
               <td className={cn('num text-xs', x.open !== null && Number(x.open) > 0 && x.dueDate < today() && 'font-semibold text-danger')}>{fmt.date(x.dueDate)}</td>
-              <td>{x.credit ? <Badge tone="warning">{I.creditNote}</Badge> : <Badge tone={x.state === 'issued' ? 'success' : 'neutral'}>{I.states[x.state]}</Badge>}</td>
+              <td>{x.credit ? <Badge tone="warning">{I.creditNote}</Badge> : <Badge tone={x.state === 'issued' ? 'success' : 'neutral'}>{I.states[x.state]}</Badge>}{x.source && <span className="ms-1.5 text-2xs text-fg-3" title={I.linkedHint} data-linked-source>{I.linked}</span>}</td>
               <td className="whitespace-nowrap text-end">
                 {x.state === 'draft' && d.can.write && <Button size="sm" variant="ghost" onClick={() => setEdit(x.id)}>{I.edit}</Button>}
                 {x.state === 'draft' && d.can.issue && <Button size="sm" variant="secondary" onClick={() => void issue(x)} data-issue>{I.issue}</Button>}
-                {x.state === 'issued' && !x.credit && d.can.issue && <Button size="sm" variant="ghost" onClick={() => setCredit(x.id)} data-credit><Undo2 className="size-3.5" />{I.creditNote}</Button>}
+                {x.state === 'issued' && !x.credit && !x.source && d.can.issue && <Button size="sm" variant="ghost" onClick={() => setCredit(x.id)} data-credit><Undo2 className="size-3.5" />{I.creditNote}</Button>}
                 {x.state === 'issued' && !x.credit && d.can.issue && x.open !== null && Number(x.open) > 0 && <Button size="sm" variant="ghost" onClick={() => setDiscount(x.id)} data-discount>{I.disc.button}</Button>}
                 {x.voucher && <button type="button" className="ms-1 text-xs text-accent-text hover:underline" onClick={() => navigate(`/finance/voucher/${x.voucher!.id}`)}>{I.voucher}</button>}
               </td>

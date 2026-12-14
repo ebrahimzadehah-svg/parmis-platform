@@ -86,6 +86,8 @@ test('F-11b: the client\'s figure on an approved certificate: a cut needs its re
   await page.locator('[data-client-val="A"]').fill('140');
   await save.click();
   await expect.poll(async () => (await (await request.get(`${MOCK}/v1/__mock/con-client`)).json())).toMatchObject({ ref: 'EMP-L-17', lines: [{ code: 'A', certified: '140', reason: 'Joint survey: 140 m3' }], expectedVersion: 3 });
+  /* R-6: the correction is a credit note in finance, shown on the certificate */
+  await expect(page.locator('[data-cert-invoice="SC-2"]')).toHaveText('Invoice SC-2');
   const d = page.locator('[data-dispute="A"]');
   await expect(d).toContainText('100');
   await expect(d.locator('[data-dispute-state]')).toHaveAttribute('data-dispute-state', 'open');
@@ -149,4 +151,21 @@ test('F-11b: the output method books the period\'s position; once booked, the me
   await expect(bar.locator('[data-position-last]')).toContainText('2026');
   await expect(bar.locator('[data-revenue-method-fixed]')).toContainText('output method');
   await expect(bar.locator('[data-revenue-method]')).toHaveCount(0);
+});
+
+/* R-6: an approved certificate is an invoice in finance (its own voucher, no second one): the certificate shows it with
+   what is still open and opens finance's invoices, where it is marked "from a contract" and has no credit-note button
+   (it is corrected in the contract); the client's correction shows its credit note */
+test('R-6: an approved certificate shows its finance invoice; in finance it is marked from a contract, with no credit note by hand', async ({ page }) => {
+  await page.goto(`/?lang=en#/contracts/${CA}`);
+  const inv = page.locator('[data-cert-invoice="S-7"]');
+  await expect(inv).toHaveText('Invoice S-7');
+  await expect(inv).toHaveAttribute('title', /1,080/);
+  await expect(page.locator('[data-cert-invoice^="SC-"]')).toHaveCount(0);
+  await inv.click();
+  await expect(page).toHaveURL(/#\/finance\?le=le1&v=invoices/);
+  const row = page.locator('[data-invoice-row="C-A/1"]');
+  await expect(row.locator('[data-linked-source]')).toHaveText('from a contract');
+  await expect(row.locator('[data-credit]')).toHaveCount(0);
+  await expect(page.locator('[data-invoice-row="IPC-3"] [data-credit]')).toBeVisible();
 });

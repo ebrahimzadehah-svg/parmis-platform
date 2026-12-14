@@ -4740,6 +4740,26 @@ async function contractsSelftest(database: Database, mig: Kysely<any>, emails: s
       kByEng === 'permission-denied' && kNoReason === 'validation' && kAgain === 'invalid-state' && kd.correction === '-500' && !!vk && vk.lines.some((l) => l.account === '411010' && l.debit === '500')
         && gk.certifiedToDate === '10000' && gk.disputes.length === 1 && gk.disputes[0]!.amount === '500' && gk.disputes[0]!.state === 'open' && gk.certificates.find((x) => x.id === c4.id)?.clientRef === 'EMP-L-17',
       JSON.stringify({ kByEng, kNoReason, kAgain, corr: kd.correction, lines: vk ? lineSet(vk) : null, disputes: gk.disputes }));
+    /* R-6: each approved certificate is a sales invoice in finance with the certificate's own voucher (no second one):
+       certificate 1 is S-1 for its net 1,080, open; the client's correction of certificate 4 (net negative) is a credit
+       note; the party became a customer in finance; a credit note by hand on it is refused (corrected in the contract) */
+    {
+      const { InvoiceService } = await import('./modules/finance/public-api');
+      const invs = app.get(InvoiceService);
+      const i1 = gk.certificates.find((x) => x.id === c1.id)?.invoice ?? null;
+      const k4 = gk.certificates.find((x) => x.id === c4.id)?.clientInvoice ?? null;
+      const f1 = i1 ? await invs.get(ctxOf(acc), i1.id) : null;
+      const fk = k4 ? await invs.get(ctxOf(acc), k4.id) : null;
+      const byHand = i1 ? await slug(invs.creditNote(ctxOf(acc), i1.id, { date: '2026-07-01', lines: [{ index: 0, quantity: '1' }], reason: 'x' })) : null;
+      const plist = (await invs.parties(ctxOf(acc), le)).items;
+      const ag = await invs.aging(ctxOf(acc), le, 'sales', '2099-12-31');
+      const vouchersOfC1 = (await fin.voucher(ctxOf(acc), won!.voucherId!)).id;
+      record('contracts R-6: an approved certificate is a sales invoice in finance (S-1, payable its net 1,080, open, on the certificate\'s own voucher, from contracts); the client\'s correction is a credit note; the party is a customer in finance; a credit note by hand is refused; the aging counts it',
+        i1?.label === 'S-1' && i1.open === '1080' && f1?.payable === '1080' && f1.voucherId === vouchersOfC1 && f1.source?.module === 'contracts' && f1.can.credit === false && f1.state === 'issued'
+          && !!k4 && fk?.credit === true && k4.label.startsWith('SC-') && fk.voucherId === kd.voucherId && byHand === 'linked-invoice'
+          && plist.some((p) => p.code === 'EMP-1' && p.role === 'customer') && ag.parties.some((p) => p.party === 'EMP-1' && Number(p.total) > 0),
+        JSON.stringify({ i1, k4, f1: f1 && { payable: f1.payable, voucher: f1.voucherId === vouchersOfC1, source: f1.source, can: f1.can }, fk: fk && { credit: fk.credit, payable: fk.payable }, byHand, parties: plist.map((p) => `${p.code}:${p.role}`), ag: ag.parties }));
+    }
     /* audit RC-01: a contract with no line linked to the site makes no position: its certified 10,000 stands in its own row,
        never as billing ahead of the work or a contract liability */
     const rcA = await con.reconciliation(ctxOf(mgr), ca, '2099-12-31');

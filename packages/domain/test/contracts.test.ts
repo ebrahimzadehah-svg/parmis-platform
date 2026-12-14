@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { certificate, certificateRoles, contractCeiling, deductionToDate, type CertificateResult, type ContractItem, type DeductionRule } from '../src/contracts';
+import { certificate, certificateInvoice, certificateRoles, contractCeiling, deductionToDate, type CertificateResult, type ContractItem, type DeductionRule } from '../src/contracts';
 import Decimal from 'decimal.js';
 
 /* the research's scenario A (F-11, docs/research/rnd/F-11-contracting.md §6.2): a contract of 10,000 with the client, an
@@ -89,5 +89,32 @@ describe('rounding once on the amount to date', () => {
   it('three certificates of 333.33 at 10 % with two decimals deduct 33.33, 33.34, 33.33 (to date 33.33, 66.67, 100.00), never drifting', () => {
     const r = { code: 'R', kind: 'retention' as const, ratePct: '10' };
     expect([333.33, 666.67, 1000].map((g) => deductionToDate(r, new Decimal(g), 2).toString())).toEqual(['33.33', '66.67', '100']);
+  });
+});
+
+/* R-6: the invoice a certificate is in finance (no voucher of its own; its amounts are the frozen result's current) */
+describe('the linked invoice of a certificate (R-6)', () => {
+  const c1 = ok(certificate({ items, lines: [{ code: 'A', done: '150' }], previousLines: {}, previousDeductions: {}, rules: rulesA, ceiling: '10000', decimals: 0 }));
+  it('client: a sales invoice of 1,500, VAT 150 as its tax, the four deductions by amount, payable the net 1,080', () => {
+    const v = certificateInvoice('client', c1, 'C-1 / 1', '411010')!;
+    expect(v.kind).toBe('sales'); expect(v.credit).toBe(false);
+    expect(v.lines).toEqual([{ description: 'C-1 / 1', quantity: '1', unitPrice: '1500', account: '411010', taxes: [] }]);
+    expect(v.totals.taxes).toEqual([{ code: 'VAT', base: '1500', amount: '150' }]);
+    expect(v.totals.gross).toBe('1650');
+    expect(v.totals.deductions.map((d) => `${d.code}:${d.amount}`)).toEqual(['RET:150', 'INS:75', 'ADV:300', 'WHT:45']);
+    expect(v.payable).toBe('1080'); expect(v.totals.payable).toBe('1080');
+    /* it is the voucher seen as an invoice: payable = the receivable line */
+    expect(certificateRoles('client', c1).find((x) => x.role === 'contract-receivable')!.debit).toBe(v.payable);
+  });
+  it('subcontract: a purchase invoice', () => {
+    expect(certificateInvoice('subcontract', c1, 'S', '511103')!.kind).toBe('purchase');
+  });
+  it('a correction lowering the work is a credit note of the same amounts made positive; a zero net is no invoice', () => {
+    const c2 = ok(certificate({ items, lines: [{ code: 'A', done: '100' }], previousLines: { A: '1500' }, previousDeductions: cum(c1), rules: rulesA, ceiling: '10000', decimals: 0 }));
+    const v = certificateInvoice('client', c2, 'K', '411010')!;
+    expect(c2.net.startsWith('-')).toBe(true);
+    expect(v.credit).toBe(true); expect(v.payable).toBe(c2.net.slice(1)); expect(v.lines[0].unitPrice).toBe('500');
+    const z = ok(certificate({ items, lines: [{ code: 'A', done: '150' }], previousLines: { A: '1500' }, previousDeductions: cum(c1), rules: rulesA, ceiling: '10000', decimals: 0 }));
+    expect(certificateInvoice('client', z, 'Z', '411010')).toBeNull();
   });
 });

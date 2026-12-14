@@ -126,3 +126,39 @@ export function certificateRoles(direction: ContractDirection, r: CertificateRes
   }
   return out;
 }
+
+/* R-6 (F-11bc-refinements.md): the invoice an approved certificate (or the client's correction of it) is in finance.
+   It is the certificate's own voucher seen as an invoice, so payment requests, allocation, aging and the tax invoice
+   (F-12) work on certificates; it makes no voucher of its own. Its amounts are the frozen result's current amounts:
+   one line (the work of the period), VAT as its tax, the other deductions by amount, payable = net. A negative net
+   (a correction lowering the work) is a credit note of the same amounts turned positive; a zero net is no invoice. */
+export interface CertificateInvoice {
+  kind: 'sales' | 'purchase';
+  credit: boolean;
+  lines: { description: string; quantity: string; unitPrice: string; account: string; taxes: string[] }[];
+  totals: { lines: { net: string }[]; net: string; taxes: { code: string; base: string; amount: string }[]; gross: string; deductions: { code: string; base: string; amount: string }[]; payable: string };
+  payable: string;
+}
+export function certificateInvoice(direction: ContractDirection, r: CertificateResult, description: string, account: string): CertificateInvoice | null {
+  const net = D(r.net);
+  if (net.isZero()) return null;
+  const s = net.isNegative() ? -1 : 1;
+  const f = (v: Decimal | string) => D(v as string).times(s).toString();
+  const gross = D(r.gross.current);
+  const vat = r.deductions.filter((d) => d.kind === 'vat' && !D(d.current).isZero());
+  const other = r.deductions.filter((d) => d.kind !== 'vat' && !D(d.current).isZero());
+  const vatSum = vat.reduce((t, d) => t.plus(d.current), new Decimal(0));
+  return {
+    kind: direction === 'client' ? 'sales' : 'purchase',
+    credit: s < 0,
+    lines: [{ description: description.slice(0, 200), quantity: '1', unitPrice: f(gross), account, taxes: [] }],
+    totals: {
+      lines: [{ net: f(gross) }], net: f(gross),
+      taxes: vat.map((d) => ({ code: d.code, base: f(gross), amount: f(d.current) })),
+      gross: f(gross.plus(vatSum)),
+      deductions: other.map((d) => ({ code: d.code, base: f(gross), amount: f(d.current) })),
+      payable: f(net),
+    },
+    payable: f(net),
+  };
+}

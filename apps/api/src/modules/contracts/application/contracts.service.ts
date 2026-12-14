@@ -9,14 +9,14 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { billable, cellKey, expectedLoss, localDay, positionRoles, reconcileContract, retentionHeld, type ExpectedLoss, workCredit, type ContractReconciled, certifyIssue, type PayRule, certificate, certificateRoles, contractCeiling, projectDetailCode, ruleIssue, type CertificateLine, type CertificateResult, type ContractDirection, type ContractItem, type ContractKind, type DeductionKind, type DeductionRule } from '@pax/domain';
+import { billable, cellKey, expectedLoss, localDay, positionRoles, reconcileContract, retentionHeld, type ExpectedLoss, workCredit, type ContractReconciled, certifyIssue, type PayRule, certificate, certificateInvoice, certificateRoles, contractCeiling, projectDetailCode, ruleIssue, type CertificateLine, type CertificateResult, type ContractDirection, type ContractItem, type ContractKind, type DeductionKind, type DeductionRule } from '@pax/domain';
 import { hasEntitlement, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
 import { AuthzService, applyScope } from '../../company-core/public-api';
 import { PlatformService } from '../../platform/public-api';
-import { FinanceService } from '../../finance/public-api';
+import { FinanceService, InvoiceService } from '../../finance/public-api';
 import { SiteService } from '../../site/public-api';
 import { QualityService } from '../../quality/public-api';
 import { CostFeed, ProgressCellService } from '../../project-controls/public-api';
@@ -46,6 +46,7 @@ export class ContractsService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(PlatformService) private readonly platform: PlatformService,
     @Inject(FinanceService) private readonly finance: FinanceService,
+    @Inject(InvoiceService) private readonly invoices: InvoiceService,
     @Inject(SiteService) private readonly site: SiteService,
     @Inject(QualityService) private readonly quality: QualityService,
     @Inject(ProgressCellService) private readonly cells: ProgressCellService,
@@ -418,6 +419,16 @@ export class ContractsService {
     const lines = certificateRoles(c.direction as ContractDirection, result).map((l) => ({ ...l, dims: { party: partySide.has(l.role) ? party[0] : null, project: projectDim, contract: c.code as string } }));
     return lines;
   }
+  /* R-6: the certificate's voucher seen as an invoice in finance (payment requests, allocation and aging work on it);
+     no second voucher; a zero net makes none */
+  private async linkInvoice(trx: Kysely<any>, ctx: RequestContext, le: string, me: string, c: Row, type: 'certificate' | 'certificate-client', key: string, date: string, reference: string, description: string, voucherId: string, result: CertificateResult) {
+    const client = c.direction === 'client';
+    const account = await this.finance.roleAccount(trx, le, client ? 'contract-revenue' : 'contract-cost', { direction: c.direction, contractKind: c.kind });
+    const inv = certificateInvoice(c.direction as ContractDirection, result, description, account);
+    if (!inv) return null;
+    return this.invoices.linkedIn(trx, ctx, le, me, { source: { module: 'contracts', type, key }, partyCode: c.party_code, partyName: c.party_name ?? null, partyRole: client ? 'contract-receivable' : 'contract-payable',
+      qualifiers: { direction: c.direction, contractKind: c.kind }, date, reference, description, voucherId, invoice: inv });
+  }
   async decideCertificate(ctx: RequestContext, id: string, b: { approve: boolean; note?: string | null; expectedVersion: number }): Promise<{ voucherId: string | null; booksConnected: boolean }> {
     const { x: x0, c: c0, r } = await this.certRow(ctx, id);
     if (!r.approve) throw denied('Approving certificates needs its right');
@@ -442,6 +453,7 @@ export class ContractsService {
         const lines = await this.voucherLines(trx, c, le, r.me, res.result);
         if (lines.length) voucherId = await this.finance.requestPosting(trx, ctx, le, r.me, { sourceModule: 'contracts', sourceType: 'certificate', sourceKey: fromBin(x.id), date: day(x.period_end)!,
           description: `${c.code} · ${c.direction === 'client' ? 'صورت‌وضعیت' : 'صورت‌وضعیت پیمانکار'} ${x.number}`.slice(0, 500), reference: `${c.code}/${x.number}`, qualifiers: { direction: c.direction, contractKind: c.kind }, lines });
+        if (voucherId) await this.linkInvoice(trx, ctx, le, r.me, c, 'certificate', fromBin(x.id), day(x.period_end)!, `${c.code}/${x.number}`, `${c.code} · ${c.direction === 'client' ? 'صورت‌وضعیت' : 'صورت‌وضعیت پیمانکار'} ${x.number}`, voucherId, res.result);
       }
       await trx.updateTable('con_certificates').set((eb) => ({ state: 'approved', result: JSON.stringify(res.result), gross_to_date: res.result.gross.cumulative, net: res.result.net, decided_by: toBin(r.me), decided_at: new Date(), decision_note: b.note?.trim() || null,
         voucher_id: voucherId ? toBin(voucherId) : null, updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', x.id).execute();
@@ -506,6 +518,7 @@ export class ContractsService {
         if (!kDate) throw new ProblemException(409, 'period-closed', 'No open period to book the correction');
         if (vl.length) voucherId = await this.finance.requestPosting(trx, ctx, le, r.me, { sourceModule: 'contracts', sourceType: 'certificate-client', sourceKey: fromBin(x.id), date: kDate,
           description: `${c.code} · صورت‌وضعیت ${x.number} · رقم کارفرما (${b.ref.trim()})`.slice(0, 500), reference: `${c.code}/${x.number}/K`, qualifiers: { direction: c.direction, contractKind: c.kind }, lines: vl });
+        if (voucherId) await this.linkInvoice(trx, ctx, le, r.me, c, 'certificate-client', fromBin(x.id), kDate, `${c.code}/${x.number}/K`, `${c.code} · صورت‌وضعیت ${x.number} · رقم کارفرما (${b.ref.trim()})`, voucherId, res.result);
       }
       await trx.updateTable('con_certificates').set((eb) => ({ client_lines: JSON.stringify(b.lines.map((d) => ({ code: d.code, certified: d.certified, reason: d.reason?.trim() || null }))), client_result: JSON.stringify(res.result), client_ref: b.ref.trim(),
         client_voucher_id: voucherId ? toBin(voucherId) : null, client_decided_by: toBin(r.me), client_decided_at: new Date(), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', x.id).execute();
@@ -602,6 +615,8 @@ export class ContractsService {
     const rules = await r.db.selectFrom('con_rules').selectAll().where('contract_id', '=', c.id).orderBy('sort').execute() as Row[];
     const revs = await r.db.selectFrom('con_revisions').selectAll().where('contract_id', '=', c.id).orderBy('number').execute() as Row[];
     const certs = await r.db.selectFrom('con_certificates').selectAll().where('contract_id', '=', c.id).orderBy('number').execute() as Row[];
+    /* R-6: each approved certificate's invoice in finance (and the client correction's), with what is still open */
+    const linked = hidePrices ? new Map() : await this.invoices.linkedOf(r.db, fromBin(c.legal_entity_id), 'contracts', certs.filter((x) => x.voucher_id || x.client_voucher_id).map((x) => fromBin(x.id)));
     const ceiling = contractCeiling(String(c.initial_amount), revs.filter((x) => x.state === 'approved').map((x) => String(x.amount_change)));
     const approved = certs.filter((x) => x.state === 'approved');
     const last = approved.at(-1);
@@ -624,7 +639,7 @@ export class ContractsService {
       revisions: revs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), kind: x.kind, amountChange: D(x.amount_change), daysChange: Number(x.days_change), reason: x.reason, state: x.state, items: json<ItemBody[]>(x.items, []).length,
         mine: x.created_by ? fromBin(x.created_by) === r.me : false, decisionNote: x.decision_note ?? null })),
       disputes: disputes.map((d) => ({ id: fromBin(d.id), certificateId: fromBin(d.certificate_id), /* audit CD-03: the first later approved certificate that claims the line again up to what was cut */ reclaimedIn: (() => { const from = certs.find((k) => Buffer.compare(k.id, d.certificate_id) === 0); const later = approved.filter((k) => from && Number(k.number) > Number(from.number)).find((k) => new Decimal(json<CertificateLine[]>(k.lines, []).find((l) => l.code === d.item_code)?.done ?? 0).gte(d.claimed)); return later ? Number(later.number) : null; })(), itemCode: d.item_code, claimed: new Decimal(d.claimed).toString(), certified: new Decimal(d.certified).toString(), amount: hidePrices ? null : new Decimal(d.amount).toString(), reason: d.reason, state: d.state, resolution: d.resolution ?? null })),
-      certificates: certs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), periodEnd: day(x.period_end), state: x.state, claimRef: x.claim_ref ?? null, clientLines: x.client_lines ? json<{ code: string; certified: string; reason: string | null }[]>(x.client_lines, []) : null, clientRef: x.client_ref ?? null, clientVoucherId: x.client_voucher_id ? fromBin(x.client_voucher_id) : null, siteSnapshot: x.site_snapshot ? json<{ asOf: string; at: string; hash: string; lines: { code: string; rule: string | null; quantity: string | null; waitingAcceptance: number; issues: string[] }[] }>(x.site_snapshot, null as never) : null, lines: json<CertificateLine[]>(x.lines, []),
+      certificates: certs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), periodEnd: day(x.period_end), state: x.state, claimRef: x.claim_ref ?? null, clientLines: x.client_lines ? json<{ code: string; certified: string; reason: string | null }[]>(x.client_lines, []) : null, clientRef: x.client_ref ?? null, clientVoucherId: x.client_voucher_id ? fromBin(x.client_voucher_id) : null, invoice: linked.get(`certificate:${fromBin(x.id)}`) ?? null, clientInvoice: linked.get(`certificate-client:${fromBin(x.id)}`) ?? null, siteSnapshot: x.site_snapshot ? json<{ asOf: string; at: string; hash: string; lines: { code: string; rule: string | null; quantity: string | null; waitingAcceptance: number; issues: string[] }[] }>(x.site_snapshot, null as never) : null, lines: json<CertificateLine[]>(x.lines, []),
         grossToDate: x.gross_to_date === null || hidePrices ? null : D(x.gross_to_date), net: x.net === null || hidePrices ? null : D(x.net), voucherId: x.voucher_id ? fromBin(x.voucher_id) : null, version: Number(x.version),
         preparedByMe: this.editorsOf(x).includes(r.me), decisionNote: x.decision_note ?? null })),
       can: { manage: r.manage && c.state === 'draft', revise: r.manage && c.state === 'signed', approveRevision: r.revise, prepare: r.prepare && c.state === 'signed', approve: r.approve, rules: r.manage && !approved.length },

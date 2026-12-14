@@ -9,11 +9,11 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { chequeSettles, type ChequeState, DISCOUNT_DEFAULTS, discountIssue, discountLines, DEFAULT_TAX_CODES, aging, allocationIssue, invoiceTotals, invoiceVoucherLines, postable, type InvoiceKind, type InvoiceLineIn, type InvoiceTotals, type TaxCode } from '@pax/domain';
+import { chequeSettles, type ChequeState, DISCOUNT_DEFAULTS, discountIssue, discountLines, DEFAULT_TAX_CODES, aging, allocationIssue, type CertificateInvoice, invoiceTotals, invoiceVoucherLines, postable, type InvoiceKind, type PostingRole, type InvoiceLineIn, type InvoiceTotals, type TaxCode } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
-import { FinanceService } from './finance.service';
+import { FinanceService, type PostingQualifiers } from './finance.service';
 
 type Row = Record<string, any>;
 const json = <T>(v: unknown, d: T): T => { if (v === null || v === undefined) return d; if (typeof v !== 'string') return v as T; try { return JSON.parse(v) as T; } catch { return d; } };
@@ -161,11 +161,7 @@ export class InvoiceService {
     const date = day(inv.date)!;
     const fy = await trx.selectFrom('fin_fiscal_years').select(['id']).where('legal_entity_id', '=', toBin(le)).where('starts_on', '<=', date).where('ends_on', '>=', date).executeTakeFirst();
     if (!fy) throw new ProblemException(400, 'no-fiscal-year', 'No fiscal year covers this date', {}, [{ path: 'date', message: 'year' }]);
-    const series = `${inv.kind}${inv.credit ? '-credit' : ''}`;
-    let s = await trx.selectFrom('fin_invoice_series').select(['id', 'last_number']).where('legal_entity_id', '=', toBin(le)).where('fiscal_year_id', '=', fy.id).where('series', '=', series).forUpdate().executeTakeFirst();
-    if (!s) { await trx.insertInto('fin_invoice_series').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), fiscal_year_id: fy.id, series, last_number: 0, created_by: toBin(me), updated_by: toBin(me) }).execute(); s = await trx.selectFrom('fin_invoice_series').select(['id', 'last_number']).where('legal_entity_id', '=', toBin(le)).where('fiscal_year_id', '=', fy.id).where('series', '=', series).forUpdate().executeTakeFirst(); }
-    const number = Number(s!.last_number) + 1;
-    await trx.updateTable('fin_invoice_series').set({ last_number: number }).where('id', '=', s!.id).execute();
+    const number = await this.nextNumber(trx, le, me, fy.id, `${inv.kind}${inv.credit ? '-credit' : ''}`);
     const lines = json<InvoiceLineIn[]>(inv.lines, []); const totals = json<InvoiceTotals>(inv.totals, null as never);
     const codes = await this.codeList(trx, le);
     const label = `${inv.kind === 'sales' ? 'S' : 'P'}${inv.credit ? 'C' : ''}-${number}`;
@@ -176,11 +172,74 @@ export class InvoiceService {
     return { number, voucherId };
   }
 
+  /* the next number of a series in a fiscal year, gap-free (the series row is locked) */
+  private async nextNumber(trx: Kysely<any>, le: string, me: string, fyId: Buffer, series: string): Promise<number> {
+    let s = await trx.selectFrom('fin_invoice_series').select(['id', 'last_number']).where('legal_entity_id', '=', toBin(le)).where('fiscal_year_id', '=', fyId).where('series', '=', series).forUpdate().executeTakeFirst();
+    if (!s) { await trx.insertInto('fin_invoice_series').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), fiscal_year_id: fyId, series, last_number: 0, created_by: toBin(me), updated_by: toBin(me) }).execute(); s = await trx.selectFrom('fin_invoice_series').select(['id', 'last_number']).where('legal_entity_id', '=', toBin(le)).where('fiscal_year_id', '=', fyId).where('series', '=', series).forUpdate().executeTakeFirst(); }
+    const number = Number(s!.last_number) + 1;
+    await trx.updateTable('fin_invoice_series').set({ last_number: number }).where('id', '=', s!.id).execute();
+    return number;
+  }
+
+  /* R-6 (F-11bc-refinements.md): the invoice another module's booked document is (an approved contract certificate, the
+     client's correction of it), issued at once in the same transaction and numbered in its series like any invoice, but
+     with no voucher of its own: it points at the document's voucher, which already holds every amount. Made once per
+     source. Its party is the document's: added to the parties when the books have it only as a detail (role from the
+     side), refused when its role is the other side. Called by the module that booked the voucher, never by a user, so it
+     asks no invoice right (the module's own right approved the document). */
+  async linkedIn(trx: Kysely<any>, ctx: RequestContext, le: string, me: string, e: {
+    source: { module: string; type: string; key: string }; partyCode: string; partyName: string | null; partyRole: PostingRole; qualifiers?: PostingQualifiers;
+    date: string; reference: string | null; description: string | null; voucherId: string; invoice: CertificateInvoice;
+  }): Promise<{ id: string; label: string }> {
+    const done = await trx.selectFrom('fin_invoices').select(['id', 'kind', 'credit', 'number']).where('legal_entity_id', '=', toBin(le)).where('source_module', '=', e.source.module).where('source_type', '=', e.source.type).where('source_key', '=', e.source.key).executeTakeFirst();
+    if (done) return { id: fromBin(done.id), label: `${done.kind === 'sales' ? 'S' : 'P'}${done.credit ? 'C' : ''}-${done.number}` };
+    const v = e.invoice;
+    const role = v.kind === 'sales' ? 'customer' : 'supplier';
+    let party = await trx.selectFrom('fin_parties').selectAll().where('legal_entity_id', '=', toBin(le)).where('code', '=', e.partyCode).executeTakeFirst() as Row | undefined;
+    if (!party) {
+      const det = await trx.selectFrom('fin_details').select(['name', 'national_id']).where('legal_entity_id', '=', toBin(le)).where('code', '=', e.partyCode).executeTakeFirst() as Row | undefined;
+      const name = String(e.partyName ?? det?.name ?? e.partyCode).slice(0, 200);
+      await trx.insertInto('fin_parties').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), code: e.partyCode, name, role, national_id: det?.national_id ?? null, payment_days: 30, active: true, created_by: toBin(me), updated_by: toBin(me) }).execute();
+      await this.audit.record(trx, ctx, { action: 'finance.party.added', objectModule: 'finance', objectType: 'party', objectId: le, changes: { code: e.partyCode, name, role, from: `${e.source.module}:${e.source.type}` } });
+      party = await trx.selectFrom('fin_parties').selectAll().where('legal_entity_id', '=', toBin(le)).where('code', '=', e.partyCode).executeTakeFirst() as Row;
+    } else if (party.role !== 'both' && party.role !== role) {
+      throw new ProblemException(409, 'party-role', `The party ${e.partyCode} is a ${party.role} in finance; an invoice of this side needs it as ${role} or both: the accountant changes it first`);
+    } else if (!party.active) {
+      throw new ProblemException(409, 'party-inactive', `The party ${e.partyCode} is inactive in finance: the accountant activates it first`);
+    }
+    const fy = await trx.selectFrom('fin_fiscal_years').select(['id']).where('legal_entity_id', '=', toBin(le)).where('starts_on', '<=', e.date).where('ends_on', '>=', e.date).executeTakeFirst();
+    if (!fy) throw new ProblemException(400, 'no-fiscal-year', 'No fiscal year covers this date', {}, [{ path: 'date', message: 'year' }]);
+    const account = await this.finance.roleAccount(trx, le, e.partyRole, e.qualifiers ?? {});
+    const number = await this.nextNumber(trx, le, me, fy.id, `${v.kind}${v.credit ? '-credit' : ''}`);
+    const id = uuidv7();
+    const label = `${v.kind === 'sales' ? 'S' : 'P'}${v.credit ? 'C' : ''}-${number}`;
+    await trx.insertInto('fin_invoices').values({ id: toBin(id), legal_entity_id: toBin(le), kind: v.kind, credit: v.credit, state: 'issued', number, fiscal_year_id: fy.id, party_code: e.partyCode, party_account: account, date: e.date, due_date: addDays(e.date, Number(party.payment_days ?? 30)),
+      reference: e.reference?.slice(0, 120) ?? null, description: e.description?.slice(0, 500) ?? null, lines: JSON.stringify(v.lines), deductions: JSON.stringify([]), totals: JSON.stringify(v.totals), payable: v.payable, voucher_id: toBin(e.voucherId), issued_by: toBin(me), issued_at: now(),
+      source_module: e.source.module, source_type: e.source.type, source_key: e.source.key, created_by: toBin(me), updated_by: toBin(me) }).execute();
+    await this.audit.record(trx, ctx, { action: v.credit ? 'finance.credit-note.issued' : 'finance.invoice.issued', objectModule: 'finance', objectType: 'invoice', objectId: id, changes: { label, payable: v.payable, voucher: e.voucherId, source: `${e.source.module}:${e.source.type}:${e.source.key}` } });
+    return { id, label };
+  }
+  /* the invoices made from a module's documents, by source key (a module shows its document's invoice) */
+  async linkedOf(db: Kysely<any>, le: string, module: string, keys: readonly string[]): Promise<Map<string, { id: string; label: string; type: string; open: string }>> {
+    const out = new Map<string, { id: string; label: string; type: string; open: string }>();
+    if (!keys.length) return out;
+    const rows = await db.selectFrom('fin_invoices').select(['id', 'kind', 'credit', 'number', 'payable', 'source_type', 'source_key']).where('legal_entity_id', '=', toBin(le)).where('source_module', '=', module).where('source_key', 'in', [...keys]).execute() as Row[];
+    const paid = rows.length ? await db.selectFrom('fin_allocations').select(['invoice_id', (eb) => eb.fn.sum<string>('amount').as('a')]).where('invoice_id', 'in', rows.map((r) => r.id)).groupBy('invoice_id').execute() as Row[] : [];
+    for (const r of rows) {
+      const a = paid.find((p) => fromBin(p.invoice_id) === fromBin(r.id))?.a ?? '0';
+      out.set(`${r.source_type}:${r.source_key}`, { id: fromBin(r.id), label: `${r.kind === 'sales' ? 'S' : 'P'}${r.credit ? 'C' : ''}-${r.number}`, type: r.source_type, open: r.credit ? '0' : new Decimal(r.payable).minus(a).toString() });
+    }
+    return out;
+  }
+
   /* a credit note of an issued invoice: some or all of its lines (quantities at most the invoice's), issued at once */
   async creditNote(ctx: RequestContext, id: string, b: { date: string; lines: { index: number; quantity: string }[]; reason: string }): Promise<{ id: string; number: number; voucherId: string }> {
     const { inv, le } = await this.row(ctx, id);
     const r = await this.rights(ctx, le, 'issue');
     if (inv.state !== 'issued' || inv.credit) throw new ProblemException(409, 'invalid-state', 'A credit note corrects an issued invoice');
+    /* R-6: an invoice of another module's document is corrected there (a contract certificate: the client's figure, the
+       next certificate), never by a credit note here, which would book a second voucher */
+    if (inv.source_module) throw new ProblemException(409, 'linked-invoice', 'This invoice is a document of another module: it is corrected there');
     const src = json<InvoiceLineIn[]>(inv.lines, []);
     const credited = await r.db.selectFrom('fin_invoices').select(['lines']).where('credit_of', '=', inv.id).execute();
     const already = src.map((_, i) => credited.reduce((a, c: Row) => a.plus(json<InvoiceLineIn[]>(c.lines, []).find((l) => (l as InvoiceLineIn & { from?: number }).from === i)?.quantity ?? 0), new Decimal(0)));
@@ -209,7 +268,7 @@ export class InvoiceService {
   async list(ctx: RequestContext, le: string, q: { kind?: InvoiceKind; state?: string; party?: string }) {
     const r = await this.rights(ctx, le, 'read');
     let s = r.db.selectFrom('fin_invoices as i').leftJoin('fin_parties as p', (j) => j.onRef('p.code', '=', 'i.party_code').onRef('p.legal_entity_id', '=', 'i.legal_entity_id')).leftJoin('fin_vouchers as v', 'v.id', 'i.voucher_id')
-      .select(['i.id', 'i.kind', 'i.credit', 'i.number', 'i.state', 'i.party_code', 'p.name as party_name', 'i.date', 'i.due_date', 'i.reference', 'i.description', 'i.payable', 'i.totals', 'i.version', 'i.voucher_id', 'v.state as vstate', 'i.credit_of']).where('i.legal_entity_id', '=', toBin(le));
+      .select(['i.id', 'i.kind', 'i.credit', 'i.number', 'i.state', 'i.party_code', 'p.name as party_name', 'i.date', 'i.due_date', 'i.reference', 'i.description', 'i.payable', 'i.totals', 'i.version', 'i.voucher_id', 'v.state as vstate', 'i.credit_of', 'i.source_module', 'i.source_type']).where('i.legal_entity_id', '=', toBin(le));
     if (q.kind) s = s.where('i.kind', '=', q.kind);
     if (q.state) s = s.where('i.state', '=', q.state);
     if (q.party) s = s.where('i.party_code', '=', q.party);
@@ -220,7 +279,7 @@ export class InvoiceService {
       items: rows.map((i: Row) => {
         const paid = alloc.get(fromBin(i.id)) ?? new Decimal(0);
         const payable = new Decimal(i.payable);
-        return { id: fromBin(i.id), kind: i.kind, credit: !!i.credit, creditOf: i.credit_of ? fromBin(i.credit_of) : null, number: i.number === null ? null : Number(i.number), state: i.state, partyCode: i.party_code, partyName: i.party_name ?? null, date: day(i.date), dueDate: day(i.due_date), reference: i.reference ?? null, description: i.description ?? null, payable: payable.toFixed(r.book.decimals), open: i.state === 'issued' && !i.credit ? payable.minus(paid).toFixed(r.book.decimals) : null, totals: json<InvoiceTotals>(i.totals, null as never), version: Number(i.version), voucher: i.voucher_id ? { id: fromBin(i.voucher_id), state: i.vstate } : null };
+        return { id: fromBin(i.id), kind: i.kind, credit: !!i.credit, creditOf: i.credit_of ? fromBin(i.credit_of) : null, number: i.number === null ? null : Number(i.number), state: i.state, partyCode: i.party_code, partyName: i.party_name ?? null, date: day(i.date), dueDate: day(i.due_date), reference: i.reference ?? null, description: i.description ?? null, payable: payable.toFixed(r.book.decimals), open: i.state === 'issued' && !i.credit ? payable.minus(paid).toFixed(r.book.decimals) : null, totals: json<InvoiceTotals>(i.totals, null as never), version: Number(i.version), voucher: i.voucher_id ? { id: fromBin(i.voucher_id), state: i.vstate } : null, source: i.source_module ? `${i.source_module}:${i.source_type}` : null };
       }),
     };
   }
@@ -238,7 +297,8 @@ export class InvoiceService {
       discounts: discounts.map((d: Row) => ({ id: fromBin(d.id), date: day(d.date), amount: new Decimal(d.amount).toFixed(r.book.decimals), account: d.account as string, voucherId: fromBin(d.voucher_id), note: d.note ?? null })),
       discountAccount: DISCOUNT_DEFAULTS[r.book.standard][inv.kind === 'sales' ? 'granted' : 'received'],
       open: new Decimal(inv.payable).minus(alloc.reduce((t: Decimal, a: Row) => t.plus(a.amount), new Decimal(0))).toFixed(r.book.decimals), creditNotes: credits.map((c: Row) => ({ id: fromBin(c.id), number: Number(c.number), payable: new Decimal(c.payable).toFixed(r.book.decimals), date: day(c.date) })),
-      can: { edit: inv.state === 'draft' && !inv.credit && r.invWrite, issue: inv.state === 'draft' && r.invIssue, credit: inv.state === 'issued' && !inv.credit && r.invIssue },
+      source: inv.source_module ? { module: inv.source_module as string, type: inv.source_type as string, key: inv.source_key as string } : null,
+      can: { edit: inv.state === 'draft' && !inv.credit && r.invWrite, issue: inv.state === 'draft' && r.invIssue, credit: inv.state === 'issued' && !inv.credit && !inv.source_module && r.invIssue },
     };
   }
 
