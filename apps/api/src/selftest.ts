@@ -6508,7 +6508,13 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
     record('work fronts (WF-2, 9.6, E11): from an approved daily report the package earns 2 cells × 14 = 28 against 16 × 2/3 = 10.67 hours present (2.62, check the data); the day of 42 earned on 16 present is flagged; the package then closes complete with its reported cells',
       stW === 'approved' && !!prod && prod.earned === 28 && prod.actual === 10.67 && prod.factor === 2.62 && prod.band === 'check' && prod.days.length === 1 && prod.days[0]!.flag === true
         && shut.complete && shut.done === 2 && shut.left === 0,
-      JSON.stringify({ stW, prod, shut, doneW, cells: (await wf.card(ctxOf(to), p12.id)).cells.map((x) => x.cellKey) }));
+      JSON.stringify({ stW, prod, shut, doneW, diag: await (async () => {
+        const tdbW = app.get(Database).tenant(ctxOf(sm));
+        const pk = await tdbW.selectFrom('site_work_packages').select(['released_at', 'closed_at']).where('id', '=', toBin(p12.id)).executeTakeFirst();
+        const qs = await tdbW.selectFrom('site_report_quantities').select(['report_date', 'status', 'quantity', 'component_id']).where('work_item_id', '=', toBin(w3)).execute();
+        const nm = await tdbW.selectFrom('site_norms').select(['component_key', 'mh_per_cell', 'factor']).where('work_item_id', '=', toBin(w3)).execute();
+        return { T, pk, qs: qs.map((x) => ({ ...x, component_id: x.component_id ? 'set' : null })), nm };
+      })() }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }
