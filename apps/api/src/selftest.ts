@@ -6387,6 +6387,25 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
     record('work fronts (E15): the package card gives its printed sheet the project with its legal entity, the crew and the scope\'s works by number',
       pr.project.legalEntityId.length === 36 && pr.crew?.code === 'C1' && pr.works.length === 1 && pr.works[0]!.number === 'C-200' && pr.releasedAt === null,
       JSON.stringify(pr));
+
+    /* ADR-093 "one key": a package's cells of a work measured by tag are keyed by the tag's id, as the daily report's done
+       cells are (so closing counts what was reported); the tag code is kept to show; a tag not of the work is refused */
+    const w3 = uuidv7();
+    await site.saveItems(ctxOf(sm), pA, { items: [
+      { id: w1, number: 'C-100', title: 'Cable pulling, unit 100', unit: 'm', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w2, number: 'C-200', title: 'Cable pulling, unit 200', unit: 'm', quantity: null, activityId: aWork, weight: 1, unitId: null, active: true },
+      { id: w3, number: 'C-300', title: 'Cable pulling by tag', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+    ] } as never);
+    await site.saveComponents(ctxOf(sm), pA, w3, { trackedBy: 'tag', components: [] });
+    await site.addTags(ctxOf(sm), pA, { workItemId: w3, range: 'WT-1..WT-3' });
+    const tagIds = new Map((await site.measureOf(app.get(Database).tenant(ctxOf(sm)), pA, w3))!.places.map((x) => [x.code, x.id]));
+    const p12 = await wf.createPackage(ctxOf(to), pA, { title: 'Tagged pulls', crewId: crew.id, weekStart: T });
+    const badTag = await slug(wf.setScope(ctxOf(to), p12.id, { cells: [{ workItemId: w3, componentId: null, placeKey: 'WT-9' }], expectedVersion: 1 }));
+    await wf.setScope(ctxOf(to), p12.id, { cells: ['WT-1', 'WT-2'].map((k) => ({ workItemId: w3, componentId: null, placeKey: k })), expectedVersion: 1 });
+    const c12 = (await wf.card(ctxOf(to), p12.id)).cells;
+    record('work fronts (ADR-093 one key): a package\'s cells of a work measured by tag are keyed by the tag\'s id (as the daily report\'s done cells), shown by their code; a tag not of the work is refused',
+      badTag === 'unknown-place' && c12.map((x) => x.placeKey).sort().join() === 'WT-1,WT-2' && c12.every((x) => x.cellKey === `${w3}|-|${tagIds.get(x.placeKey)}`),
+      JSON.stringify({ badTag, c12: c12.map((x) => [x.placeKey, x.cellKey]) }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

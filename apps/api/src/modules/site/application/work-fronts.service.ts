@@ -150,12 +150,26 @@ export class WorkFrontsService {
     const items = new Set((await db0.selectFrom('site_work_items').select('id').where('project_id', '=', p0.project_id).execute() as Row[]).map((x) => fromBin(x.id)));
     const bad = b.cells.find((c) => !items.has(c.workItemId) || !c.placeKey?.trim());
     if (bad) throw invalid('cells', 'unknown-work', 'Each cell is a work of this project with a place or tag');
-    const uniq = new Map(b.cells.map((c) => { const cell: ScopeCell = { workItemId: c.workItemId, componentId: c.componentId ?? null, key: c.placeKey.trim() }; return [scopeCellKey(cell), { c, cell }]; }));
+    /* DEF (ADR-093 "one key"): a work measured by place or tag keys its cells by the place's id, as the daily report's
+       done cells do (doneCells); the code typed (C1, a tag) is kept to show. A code not of the work is refused. Works
+       measured by quantity keep the text as typed (they plan only; measurement never closes them). */
+    const placesOf = new Map<string, Map<string, { id: string; code: string }> | null>();
+    for (const w of new Set(b.cells.map((c) => c.workItemId))) {
+      const m = await this.site.measureOf(db0, fromBin(p0.project_id), w);
+      placesOf.set(w, m && m.trackedBy !== 'quantity' ? new Map(m.places.flatMap((x) => [[x.code, x], [x.id, x]] as [string, { id: string; code: string }][])) : null);
+    }
+    const unknownPlaces = b.cells.filter((c) => { const m = placesOf.get(c.workItemId); return !!m && !m.has(c.placeKey.trim()); }).map((c) => c.placeKey.trim());
+    if (unknownPlaces.length) throw new ProblemException(422, 'unknown-place', `${unknownPlaces.length} place(s) or tag(s) are not of the work`, {}, unknownPlaces.slice(0, 50).map((m) => ({ path: 'cells', message: m })));
+    const uniq = new Map(b.cells.map((c) => {
+      const hit = placesOf.get(c.workItemId)?.get(c.placeKey.trim());
+      const cell: ScopeCell = { workItemId: c.workItemId, componentId: c.componentId ?? null, key: hit ? hit.id : c.placeKey.trim() };
+      return [scopeCellKey(cell), { c, cell, shown: hit ? hit.code : c.placeKey.trim() }];
+    }));
     return db0.transaction().execute(async (trx) => {
       const p = await this.pkg(trx, packageId, true);
       if (Number(p.version) !== b.expectedVersion) throw conflict('version-conflict', 'Changed meanwhile; reload');
       await trx.deleteFrom('site_package_cells').where('package_id', '=', p.id).execute();
-      for (const [key, { c, cell }] of uniq) await trx.insertInto('site_package_cells').values({ id: toBin(uuidv7()), package_id: p.id, project_id: p.project_id, work_item_id: toBin(cell.workItemId), component_id: cell.componentId ? toBin(cell.componentId) : null, place_key: cell.key, cell_key: key, est_mh: c.estMh === null || c.estMh === undefined ? null : String(c.estMh), active: false }).execute();
+      for (const [key, { c, cell, shown }] of uniq) await trx.insertInto('site_package_cells').values({ id: toBin(uuidv7()), package_id: p.id, project_id: p.project_id, work_item_id: toBin(cell.workItemId), component_id: cell.componentId ? toBin(cell.componentId) : null, place_key: shown, cell_key: key, est_mh: c.estMh === null || c.estMh === undefined ? null : String(c.estMh), active: false }).execute();
       const est = [...uniq.values()].reduce((t, x) => t + (x.c.estMh ?? 0), 0);
       await trx.updateTable('site_work_packages').set((eb) => ({ est_mh: est > 0 ? String(est) : p.est_mh, updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', p.id).execute();
       await this.audit.record(trx, ctx, { action: 'site.workfront.scope-set', objectModule: 'site', objectType: 'work-package', objectId: packageId, changes: { cells: uniq.size } });
@@ -404,7 +418,7 @@ export class WorkFrontsService {
       if (p.status !== 'preparing') throw conflict('invalid-state', 'Only a package being prepared is split', ['invalid-state']);
       const cs = await this.constraints(trx, p.id);
       const rows = await this.cells(trx, p.id);
-      const cells: ScopeCell[] = rows.map((r) => ({ workItemId: fromBin(r.work_item_id), componentId: r.component_id ? fromBin(r.component_id) : null, key: r.place_key }));
+      const cells: ScopeCell[] = rows.map((r) => ({ workItemId: fromBin(r.work_item_id), componentId: r.component_id ? fromBin(r.component_id) : null, key: String(r.cell_key).split('|').slice(2).join('|') }));
       const { free, blocked } = splitBlocked(cells, cs.map((c) => this.asDomain(c)));
       if (!blocked.length || !free.length) throw conflict('nothing-to-split', 'No red constraint names only some of the cells', ['nothing-to-split']);
       const id = uuidv7();
