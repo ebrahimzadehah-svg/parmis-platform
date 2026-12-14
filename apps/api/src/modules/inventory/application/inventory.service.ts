@@ -198,6 +198,27 @@ export class InventoryService {
     });
   }
 
+  /* WF-3 (WORK-FRONTS.md §6.6): a cut cable takes its length from the drum reserved for its package by a cutting plan that
+     another person approved; that approval is the authority, so the one who records the cut on site needs no stock right.
+     Never more than is left on the reservation (a longer cut needs a new plan). Drafted and posted at once. */
+  async issueReserved(ctx: RequestContext, b: { reservationId: string; qty: number; projectId: string; docDate: string; note?: string | null }): Promise<{ id: string; number: string }> {
+    const me = this.me(ctx);
+    const db = this.database.tenant(ctx);
+    const r = await db.selectFrom('inv_reservations').selectAll().where('id', '=', toBin(b.reservationId)).executeTakeFirst() as Row | undefined;
+    if (!r || r.state !== 'active') throw conflict('reservation-unknown', 'No such active reservation', ['reservation-unknown']);
+    if (b.qty > n(r.qty) + 1e-6) throw conflict('over-reservation', 'Longer than what is left reserved: plan again', [`over-reservation:${n(r.qty)}`]);
+    const u = (await this.units.unitRow(db, fromBin(r.unit_id)))!;
+    const id = uuidv7();
+    await db.transaction().execute(async (trx) => {
+      await trx.insertInto('inv_documents').values({ id: toBin(id), legal_entity_id: u.legal_entity_id, warehouse_id: u.warehouse_id, to_warehouse_id: null, kind: 'issue', number: null, doc_date: b.docDate, project_id: toBin(b.projectId), activity_id: null,
+        party_code: null, party_name: null, order_id: null, delivery_ref: (r.owner_ref ?? null) as string | null, reason: null, note: b.note?.trim() || null, state: 'draft', created_by: toBin(me), updated_by: toBin(me) }).execute();
+      await this.insertLines(trx, id, [{ itemId: fromBin(u.item_id), qty: b.qty, units: { out: [{ unitId: fromBin(u.id), qty: b.qty, reservationId: b.reservationId }] } }], me);
+      await this.audit.record(trx, ctx, { action: 'inventory.document.created', objectModule: 'inventory', objectType: 'document', objectId: id, projectId: b.projectId, changes: { kind: 'issue', byReservation: b.reservationId } });
+    });
+    const res = await this.post(ctx, id, 1, { byReservation: true });
+    return { id, number: res.number };
+  }
+
   /* ---------------------------------------------------------------- warehouses */
   async warehouses(ctx: RequestContext, q: { legalEntityId?: string } = {}) {
     this.me(ctx);
@@ -428,14 +449,19 @@ export class InventoryService {
   }
 
   /* post a draft: the moves, the balances, the number and, with finance, the voucher; all or nothing */
-  async post(ctx: RequestContext, id: string, expectedVersion: number) {
+  async post(ctx: RequestContext, id: string, expectedVersion: number, opt: { byReservation?: boolean } = {}) {
     const db0 = this.database.tenant(ctx);
     const d0 = await db0.selectFrom('inv_documents').selectAll().where('id', '=', toBin(id)).executeTakeFirst() as Row | undefined;
     if (!d0) throw notFound();
     const kind = d0.kind as DocKind;
     const w = await this.warehouseRow(db0, fromBin(d0.warehouse_id));
     const le = fromBin(w.legal_entity_id);
-    const p = await this.place(ctx, le, (w.project_id ? fromBin(w.project_id) : null), [NEEDS[kind]]);
+    /* WF-3: an issue drawn on reservations of an approved plan (issueReserved) has that approval as its authority */
+    const p: Place = opt.byReservation ? { db: db0, me: this.me(ctx), can: { view: false, receive: false, issue: false, count: false, adjust: false, settings: false } } : await this.place(ctx, le, (w.project_id ? fromBin(w.project_id) : null), [NEEDS[kind]]);
+    if (opt.byReservation) {
+      const ls = await db0.selectFrom('inv_document_lines').select('units').where('document_id', '=', d0.id).execute() as Row[];
+      if (kind !== 'issue' || !ls.length || !ls.every((l) => { const u = json<LineUnits>(l.units, {}); return !!u.out?.length && u.out.every((x) => !!x.reservationId); })) throw denied('Only an issue drawn on reservations is posted this way');
+    }
     const currency = await this.currencyOf(p.db, le);
     const dp = dpOf(currency);
     const finance = await this.withFinance(p.db, ctx, le);

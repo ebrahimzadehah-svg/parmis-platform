@@ -6685,6 +6685,21 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
         && prop.plan.unplaced.length === 0 && prop.plan.drums.reduce((t, d) => t + d.used, 0) === 423 + 333 + 293 + 263 && selfApprove === 'permission-denied' && appr.reservations === prop.plan.drums.length
         && drums.reduce((t, d) => t + d.reserved, 0) === 1312,
       JSON.stringify({ dupTag, rev2: rev2.diff, plan: prop.plan, selfApprove, appr, drums: drums.map((d) => [d.serial, d.left, d.reserved, d.free]) }));
+
+    /* WF-3 (§6.6, §9.4, E5-E7): a cut recorded by the technical office, who has no stock right: K3 (design 290, cut 293)
+       from the drum its plan names, marks 0 → 297: 297 m leave the drum by an issue drawn on the package's reservation;
+       the same cable again is refused; K4 (design 260) cut at 262 m is too short to terminate both ends */
+    const drumOf = (tag: string) => prop.plan.drums.find((d) => d.tags.includes(tag))!;
+    const k3 = list.items.find((c) => c.tag === 'K3')!; const k4 = list.items.find((c) => c.tag === 'K4')!;
+    const before3 = (await invS.unit(ctxOf(admin), drumOf('K3').drumId)).unit;
+    const cut3 = await cabS.recordCut(ctxOf(to), k3.id, { unitId: drumOf('K3').drumId, marks: { before: 0, after: 297 } });
+    const after3 = (await invS.unit(ctxOf(admin), drumOf('K3').drumId)).unit;
+    const again3 = await slug(cabS.recordCut(ctxOf(to), k3.id, { unitId: drumOf('K3').drumId, marks: { before: 297, after: 594 } }));
+    const short4 = await slug(cabS.recordCut(ctxOf(to), k4.id, { unitId: drumOf('K4').drumId, marks: { before: 1000, after: 1262 } }));
+    const cutState = (await cabS.cables(ctxOf(to), pA, w5)).items.find((c) => c.tag === 'K3')!;
+    record('work fronts (WF-3, 6.6, E6, E7): the technical office records K3 cut at 297 m from its planned drum (marks 0 → 297): an issue drawn on the package\'s reservation takes 297 m off the drum and its reservation; the same cable again is refused; K4 cut at 262 m is too short to terminate both ends',
+      cut3.actual === 297 && cut3.warn === null && !!cut3.issue && after3.left === before3.left - 297 && after3.reserved === before3.reserved - 297 && again3 === 'already-cut' && short4 === 'short' && cutState.state === 'cut' && cutState.actual === 297,
+      JSON.stringify({ cut3, before: [before3.left, before3.reserved], after: [after3.left, after3.reserved], again3, short4, cutState }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

@@ -7,13 +7,13 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { checkSchedule, cutLength, diffSchedule, planCutting, DEFAULT_CUT_RULES, type CutRules, type ScheduleRow } from '@pax/domain';
+import { checkCut, checkSchedule, cutLength, diffSchedule, localDay, planCutting, DEFAULT_CUT_RULES, type CutRules, type ScheduleRow } from '@pax/domain';
 import { hasEntitlement, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
 import { AuthzService, CompanyService } from '../../company-core/public-api';
-import { UnitsService } from '../../inventory/public-api';
+import { InventoryService, UnitsService } from '../../inventory/public-api';
 import { PlatformService } from '../../platform/public-api';
 import { SiteService } from './site.service';
 
@@ -21,7 +21,7 @@ type Row = Record<string, any>;
 const n = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
 const json = <T>(v: unknown, d: T): T => (v === null || v === undefined ? d : typeof v === 'string' ? JSON.parse(v) as T : v as T);
 const denied = (m: string) => new ProblemException(403, 'permission-denied', m);
-const P = { view: 'site.workfront.view', plan: 'site.workfront.plan' } as const;
+const P = { view: 'site.workfront.view', plan: 'site.workfront.plan', report: 'site.report.create' } as const;
 
 export interface CableRowIn { tag: string; from?: string | null; to?: string | null; size: string; route?: string | null; system?: string | null; design: number }
 export interface ImportRules extends Partial<CutRules> { longestDrum?: number }
@@ -36,6 +36,7 @@ export class CablesService {
     @Inject(PlatformService) private readonly platform: PlatformService,
     @Inject(SiteService) private readonly site: SiteService,
     @Inject(UnitsService) private readonly units: UnitsService,
+    @Inject(InventoryService) private readonly inventory: InventoryService,
   ) {}
   private db(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
   private me(ctx: RequestContext): string { if (ctx.actor.kind !== 'user') throw denied('Cables are planned by people'); return ctx.actor.userId; }
@@ -180,6 +181,43 @@ export class CablesService {
       return { reservations: reservations.length };
     });
   }
+  /* ---------------------------------------------------------------- §6.6 a cut recorded on site (E5, E6, E7) */
+  /* the drum scanned must be of the cable's size, the cable not cut yet, the length from the two printed marks (typed only
+     when they cannot be read, with the reason) and enough to terminate both ends; the length leaves the drum by an issue
+     drawn on the package's reservation (the approved plan is the authority). Warns when the cut is over 3 % long and when
+     the rest of the drum's plan no longer fits in what is left reserved. */
+  async recordCut(ctx: RequestContext, cableId: string, b: { unitId: string; marks?: { before: number; after: number } | null; typed?: { length: number; reason: string } | null }) {
+    const db = this.db(ctx);
+    const c = await db.selectFrom('site_cables').selectAll().where('id', '=', toBin(cableId)).executeTakeFirst() as Row | undefined;
+    if (!c || !c.active) throw new ProblemException(404, 'not-found', 'Not found');
+    const projectId = fromBin(c.project_id);
+    const { p, can } = await this.rightAt(ctx, projectId, 'view');
+    if (!(await can('plan')) && !(await can('report'))) throw denied('Needs site.workfront.plan or site.report.create');
+    const me = this.me(ctx);
+    const u = await this.units.unitRow(db, b.unitId);
+    if (!u) throw new ProblemException(404, 'not-found', 'No such drum');
+    const rules = await this.rulesOf(db, projectId, fromBin(c.work_item_id));
+    const check = checkCut({ cableSize: c.item_id ? fromBin(c.item_id) : `size:${c.size}`, drumSize: fromBin(u.item_id), alreadyCut: c.state !== 'planned', design: n(c.design), plannedCut: n(c.cut_length),
+      marks: b.marks ? { ...b.marks, countsDown: Boolean(u.counts_down) } : null, typed: b.typed ?? null }, rules);
+    if (check.block) throw new ProblemException(409, check.block, check.block === 'wrong-size' ? `Drum ${u.serial} is not of size ${c.size}` : check.block === 'short' ? `Too short to terminate both ends (at least ${n(c.design) + rules.tailFrom + rules.tailTo} m)` : check.block === 'already-cut' ? 'This cable is already cut' : 'Give the two printed marks, or the length with the reason', {}, [{ path: 'cut', message: `${check.block}${check.actual !== null ? `:${check.actual}` : ''}` }]);
+    /* the package of the cable and its reservation on this drum */
+    const pk = await db.selectFrom('site_package_cells as x').innerJoin('site_work_packages as w', 'w.id', 'x.package_id').select(['w.id', 'w.code']).where('x.cell_key', 'like', `%|${fromBin(c.tag_id)}`).where('w.status', 'not in', ['closed', 'cancelled']).executeTakeFirst() as Row | undefined;
+    const res = pk ? (await this.units.reservationsOf(db, { module: 'site', type: 'work-package', id: fromBin(pk.id) })).filter((r) => r.unitId === b.unitId) : [];
+    if (!res.length) throw new ProblemException(409, 'no-reservation', `Drum ${u.serial} is not reserved for this cable's package: approve its cutting plan`, {}, [{ path: 'cut', message: 'no-reservation' }]);
+    const le = await db.selectFrom('core_legal_entities').select('country').where('id', '=', toBin(p.legalEntityId)).executeTakeFirst() as Row | undefined;
+    const today = localDay((le?.country ?? null) as string | null);
+    const issue = await this.inventory.issueReserved(ctx, { reservationId: res[0]!.id, qty: check.actual!, projectId, docDate: today, note: `cut ${c.tag as string}` });
+    await db.updateTable('site_cables').set((eb) => ({ state: 'cut', unit_id: u.id, actual: String(check.actual), marks_before: b.marks ? String(b.marks.before) : null, marks_after: b.marks ? String(b.marks.after) : null, typed_reason: b.typed?.reason.trim() || null, cut_on: today, cut_by: toBin(me), issue_document_id: toBin(issue.id), updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', c.id).execute();
+    /* does the rest of this drum's plan still fit in what is left reserved on it? */
+    const pl = await db.selectFrom('site_cut_plans').select('plan').where('package_id', '=', pk!.id).where('state', '=', 'approved').executeTakeFirst() as Row | undefined;
+    const drum = json<{ drums: { drumId: string; tags: string[] }[] }>(pl?.plan, { drums: [] }).drums.find((d) => d.drumId === b.unitId);
+    const rest = drum ? await db.selectFrom('site_cables').select(['cut_length']).where('project_id', '=', c.project_id).where('tag', 'in', drum.tags.length ? drum.tags : ['-']).where('state', '=', 'planned').where('active', '=', true).execute() as Row[] : [];
+    const left = (await this.units.reservationsOf(db, { module: 'site', type: 'work-package', id: fromBin(pk!.id) })).filter((r) => r.unitId === b.unitId).reduce((t, r) => t + r.qty, 0);
+    const need = rest.reduce((t, r) => t + n(r.cut_length), 0);
+    await this.audit.record(db, ctx, { action: 'site.cable.cut', objectModule: 'site', objectType: 'cable', objectId: cableId, projectId: p.id, changes: { tag: c.tag, drum: u.serial, actual: check.actual, issue: issue.number } });
+    return { actual: check.actual!, warn: check.warn, restFits: need <= left + 1e-6, restNeed: need, reservedLeft: left, issue: issue.number };
+  }
+
   async plans(ctx: RequestContext, packageId: string) {
     const db = this.db(ctx);
     const { pk } = await this.packageCables(db, packageId);

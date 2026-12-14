@@ -30,6 +30,8 @@ export class WorkFrontsController {
     rules: z.strictObject({ slack: z.number().min(0).max(0.5).optional(), tailFrom: z.number().min(0).max(50).optional(), tailTo: z.number().min(0).max(50).optional(), minRemnant: z.number().min(0).max(1000).optional(), longestDrum: z.number().positive().max(100_000).optional() }).nullable().optional() }))) b: Parameters<CablesService['importSchedule']>[2]) { return this.cab.importSchedule(ctx, id, b); }
   @Get('projects/:id/cables') @Authenticated()
   cables(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Query(new ZodPipe(z.strictObject({ workItemId: uuid }))) q: { workItemId: string }) { return this.cab.cables(ctx, id, q.workItemId); }
+  @Post('cables/:id/cut') @Authenticated() @HttpCode(200)
+  recordCut(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ unitId: uuid, marks: z.strictObject({ before: z.number().min(0).max(1e7), after: z.number().min(0).max(1e7) }).nullable().optional(), typed: z.strictObject({ length: z.number().positive().max(100_000), reason: z.string().trim().min(5).max(300) }).nullable().optional() }))) b: { unitId: string; marks?: { before: number; after: number } | null; typed?: { length: number; reason: string } | null }) { return this.cab.recordCut(ctx, id, b); }
   @Get('work-packages/:id/cut-plan') @Authenticated()
   proposePlan(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.cab.proposePlan(ctx, id); }
   @Get('work-packages/:id/cut-plans') @Authenticated()
