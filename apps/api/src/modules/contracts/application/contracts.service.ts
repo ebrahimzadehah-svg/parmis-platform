@@ -119,7 +119,7 @@ export class ContractsService {
     const rows = [...new Map([...(await applyScope(qb, f, cols).orderBy('c.code').limit(1000).execute()), ...(await applyScope(qb, fm, cols).orderBy('c.code').limit(1000).execute())].map((x: Row) => [fromBin(x.id), x])).values()] as Row[];
     const ids = rows.map((x) => x.id);
     const revs = ids.length ? await db.selectFrom('con_revisions').select(['contract_id', 'amount_change']).where('contract_id', 'in', ids).where('state', '=', 'approved').execute() as Row[] : [];
-    const certs = ids.length ? await db.selectFrom('con_certificates').select(['contract_id', 'number', 'state', 'gross_to_date', 'client_result']).where('contract_id', 'in', ids).execute() as Row[] : [];
+    const certs = ids.length ? await db.selectFrom('con_certificates').select(['contract_id', 'number', 'state', 'gross_to_date', 'result', 'client_result']).where('contract_id', 'in', ids).execute() as Row[] : [];
     return {
       items: rows.sort((a, b) => String(a.code).localeCompare(String(b.code))).map((c) => {
         const mine = certs.filter((x) => fromBin(x.contract_id) === fromBin(c.id));
@@ -127,7 +127,7 @@ export class ContractsService {
         const ceiling = contractCeiling(String(c.initial_amount), revs.filter((x) => fromBin(x.contract_id) === fromBin(c.id)).map((x) => String(x.amount_change)));
         return { id: fromBin(c.id), code: c.code, title: c.title, direction: c.direction, kind: c.kind, state: c.state, partyCode: c.party_code, partyName: c.party_name ?? null, currency: c.currency,
           legalEntityId: fromBin(c.legal_entity_id), projectId: c.project_id ? fromBin(c.project_id) : null, ceiling: new Decimal(ceiling).toString(),
-          certifiedToDate: approved ? new Decimal(this.toDate(approved)).toString() : '0', openCertificate: mine.some((x) => x.state === 'draft' || x.state === 'submitted') };
+          certifiedToDate: approved ? new Decimal(this.toDate(mine.filter((x) => x.state === 'approved'))).toString() : '0', openCertificate: mine.some((x) => x.state === 'draft' || x.state === 'submitted') };
       }),
     };
   }
@@ -280,20 +280,34 @@ export class ContractsService {
   }
 
   /* ---------------------------------------------------------------- certificates */
+  /* what is booked on a contract to date (or before a certificate number): the sum of the parts of the approved
+     certificates and of the client corrections, per line, per deduction, and the gross */
+  private async booked(db: Kysely<any>, c: Row, beforeNumber: number | null = null) {
+    let q = db.selectFrom('con_certificates').select(['number', 'result', 'client_result']).where('contract_id', '=', c.id).where('state', '=', 'approved');
+    if (beforeNumber !== null) q = q.where('number', '<', beforeNumber);
+    const rows = await q.orderBy('number').execute() as Row[];
+    const lines: Record<string, string> = {}; const deductions: Record<string, string> = {}; let gross = new Decimal(0);
+    const add = (r: CertificateResult | null) => {
+      if (!r) return;
+      for (const l of r.lines) lines[l.code] = new Decimal(lines[l.code] ?? 0).plus(l.current).toString();
+      for (const d of r.deductions) deductions[d.code] = new Decimal(deductions[d.code] ?? 0).plus(d.current).toString();
+      gross = gross.plus(r.gross.current);
+    };
+    for (const x of rows) { add(json<CertificateResult>(x.result, null as never)); if (x.client_result) add(json<CertificateResult>(x.client_result, null as never)); }
+    return { lines, deductions, gross: gross.toString() };
+  }
   private async engineInput(db: Kysely<any>, c: Row, beforeNumber: number | null) {
     const items = (await db.selectFrom('con_items').selectAll().where('contract_id', '=', c.id).orderBy('sort').execute() as Row[])
       .map((i): ContractItem => ({ code: i.code, unit: i.unit, quantity: String(i.quantity), unitPrice: String(i.unit_price), lumpSum: !!i.lump_sum }));
     const rules = (await db.selectFrom('con_rules').selectAll().where('contract_id', '=', c.id).orderBy('sort').execute() as Row[])
       .map((x): DeductionRule => ({ code: x.code, kind: x.kind, ratePct: String(x.rate_pct), cap: x.cap === null ? null : String(x.cap) }));
     const revs = await db.selectFrom('con_revisions').select('amount_change').where('contract_id', '=', c.id).where('state', '=', 'approved').execute() as Row[];
-    let pq = db.selectFrom('con_certificates').select(['number', 'result', 'client_result']).where('contract_id', '=', c.id).where('state', '=', 'approved');
-    if (beforeNumber !== null) pq = pq.where('number', '<', beforeNumber);
-    const prev = await pq.orderBy('number', 'desc').executeTakeFirst() as Row | undefined;
-    /* F-11b: the client's figure, once recorded, is what the next certificate starts from (money follows D) */
-    const pr = prev ? json<CertificateResult>(prev.client_result ?? prev.result, null as never) : null;
+    /* audit CD-02: the next certificate starts from what is actually booked: every approved certificate's part and every
+       client correction posted (money follows D, whatever the order the client's letters arrive in) */
+    const bk = await this.booked(db, c, beforeNumber);
     return {
       items, rules, ceiling: contractCeiling(String(c.initial_amount), revs.map((x) => String(x.amount_change))),
-      previousLines: pr ? Object.fromEntries(pr.lines.map((l) => [l.code, l.amount])) : {}, previousDeductions: pr ? Object.fromEntries(pr.deductions.map((d) => [d.code, d.cumulative])) : {},
+      previousLines: bk.lines, previousDeductions: bk.deductions,
       decimals: await this.decimalsOf(db, fromBin(c.legal_entity_id), c.currency), quantityAllowancePct: String(c.allowance_pct ?? 0),
     };
   }
@@ -374,7 +388,7 @@ export class ContractsService {
      result is frozen and, with finance, the voucher is asked for by role in the same transaction (once: the source key
      is the certificate) */
   /* F-11b: what is certified to date: the client's figure once recorded, else ours */
-  private toDate(x: Row): string { const k = x.client_result ? json<CertificateResult>(x.client_result, null as never) : null; return k ? k.gross.cumulative : String(x.gross_to_date); }
+  private toDate(rows: Row[]): string { let g = new Decimal(0); for (const x of rows) { g = g.plus(json<CertificateResult>(x.result, null as never)?.gross.current ?? 0); if (x.client_result) g = g.plus(json<CertificateResult>(x.client_result, null as never).gross.current); } return g.toString(); }
   /* the voucher lines of a certificate result by role, with the party, the project and the contract as details */
   private async voucherLines(trx: Kysely<any>, c: Row, le: string, me: string, result: CertificateResult) {
     /* R&D review R-2: the party must be a detail of the books (else its balance would be incomplete, or approval would
@@ -437,6 +451,8 @@ export class ContractsService {
     const { x: x0, c: c0, r } = await this.certRow(ctx, id);
     if (!r.approve) throw denied('Recording the client\'s decision needs the right to approve certificates');
     if (c0.direction !== 'client') throw new ProblemException(409, 'invalid-state', 'Only a certificate with the client gets the client\'s figure');
+    /* audit CD-05: it books a correction: never by who prepared, edited or submitted the certificate */
+    if (this.editorsOf(x0).includes(r.me)) throw denied('Someone other than those who prepared the certificate records the client\'s figure');
     if (!b.ref?.trim()) throw invalid('ref', 'required', 'The client\'s letter or reference');
     const le = fromBin(c0.legal_entity_id);
     const books = await this.withFinance(ctx, r.db, le);
@@ -445,25 +461,42 @@ export class ContractsService {
       const x = await trx.selectFrom('con_certificates').selectAll().where('id', '=', x0.id).forUpdate().executeTakeFirst() as Row;
       if (x.state !== 'approved' || Number(x.version) !== b.expectedVersion) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile, or not approved');
       if (x.client_lines) throw new ProblemException(409, 'invalid-state', 'The client\'s decision is already recorded');
-      const later = await trx.selectFrom('con_certificates').select('id').where('contract_id', '=', c.id).where('number', '>', Number(x.number)).where('state', '=', 'approved').executeTakeFirst();
-      if (later) throw new ProblemException(409, 'invalid-state', 'A later certificate is approved: the client\'s decision goes on the latest one');
+      /* audit CD-02: the client's letters are recorded in the certificates' order, on any of them. A certificate the client
+         sends no letter for stands as claimed; once a later one carries the client's figure, an earlier one can no longer
+         take one (the books after it were computed from it) */
+      const later = await trx.selectFrom('con_certificates').select(['number']).where('contract_id', '=', c.id).where('number', '>', Number(x.number)).where('state', '=', 'approved').where('client_lines', 'is not', null).orderBy('number').executeTakeFirst() as Row | undefined;
+      if (later) throw new ProblemException(409, 'later-client-recorded', `Certificate ${later.number} already carries the client's figure`);
+      const latest = await trx.selectFrom('con_certificates').select(['number', 'lines']).where('contract_id', '=', c.id).where('state', '=', 'approved').orderBy('number', 'desc').executeTakeFirst() as Row;
       const ours = json<CertificateLine[]>(x.lines, []);
       const booked = json<CertificateResult>(x.result, null as never);
-      const lines: CertificateLine[] = ours.map((l) => ({ code: l.code, done: b.lines.find((d) => d.code === l.code)?.certified ?? l.done }));
+      /* the books after: the client's figure for this certificate, plus what later certificates claimed beyond it (they
+         stand until their own letter) */
+      const latestLines = json<CertificateLine[]>(latest.lines, []);
+      const codes = [...new Set([...ours.map((l) => l.code), ...latestLines.map((l) => l.code)])];
+      const lines: CertificateLine[] = codes.map((code) => {
+        const mine = ours.find((l) => l.code === code)?.done ?? '0';
+        const d = b.lines.find((v) => v.code === code)?.certified ?? mine;
+        const later = new Decimal(latestLines.find((l) => l.code === code)?.done ?? mine).minus(mine);
+        return { code, done: new Decimal(d).plus(later).toString() };
+      });
       for (const [n, d] of b.lines.entries()) {
         const mine = ours.find((l) => l.code === d.code);
         if (!mine || !num.test(d.certified)) throw invalid(`lines.${n}.certified`, 'amount', 'A line of this certificate, 0 or more');
         if (new Decimal(d.certified).gt(mine.done)) throw invalid(`lines.${n}.certified`, 'above-claim', 'The client\'s figure is not above what we claimed (a later certificate claims more)');
         if (new Decimal(d.certified).lt(mine.done) && !d.reason?.trim()) throw invalid(`lines.${n}.reason`, 'required', 'Why the client cut this line');
       }
-      /* the cumulative engine from what was booked: its "current" is the correction */
-      const input = await this.engineInput(trx, c, Number(x.number));
-      const res = certificate({ ...input, lines, previousLines: Object.fromEntries(booked.lines.map((l) => [l.code, l.amount])), previousDeductions: Object.fromEntries(booked.deductions.map((d) => [d.code, d.cumulative])) });
+      /* the cumulative engine from what is actually booked now (audit CD-02): its "current" is the correction */
+      const input = await this.engineInput(trx, c, null);
+      const res = certificate({ ...input, lines });
       if ('issue' in res) throw new ProblemException(409, res.issue, this.issueTitle(res.issue), { code: res.code ?? '' });
       let voucherId: string | null = null;
       if (books && new Decimal(res.result.gross.current).abs().gt(0)) {
         const vl = await this.voucherLines(trx, c, le, r.me, res.result);
-        if (vl.length) voucherId = await this.finance.requestPosting(trx, ctx, le, r.me, { sourceModule: 'contracts', sourceType: 'certificate-client', sourceKey: fromBin(x.id), date: day(x.period_end)!,
+        /* audit CD-01: the client's letter often comes after the certificate's period is closed: the correction is dated in
+           the first open period from it, naming the certificate */
+        const kDate = await this.finance.firstOpenDate(trx, le, day(x.period_end)!);
+        if (!kDate) throw new ProblemException(409, 'period-closed', 'No open period to book the correction');
+        if (vl.length) voucherId = await this.finance.requestPosting(trx, ctx, le, r.me, { sourceModule: 'contracts', sourceType: 'certificate-client', sourceKey: fromBin(x.id), date: kDate,
           description: `${c.code} · صورت‌وضعیت ${x.number} · رقم کارفرما (${b.ref.trim()})`.slice(0, 500), reference: `${c.code}/${x.number}/K`, qualifiers: { direction: c.direction, contractKind: c.kind }, lines: vl });
       }
       await trx.updateTable('con_certificates').set((eb) => ({ client_lines: JSON.stringify(b.lines.map((d) => ({ code: d.code, certified: d.certified, reason: d.reason?.trim() || null }))), client_result: JSON.stringify(res.result), client_ref: b.ref.trim(),
@@ -512,14 +545,14 @@ export class ContractsService {
       partyCode: c.party_code, partyName: c.party_name ?? null, currency: c.currency, initialAmount: D(c.initial_amount), startsOn: day(c.starts_on), endsOn: day(c.ends_on), signedOn: day(c.signed_on),
       allowancePct: D(c.allowance_pct), note: c.note ?? null, version: Number(c.version), pricesHidden: hidePrices,
       decimals: await this.decimalsOf(r.db, le, c.currency), booksConnected: await this.withFinance(ctx, r.db, le),
-      ceiling: D(ceiling), certifiedToDate: last ? D(this.toDate(last)) : '0', remaining: new Decimal(ceiling).minus(last ? this.toDate(last) : 0).toString(),
+      ceiling: D(ceiling), certifiedToDate: last ? D(this.toDate(approved)) : '0', remaining: new Decimal(ceiling).minus(last ? this.toDate(approved) : 0).toString(),
       deductionsToDate: lastResult && !hidePrices ? lastResult.deductions.map((d) => ({ code: d.code, kind: d.kind, amount: d.cumulative })) : [],
       items: items.map((i) => ({ id: fromBin(i.id), code: i.code, description: i.description, unit: i.unit, quantity: D(i.quantity), unitPrice: hidePrices ? null : D(i.unit_price), payRule: (i.pay_rule ?? null) as PayRule | null, lumpSum: !!i.lump_sum, fromRevision: !!i.revision_id,
         doneToDate: lastResult?.lines.find((l) => l.code === i.code)?.done ?? '0', amountToDate: hidePrices ? null : (lastResult?.lines.find((l) => l.code === i.code)?.amount ?? '0') })),
       rules: rules.map((x) => ({ code: x.code, kind: x.kind, ratePct: D(x.rate_pct), cap: x.cap === null ? null : D(x.cap) })),
       revisions: revs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), kind: x.kind, amountChange: D(x.amount_change), daysChange: Number(x.days_change), reason: x.reason, state: x.state, items: json<ItemBody[]>(x.items, []).length,
         mine: x.created_by ? fromBin(x.created_by) === r.me : false, decisionNote: x.decision_note ?? null })),
-      disputes: disputes.map((d) => ({ id: fromBin(d.id), certificateId: fromBin(d.certificate_id), itemCode: d.item_code, claimed: new Decimal(d.claimed).toString(), certified: new Decimal(d.certified).toString(), amount: hidePrices ? null : new Decimal(d.amount).toString(), reason: d.reason, state: d.state, resolution: d.resolution ?? null })),
+      disputes: disputes.map((d) => ({ id: fromBin(d.id), certificateId: fromBin(d.certificate_id), /* audit CD-03: the first later approved certificate that claims the line again up to what was cut */ reclaimedIn: (() => { const from = certs.find((k) => Buffer.compare(k.id, d.certificate_id) === 0); const later = approved.filter((k) => from && Number(k.number) > Number(from.number)).find((k) => new Decimal(json<CertificateLine[]>(k.lines, []).find((l) => l.code === d.item_code)?.done ?? 0).gte(d.claimed)); return later ? Number(later.number) : null; })(), itemCode: d.item_code, claimed: new Decimal(d.claimed).toString(), certified: new Decimal(d.certified).toString(), amount: hidePrices ? null : new Decimal(d.amount).toString(), reason: d.reason, state: d.state, resolution: d.resolution ?? null })),
       certificates: certs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), periodEnd: day(x.period_end), state: x.state, claimRef: x.claim_ref ?? null, clientLines: x.client_lines ? json<{ code: string; certified: string; reason: string | null }[]>(x.client_lines, []) : null, clientRef: x.client_ref ?? null, clientVoucherId: x.client_voucher_id ? fromBin(x.client_voucher_id) : null, siteSnapshot: x.site_snapshot ? json<{ asOf: string; at: string; hash: string; lines: { code: string; rule: string | null; quantity: string | null; waitingAcceptance: number; issues: string[] }[] }>(x.site_snapshot, null as never) : null, lines: json<CertificateLine[]>(x.lines, []),
         grossToDate: x.gross_to_date === null || hidePrices ? null : D(x.gross_to_date), net: x.net === null || hidePrices ? null : D(x.net), voucherId: x.voucher_id ? fromBin(x.voucher_id) : null, version: Number(x.version),
         preparedByMe: this.editorsOf(x).includes(r.me), decisionNote: x.decision_note ?? null })),
@@ -618,7 +651,7 @@ export class ContractsService {
       const linkedParts = ids ? f.parts.filter((p) => ids.includes(p.id)) : f.parts;
       const linkedPlaces = pids ? f.places.filter((p) => pids.includes(p.id)) : f.places;
       const partsDone = linkedParts.map((p) => ({ code: p.code, places: linkedPlaces.filter((pl) => f.done.has(cellKey(p.id, pl.id))).length }));
-      lines.push({ code: l.item_code, rule: it.pay_rule, quantity: String(res.quantity), waitingAcceptance: res.waitingAcceptance, issues: [...res.issues, ...(over ? ['over-quantity'] : [])], partsDone });
+      lines.push({ code: l.item_code, rule: it.pay_rule, quantity: String(res.quantity), waitingAcceptance: res.waitingAcceptance, issues: [...res.issues, ...(over ? ['over-quantity'] : [])], partsDone, /* audit CD-04: line units per place, to say the reasons in the line's units */ factor: String(l.factor) });
     }
     return { asOf, lines };
   }

@@ -1,0 +1,35 @@
+/* Reconciling a contract's four numbers, step F-11b (ADR-093; PROGRESS-TO-PAYMENT.md §4.3, §4.4, §7.1, §7.4), per line and
+   in total:
+     A: physical progress at contract price (budget or credit weights, never price weights, so front-loading never reaches
+        revenue), capped by the contract and its approved revisions;
+     B: what the payment rules bill from the site;
+     C: what we claimed;
+     D: what the client certified (for money, it wins).
+   A − B is work done the contract does not pay yet; C − D is the client's cut (the disputes ledger); D − A > 0 is billing
+   ahead of the work (a red warning). With the output method, revenue to date is A and billing to date is D: A − D > 0 is a
+   contract asset (work done not billed), < 0 a contract liability; each period books only the change from the period
+   before. Pure rules, no I/O. */
+import Decimal from 'decimal.js';
+
+export interface FourNumbers { physical: string; billable: string; claimed: string; certified: string }
+export interface ContractReconciled { unbilledWork: string; clientCut: string; overBilled: string; contractAsset: string; contractLiability: string }
+
+export function reconcileContract(n: FourNumbers, ceiling?: string | null): ContractReconciled {
+  const D = (x: string) => new Decimal(x || 0);
+  const A = ceiling !== undefined && ceiling !== null ? Decimal.min(D(n.physical), D(ceiling)) : D(n.physical);
+  const position = A.minus(n.certified);
+  return {
+    unbilledWork: Decimal.max(0, A.minus(n.billable)).toString(),
+    clientCut: Decimal.max(0, D(n.claimed).minus(n.certified)).toString(),
+    overBilled: Decimal.max(0, D(n.certified).minus(A)).toString(),
+    contractAsset: Decimal.max(0, position).toString(),
+    contractLiability: Decimal.max(0, position.neg()).toString(),
+  };
+}
+
+/** this period's contract asset/liability entry: the change of the position (A − D) from the period before; positive raises
+    the asset (or lowers the liability), negative the reverse */
+export function positionChange(current: ContractReconciled, previous: ContractReconciled | null): string {
+  const pos = (r: ContractReconciled) => new Decimal(r.contractAsset).minus(r.contractLiability);
+  return pos(current).minus(previous ? pos(previous) : 0).toString();
+}

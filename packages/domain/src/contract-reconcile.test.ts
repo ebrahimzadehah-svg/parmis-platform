@@ -1,0 +1,27 @@
+import { describe, expect, it } from 'vitest';
+import { positionChange, reconcileContract as reconcile } from './contract-reconcile';
+
+describe('reconciling the four numbers of a contract (F-11b)', () => {
+  it('§7.4 EPC: A 175,000 (budget weights), claimed 175,000, certified 162,500 → client cut 12,500 and a contract asset of 12,500', () => {
+    const r = reconcile({ physical: '175000', billable: '175000', claimed: '175000', certified: '162500' });
+    expect(r).toEqual({ unbilledWork: '0', clientCut: '12500', overBilled: '0', contractAsset: '12500', contractLiability: '0' });
+  });
+  it('§7.1 solar tables: A 330,000 (66 tables-equivalent), B 200,000 (40 complete) → 130,000 done not billed yet', () => {
+    const r = reconcile({ physical: '330000', billable: '200000', claimed: '200000', certified: '200000' });
+    expect(r.unbilledWork).toBe('130000');
+    expect(r.contractAsset).toBe('130000');
+  });
+  it('billing ahead of the work is a red warning and a contract liability; A is capped by the contract', () => {
+    const r = reconcile({ physical: '90000', billable: '100000', claimed: '100000', certified: '100000' });
+    expect(r).toMatchObject({ overBilled: '10000', contractLiability: '10000', contractAsset: '0' });
+    expect(reconcile({ physical: '600000', billable: '0', claimed: '0', certified: '0' }, '500000').contractAsset).toBe('500000');
+    /* over-billing is the client's figure ahead of the work, whatever the site billed */
+    expect(reconcile({ physical: '90000', billable: '50000', claimed: '100000', certified: '100000' }).overBilled).toBe('10000');
+  });
+  it('each period books only the change of the position', () => {
+    const p1 = reconcile({ physical: '100000', billable: '0', claimed: '0', certified: '80000' });
+    const p2 = reconcile({ physical: '150000', billable: '0', claimed: '0', certified: '170000' });
+    expect(positionChange(p1, null)).toBe('20000');
+    expect(positionChange(p2, p1)).toBe('-40000');
+  });
+});
