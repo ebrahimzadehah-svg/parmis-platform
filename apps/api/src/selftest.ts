@@ -6485,6 +6485,28 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
         && pull.mhPerCell === 14 && pull.left === 4 && pull.packages.every((x) => x.blockedBy === 'hold:TRY') && pull.packages.map((x) => x.cells).join() === '2,2'
         && again.left === 0 && again.packages.length === 0 && d0.package.status === 'draft' && acc.status === 'preparing' && dis.status === 'cancelled',
       JSON.stringify({ noNorm, tray, pull: pull.packages, left: again.left, weeks2, acc, dis }));
+
+    /* WF-2 (§9.6, E11): productivity from an approved daily report: 2 people × 8 h on WT-1..WT-3, of which WT-1 and WT-2
+       are the released package's; norm 14 → earned 28, actual 16 × 2/3 = 10.67, factor 2.62 ("check the data"); the
+       day (42 earned on 16 present) is flagged; closing then counts the reported cells (DEF-211) */
+    const { WorkflowService } = await import('./modules/workflow/public-api');
+    const flow = app.get(WorkflowService);
+    await wf.saveNorm(ctxOf(to), pA, { workItemId: w3, componentId: null, mhPerCell: 14 });
+    const unitW = (await site.saveUnit(ctxOf(sm), pA, { key: 'E.CB', name: 'Cabling', phase: 'E' } as never)).id;
+    await site.setMembers(ctxOf(sm), pA, unitW, [{ userId: admin, role: 'reporter' }, { userId: sm, role: 'approver' }]);
+    const rw = (await site.create(ctxOf(admin), pA, { unitId: unitW, date: T } as never)).id;
+    const gw = await site.get(ctxOf(admin), rw);
+    const uw = await site.update(ctxOf(admin), rw, { work: [{ id: 'l1', kind: 'crew', workItemId: w3, quantity: 0, hours: 8, people: 2, tags: ['WT-1..WT-3'] }],
+      completed: [], attendance: [], office: [], equipment: [], conditions: { weather: 'clear', tMax: 18, tMin: 6, incidents: 0, nearMiss: 0 }, stoppages: [], notes: { summary: 'Pulling', tomorrow: '' }, photos: [] } as never, gw.version);
+    await site.submit(ctxOf(admin), rw, uw.version);
+    const dw = await site.get(ctxOf(sm), rw);
+    await flow.act(ctxOf(sm), { requestId: dw.request!.id, expectedRound: dw.request!.round, stage: dw.request!.currentStage!, action: 'approve' } as never);
+    const prod = (await wf.card(ctxOf(to), p12.id)).productivity;
+    const shut = await wf.close(ctxOf(to), p12.id, { expectedVersion: await ver(p12.id) });
+    record('work fronts (WF-2, 9.6, E11): from an approved daily report the package earns 2 cells × 14 = 28 against 16 × 2/3 = 10.67 hours present (2.62, check the data); the day of 42 earned on 16 present is flagged; the package then closes complete with its reported cells',
+      (await site.get(ctxOf(admin), rw)).status === 'approved' && !!prod && prod.earned === 28 && prod.actual === 10.67 && prod.factor === 2.62 && prod.band === 'check' && prod.days.length === 1 && prod.days[0]!.flag === true
+        && shut.complete && shut.done === 2 && shut.left === 0,
+      JSON.stringify({ prod, shut }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

@@ -9,7 +9,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { autoResume, crewCapacity, drawingsVerdict, holdPointsVerdict, predecessorsVerdict, type WfSourceVerdict, crewLoad, isMet, localDay, manualState, mustSuspend, packagePlans, packageReadiness, ppc, proposePackages, readyBacklog, releaseIssue, RNC_REASONS, type RncReason, type WeeklyPlan, scopeCellKey, splitBlocked, type ScopeCell, type WfConstraint, type WfConstraintKind } from '@pax/domain';
+import { autoResume, crewCapacity, drawingsVerdict, holdPointsVerdict, predecessorsVerdict, type WfSourceVerdict, crewLoad, isMet, localDay, manualState, mustSuspend, packagePlans, packageReadiness, ppc, productivity, packageProductivity, proposePackages, readyBacklog, releaseIssue, RNC_REASONS, type RncReason, type WeeklyPlan, scopeCellKey, splitBlocked, type ScopeCell, type WfConstraint, type WfConstraintKind } from '@pax/domain';
 import { hasEntitlement, systemContext, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -654,7 +654,43 @@ export class WorkFrontsService {
       constraints: cs.map((c) => { const row = rd.rows.find((x) => x.id === fromBin(c.id))!; return { id: fromBin(c.id), kind: c.kind as string, title: c.title as string, source: c.source as string, documents: json<string[] | null>(c.source_ref, null), mandatory: Boolean(c.mandatory), alwaysBlocking: Boolean(c.always_blocking), state: c.state as string, evidence: json<Record<string, unknown> | null>(c.evidence, null), validUntil: day(c.valid_until), due: row.due, late: row.late, version: Number(c.version) }; }),
       ready: rd.ready, today: T, can: { plan: await s.can('plan'), risk: await s.can('risk') }, sources: await this.sources(ctx),
       print: await this.printFacts(db, s.p, p, rows),
+      productivity: await this.productivityOf(db, fromBin(p.project_id), p, rows, T),
     };
+  }
+  /* WF-2 §7 / §9.6: from the approved daily reports since the release: per work and part, each day's crew hours and
+     cells done, the package's share, earned by the norm (or the cells' own estimate); E11 flags a day out of reason */
+  private async productivityOf(db: Kysely<any>, projectId: string, p: Row, rows: Row[], today: string) {
+    if (!p.released_at) return null;
+    const from = day(p.released_at)!; const to = p.closed_at ? day(p.closed_at)! : today;
+    const groups = new Map<string, { w: string; comp: string | null; places: Set<string>; est: number[] }>();
+    for (const r of rows) {
+      const w = fromBin(r.work_item_id); const comp = r.component_id ? fromBin(r.component_id) : null; const k = `${w}|${comp ?? '-'}`;
+      const g = groups.get(k) ?? { w, comp, places: new Set<string>(), est: [] };
+      g.places.add(String(r.cell_key).split('|').slice(2).join('|')); if (r.est_mh !== null) g.est.push(n(r.est_mh)); groups.set(k, g);
+    }
+    const all: ReturnType<typeof packageProductivity>[] = [];
+    for (const g of groups.values()) {
+      const norm = await db.selectFrom('site_norms').select(['mh_per_cell', 'factor']).where('project_id', '=', toBin(projectId)).where('work_item_id', '=', toBin(g.w)).where('component_key', '=', g.comp ?? '-').executeTakeFirst() as Row | undefined;
+      const mh = norm ? n(norm.mh_per_cell) * n(norm.factor) : g.est.length ? g.est.reduce((t, x) => t + x, 0) / g.est.length : 0;
+      if (!(mh > 0)) continue;
+      let q = db.selectFrom('site_report_quantities').select(['report_id', 'report_date', 'tag_id', 'location_id']).where('project_id', '=', toBin(projectId)).where('work_item_id', '=', toBin(g.w))
+        .where('status', '=', 'approved').where('quantity', '>', 0).where('report_date', '>=', from).where('report_date', '<=', to);
+      q = g.comp ? q.where('component_id', '=', toBin(g.comp)) : q.where('component_id', 'is', null);
+      const qs = await q.execute() as Row[];
+      const byReport = new Map<string, { date: string; places: Set<string> }>();
+      for (const r of qs) { const id = fromBin(r.report_id); const e = byReport.get(id) ?? { date: day(r.report_date)!, places: new Set<string>() }; e.places.add(fromBin(r.tag_id ?? r.location_id)); byReport.set(id, e); }
+      if (!byReport.size) continue;
+      const reps = await db.selectFrom('site_daily_reports').select(['id', 'content']).where('id', 'in', [...byReport.keys()].map(toBin)).execute() as Row[];
+      const days = reps.map((r) => {
+        const e = byReport.get(fromBin(r.id))!;
+        const lines = json<{ work: { workItemId?: string | null; componentId?: string | null; hours: number; people?: number | null; foreman?: string | null; helpers?: string[] | null }[] }>(r.content, { work: [] }).work
+          .filter((l) => l.workItemId === g.w && (l.componentId ?? null) === g.comp);
+        return { date: e.date, lines, cells: e.places.size, mine: [...e.places].filter((x) => g.places.has(x)).length };
+      }).sort((a, b) => a.date.localeCompare(b.date));
+      all.push(packageProductivity(days, mh));
+    }
+    const earned = Math.round(all.reduce((t, x) => t + x.earned, 0) * 100) / 100; const actual = Math.round(all.reduce((t, x) => t + x.actual, 0) * 100) / 100;
+    return { earned, actual, ...productivity(earned, actual), days: all.flatMap((x) => x.days).sort((a, b) => a.date.localeCompare(b.date)) };
   }
   /* E15 (§10, the package card's "print"): what the printed work sheet names beside the card: the project and its legal
      entity (the letterhead), the crew, and each work of the scope by number, title and unit */

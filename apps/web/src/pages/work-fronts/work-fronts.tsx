@@ -21,8 +21,9 @@ interface Crew { id: string; code: string; name: string; discipline: string | nu
 interface Pkg { id: string; projectId?: string; code: string; title: string; discipline: string | null; crewId: string | null; weekStart: string | null; status: string; suspended: boolean; suspendedReason: string | null; atRisk: boolean; estMh: number | null; rev: number; version: number; cells?: number; ready?: boolean; openConstraints?: number; lateConstraints?: number }
 interface Board { crews: Crew[]; packages: Pkg[]; backlog?: { discipline: string | null; weeks: number | null; band: 'ok' | 'amber' | 'red' | null }[]; kpi: { ppc: { last: number | null; lastWeek: string | null; average: number | null; reasons: { reason: RncReason; count: number }[] }; atRisk: number; suspended: number; lateConstraints: number; riskPending: number }; today: string; can: { plan: boolean; risk: boolean } }
 interface Constraint { id: string; kind: string; title: string; source: string; documents?: string[] | null; mandatory: boolean; alwaysBlocking: boolean; state: string; evidence: { reference?: string | null; detail?: { key: string; ok: boolean; reason: string | null }[] } | null; validUntil: string | null; due: string; late: boolean; version: number }
+interface Productivity { earned: number; actual: number; factor: number | null; band: 'low' | 'ok' | 'check' | null; days: { date: string; earned: number; actual: number; flag: boolean }[] }
 interface PrintFacts { project: { code: string; name: string; legalEntityId: string }; crew: { code: string; name: string; members: number } | null; works: { id: string; number: string; title: string; unit: string }[]; releasedAt: string | null }
-interface Card { package: Pkg & { riskReason: string | null; riskRequestedBy: string | null }; cells: { id: string; workItemId: string; componentId: string | null; placeKey: string; estMh: number | null }[]; constraints: Constraint[]; ready: boolean; today: string; can: { plan: boolean; risk: boolean }; sources?: { eng: boolean; sched: boolean; qc?: boolean }; print?: PrintFacts }
+interface Card { package: Pkg & { riskReason: string | null; riskRequestedBy: string | null }; cells: { id: string; workItemId: string; componentId: string | null; placeKey: string; estMh: number | null }[]; constraints: Constraint[]; ready: boolean; today: string; can: { plan: boolean; risk: boolean }; sources?: { eng: boolean; sched: boolean; qc?: boolean }; print?: PrintFacts; productivity?: Productivity | null }
 
 const STATUS_TONE: Record<string, Tone> = { draft: 'neutral', preparing: 'warning', 'risk-pending': 'warning', released: 'success', 'in-progress': 'accent', closed: 'neutral', cancelled: 'neutral' };
 const STATE_TONE: Record<string, Tone> = { green: 'success', pending: 'warning', red: 'danger', 'manual-unconfirmed': 'neutral', 'not-applicable': 'neutral' };
@@ -242,6 +243,7 @@ export function WorkPackagePage({ id }: { id: string }) {
                   {p.suspended && <Button size="sm" onClick={() => act('resume', { expectedVersion: v })} data-resume>{W.resume}</Button>}
                   {['released', 'in-progress'].includes(p.status) && <Button size="sm" variant="secondary" onClick={() => setDlg('close')} data-close-carry>{W.closeCarry}</Button>}
                 </>}<Button size="sm" variant="ghost" onClick={() => window.print()} data-print-package><Printer className="size-3.5" />{W.printPackage}</Button></div>} />
+              {c.productivity && c.productivity.days.length > 0 && <ProductivityStrip x={c.productivity} />}
               {p.suspended && <p role="alert" className="mt-3 flex items-start gap-2 rounded-xl border border-danger bg-danger/10 px-4 py-3 text-sm" data-suspended-banner><AlertTriangle className="mt-0.5 size-4 text-danger" /><span>{fill(W.suspendedBanner, { r: p.suspendedReason ?? '' })}</span></p>}
               {p.status === 'risk-pending' && <p className="mt-3 rounded-xl bg-warning/10 px-4 py-3 text-sm" data-risk-pending>{fill(W.riskPending, { r: p.riskReason ?? '' })}</p>}
               <div className="mt-4 grid gap-4 lg:grid-cols-2">
@@ -274,6 +276,22 @@ export function WorkPackagePage({ id }: { id: string }) {
         }}</Loaded>
       </section>
     </Shell>
+  );
+}
+
+/* WF-2 §7 / §9.6: earned hours (cells × norm) against the crew's hours present, from the approved daily reports; below
+   0.85 amber, above 1.3 "check the data"; a day out of reason (E11) is named */
+function ProductivityStrip({ x }: { x: Productivity }) {
+  const { t, fmt } = useT();
+  const W = t.wf;
+  const flagged = x.days.filter((d) => d.flag);
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-line bg-surface px-4 py-2 text-sm" data-productivity={x.band ?? ''}>
+      <span className="font-medium">{W.productivity}</span>
+      <span>{fill(W.earnedActual, { e: fmt.qty(x.earned), a: fmt.qty(x.actual) })}</span>
+      {x.factor !== null && <span data-factor={x.factor}><Badge tone={x.band === 'low' ? 'warning' : x.band === 'check' ? 'danger' : 'success'}>{fmt.qty(x.factor)} · {(W.bands as Record<string, string>)[x.band ?? 'ok']}</Badge></span>}
+      {flagged.length > 0 && <span className="text-xs text-danger" data-unreasonable>{fill(W.unreasonable, { d: flagged.map((d) => fmt.date(d.date)).join('، ') })}</span>}
+    </div>
   );
 }
 

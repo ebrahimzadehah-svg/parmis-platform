@@ -204,3 +204,21 @@ export function readyBacklog(packagesMh: readonly number[], crewsCapacity: reado
   const weeks = Math.round((packagesMh.reduce((t, x) => t + x, 0) / cap) * 100) / 100;
   return { weeks, band: weeks >= target ? 'ok' : weeks >= 1 ? 'amber' : 'red' };
 }
+
+/* WF-2 §7 / §9.6, productivity of a package from the daily reports: on an approved day, the work lines of a work and
+   part give the crew's hours (hours × people; people unset: the foreman and helpers named) and the cells done. The
+   package earns its cells × the norm, and takes the day's hours in proportion to its share of the cells. A day whose
+   earned hours pass 1.5 × the hours present is flagged (E11). */
+export interface WfReportLine { hours: number; people?: number | null; foreman?: string | null; helpers?: readonly string[] | null }
+export const lineHours = (l: WfReportLine) => (l.hours > 0 ? l.hours * ((l.people ?? 0) > 0 ? l.people! : (l.foreman ? 1 : 0) + (l.helpers?.length ?? 0)) : 0);
+export interface WfDayShare { date: string; lines: readonly WfReportLine[]; cells: number; mine: number }
+export function packageProductivity(days: readonly WfDayShare[], mhPerCell: number) {
+  const rows = days.filter((d) => d.cells > 0 && d.mine > 0).map((d) => {
+    const present = d.lines.reduce((t, l) => t + lineHours(l), 0);
+    const day = unreasonableDay([{ qty: d.cells, norm: mhPerCell }], present);
+    return { date: d.date, earned: Math.round(d.mine * mhPerCell * 100) / 100, actual: Math.round(present * (d.mine / d.cells) * 100) / 100, flag: present > 0 && day.flag };
+  });
+  const earned = Math.round(rows.reduce((t, r) => t + r.earned, 0) * 100) / 100;
+  const actual = Math.round(rows.reduce((t, r) => t + r.actual, 0) * 100) / 100;
+  return { earned, actual, ...productivity(earned, actual), days: rows };
+}

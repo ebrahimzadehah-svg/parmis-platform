@@ -146,4 +146,25 @@ describe('WF-1b readiness from other modules', () => {
     /* exactly a crew-week: rows of 100 + 100 + 50 fill 250 with no new package */
     expect(proposePackages([{ ...g(1, 'A'), mh: 100 }, { ...g(2, 'B'), mh: 100 }, { ...g(3, 'C'), mh: 50 }], 250).map((p) => p.cells.length)).toEqual([3]);
   });
+  it('§9.6: 16 cables of 14 mh earned 224 against 260 hours present → 0.86; a day of 8 cables (112) on 50 hours present is flagged; a shared day takes its share', async () => {
+    const { packageProductivity, lineHours } = await import('../src/work-fronts');
+    expect(lineHours({ hours: 10, people: 6 })).toBe(60);
+    expect(lineHours({ hours: 8, foreman: 'u1', helpers: ['a', 'b'] })).toBe(24);
+    expect(lineHours({ hours: 0, people: 6 })).toBe(0);
+    const days = [
+      { date: '2026-12-01', lines: [{ hours: 10, people: 13 }], cells: 8, mine: 8 },
+      { date: '2026-12-02', lines: [{ hours: 13, people: 10 }], cells: 8, mine: 8 },
+    ];
+    const r = packageProductivity(days, 14);
+    expect([r.earned, r.actual, r.factor, r.band]).toEqual([224, 260, 0.86, 'ok']);
+    expect(r.days.map((d) => d.flag)).toEqual([false, false]);
+    const odd = packageProductivity([{ date: '2026-12-03', lines: [{ hours: 50 / 6, people: 6 }], cells: 8, mine: 8 }], 14);
+    expect(odd.days[0]!.flag).toBe(true);
+    /* a day of 10 cells of which 4 are this package's: 40 % of its 100 hours */
+    const share = packageProductivity([{ date: '2026-12-04', lines: [{ hours: 10, people: 10 }], cells: 10, mine: 4 }, { date: '2026-12-05', lines: [{ hours: 8, people: 4 }], cells: 5, mine: 0 }], 14);
+    expect([share.earned, share.actual, share.days.length]).toEqual([56, 40, 1]);
+    expect(packageProductivity([], 14).factor).toBeNull();
+    /* the day is judged whole (E11): 10 cells (140) on 50 hours present is flagged even if only 2 are this package's */
+    expect(packageProductivity([{ date: '2026-12-06', lines: [{ hours: 5, people: 10 }], cells: 10, mine: 2 }], 14).days[0]!.flag).toBe(true);
+  });
 });

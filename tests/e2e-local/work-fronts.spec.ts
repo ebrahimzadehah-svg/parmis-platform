@@ -226,3 +226,15 @@ test('WF-2: a proposal asks for the norm first (sample), packs 30 tags of 14 mh 
   await page.locator('[data-discard-draft]').click();
   await expect(page.locator('[data-status="cancelled"]')).toBeVisible();
 });
+
+test('WF-2 §9.6: the released package shows earned against present hours with its band and the day out of reason', async ({ page }) => {
+  await page.goto('/?lang=en#/wp/wp-2');
+  const strip = page.locator('[data-productivity]');
+  /* 4 × 14 + 2 × 14 = 84 earned; 48 + 10 × 2/4 = 53 present → 1.58, check the data; the second day (56 on 10) is out of reason */
+  await expect(strip).toContainText('84 earned / 53 present man-hours');
+  await expect(strip.locator('[data-factor]')).toHaveAttribute('data-factor', '1.58');
+  await expect(strip).toContainText('check the data');
+  await expect(strip.locator('[data-unreasonable]')).toBeVisible();
+  await page.goto('/?lang=en#/wp/wp-1');
+  await expect(page.locator('[data-productivity]')).toHaveCount(0);
+});
