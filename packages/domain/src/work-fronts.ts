@@ -146,3 +146,18 @@ export function packagePlans(pkgs: readonly WfCommittedPackage[], today: string)
     };
   });
 }
+
+/* WF-1 readiness from quality (WORK-FRONTS.md §4, "hold points"): a cell of a part may start only when every earlier
+   part of the same work that is a hold point is accepted on that cell (quality's accepted cells, keyed part|place as
+   quality-cells.ts cellKey). A cell with no earlier hold point waits for nothing. Red with the cells and the parts awaited. */
+export interface WfPart { id: string; code: string; holdPoint: boolean }
+export function holdPointsVerdict(cells: readonly { componentId: string | null; placeId: string; code: string }[], parts: readonly WfPart[], accepted: ReadonlySet<string>): WfSourceVerdict {
+  const detail = cells.flatMap((c) => {
+    const at = c.componentId ? parts.findIndex((p) => p.id === c.componentId) : -1;
+    const holds = at > 0 ? parts.slice(0, at).filter((p) => p.holdPoint) : [];
+    if (!holds.length) return [];
+    const waiting = holds.filter((h) => !accepted.has(`${h.id}|${c.placeId}`)).map((h) => h.code);
+    return [{ key: c.code, ok: waiting.length === 0, reason: waiting.length ? `hold:${waiting.join(',')}` : null }];
+  });
+  return { state: detail.every((d) => d.ok) ? 'green' : 'red', detail };
+}

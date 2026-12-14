@@ -697,8 +697,8 @@ export const fr: Dict = {
     states: { draft: 'Brouillon', submitted: 'Soumise', approved: 'Approuvée', rejected: 'Refusée', 'in-approval': 'En approbation', returned: 'Renvoyée', cancelled: 'Annulée', closed: 'Close' },
   },
   wf: {
-    fromEngineering: 'depuis l’ingénierie', fromSchedule: 'depuis le planning', ok: 'prêt',
-    reasons: { blockedBy: 'attend {a}', missing: 'introuvable', 'not-issued': 'pas encore émis', 'not-for-construction': 'pas émis pour exécution', 'awaiting-client': 'en attente du client', 'client-rejected': 'refusé par le client', 'not-usable': 'inutilisable', 'no-activity': 'ses ouvrages ne nomment aucune activité du planning', 'source-off': 'le module est désactivé' },
+    fromQuality: 'de la qualité', readFrom: 'Lire depuis', byHand: 'Confirmé à la main', readFromQuality: 'Lire depuis la qualité (points d’arrêt des étapes précédentes acceptés sur ces cellules)', fromEngineering: 'depuis l’ingénierie', fromSchedule: 'depuis le planning', ok: 'prêt',
+    reasons: { hold: 'attend l’acceptation de {p}', blockedBy: 'attend {a}', missing: 'introuvable', 'not-issued': 'pas encore émis', 'not-for-construction': 'pas émis pour exécution', 'awaiting-client': 'en attente du client', 'client-rejected': 'refusé par le client', 'not-usable': 'inutilisable', 'no-activity': 'ses ouvrages ne nomment aucune activité du planning', 'source-off': 'le module est désactivé' },
     sourceHelp: 'Lu dans le module, automatiquement, chaque heure : jamais confirmé à la main.', readFromEngineering: 'Lire dans l’ingénierie (plans bons pour exécution)', readFromSchedule: 'Lire dans le planning (activités préalables terminées)',
     drawingNumbers: 'Numéros de plans', drawingNumbersHint: '{n} plans ; séparez par des virgules',
     tab: 'Fronts de travail', kpi: { riskPending: 'Risques à décider', suspended: 'Suspendus', late: 'Contraintes en retard', atRisk: 'Libérés avec risque', ppc: 'Lots achevés la semaine passée (PPC)', ppcSub: 'semaine du {d} · {r}', ppcNone: 'aucune semaine terminée' },

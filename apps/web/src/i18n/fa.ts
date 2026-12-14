@@ -697,8 +697,8 @@ export const fa: Dict = {
     states: { draft: 'پیش‌نویس', submitted: 'ارسال‌شده', approved: 'تأییدشده', rejected: 'ردشده', 'in-approval': 'در مسیر تأیید', returned: 'برگشت‌خورده', cancelled: 'لغوشده', closed: 'بسته' },
   },
   wf: {
-    fromEngineering: 'از مهندسی', fromSchedule: 'از برنامه‌ی زمانی', ok: 'آماده',
-    reasons: { blockedBy: 'در انتظار {a}', missing: 'پیدا نشد', 'not-issued': 'هنوز صادر نشده', 'not-for-construction': 'برای اجرا صادر نشده', 'awaiting-client': 'در انتظار کارفرما', 'client-rejected': 'رد کارفرما', 'not-usable': 'قابل استفاده نیست', 'no-activity': 'قلم‌های کار به فعالیتی در برنامه وصل نیستند', 'source-off': 'ماژول خاموش است' },
+    fromQuality: 'از کیفیت', readFrom: 'خواندن از', byHand: 'تأیید دستی', readFromQuality: 'خواندن از کیفیت (پذیرش نقطه‌های توقفِ مرحله‌های قبلی روی همین خانه‌ها)', fromEngineering: 'از مهندسی', fromSchedule: 'از برنامه‌ی زمانی', ok: 'آماده',
+    reasons: { hold: 'در انتظار پذیرش {p}', blockedBy: 'در انتظار {a}', missing: 'پیدا نشد', 'not-issued': 'هنوز صادر نشده', 'not-for-construction': 'برای اجرا صادر نشده', 'awaiting-client': 'در انتظار کارفرما', 'client-rejected': 'رد کارفرما', 'not-usable': 'قابل استفاده نیست', 'no-activity': 'قلم‌های کار به فعالیتی در برنامه وصل نیستند', 'source-off': 'ماژول خاموش است' },
     sourceHelp: 'خودکار و هر ساعت از ماژول خوانده می‌شود و دستی تأیید نمی‌شود.', readFromEngineering: 'خواندن از مهندسی (نقشه‌ی قابل اجرا)', readFromSchedule: 'خواندن از برنامه‌ی زمانی (پایان فعالیت‌های پیش‌نیاز)',
     drawingNumbers: 'شماره‌ی نقشه‌ها', drawingNumbersHint: '{n} نقشه؛ با ویرگول جدا کنید',
     tab: 'جبهه‌های کاری', kpi: { riskPending: 'ریسک در انتظار تصمیم', suspended: 'معلق', late: 'مانع دیرکرده', atRisk: 'آزاد با ریسک', ppc: 'انجام بسته‌ها در هفته‌ی گذشته (PPC)', ppcSub: 'هفته‌ی {d} · {r}', ppcNone: 'هنوز هفته‌ای تمام نشده' },

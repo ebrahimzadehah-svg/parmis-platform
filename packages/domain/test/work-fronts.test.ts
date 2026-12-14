@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drawingsVerdict, predecessorsVerdict, scopeCellKey, mustSuspend, packagePlans, productivity, packageReadiness, releaseIssue, scopeClashes, splitBlocked, unreasonableDay, type WfConstraint, type ScopeCell } from '../src/work-fronts';
+import { drawingsVerdict, holdPointsVerdict, predecessorsVerdict, scopeCellKey, mustSuspend, packagePlans, productivity, packageReadiness, releaseIssue, scopeClashes, splitBlocked, unreasonableDay, type WfConstraint, type ScopeCell } from '../src/work-fronts';
 
 const cable = (n: number): ScopeCell => ({ workItemId: 'wi-cable', componentId: 'pull', key: `C${n}` });
 
@@ -108,5 +108,15 @@ describe('WF-1b readiness from other modules', () => {
     expect(predecessorsVerdict(['a', 'b'], acts)).toMatchObject({ state: 'red', detail: [{ ok: true }, { key: 'A20', reason: 'blocked-by:A15' }] });
     expect(predecessorsVerdict([], acts)).toMatchObject({ state: 'red', detail: [{ reason: 'no-activity' }] });
     expect(predecessorsVerdict(['zz'], acts).state).toBe('red');
+  });
+  it('quality hold points: panels on T-1/T-2 wait for purlins (a hold point) accepted on the same table; posts (no hold) do not count; a cell of the first part waits for nothing', () => {
+    const parts = [{ id: 'post', code: 'PST', holdPoint: false }, { id: 'purl', code: 'PRL', holdPoint: true }, { id: 'pnl', code: 'PNL', holdPoint: false }];
+    const acc = new Set(['purl|t1', 'post|t2']);
+    const v = holdPointsVerdict([{ componentId: 'pnl', placeId: 't1', code: 'T-1' }, { componentId: 'pnl', placeId: 't2', code: 'T-2' }], parts, acc);
+    expect(v).toEqual({ state: 'red', detail: [{ key: 'T-1', ok: true, reason: null }, { key: 'T-2', ok: false, reason: 'hold:PRL' }] });
+    expect(holdPointsVerdict([{ componentId: 'pnl', placeId: 't1', code: 'T-1' }], parts, acc).state).toBe('green');
+    expect(holdPointsVerdict([{ componentId: 'purl', placeId: 't3', code: 'T-3' }, { componentId: null, placeId: 't3', code: 'T-3' }], parts, acc)).toEqual({ state: 'green', detail: [] });
+    const two = [{ id: 'a', code: 'A', holdPoint: true }, { id: 'b', code: 'B', holdPoint: true }, { id: 'c', code: 'C', holdPoint: false }];
+    expect(holdPointsVerdict([{ componentId: 'c', placeId: 'x', code: 'X' }], two, new Set(['b|x'])).detail[0]!.reason).toBe('hold:A');
   });
 });

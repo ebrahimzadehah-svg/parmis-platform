@@ -695,8 +695,8 @@ export const en = {
     states: { draft: 'Draft', submitted: 'Submitted', approved: 'Approved', rejected: 'Rejected', 'in-approval': 'In approval', returned: 'Returned', cancelled: 'Cancelled', closed: 'Closed' },
   },
   wf: {
-    fromEngineering: 'from engineering', fromSchedule: 'from the schedule', ok: 'ready',
-    reasons: { blockedBy: 'waits for {a}', missing: 'not found', 'not-issued': 'not issued yet', 'not-for-construction': 'not issued for construction', 'awaiting-client': 'waiting for the client', 'client-rejected': 'refused by the client', 'not-usable': 'not usable', 'no-activity': 'its works name no schedule activity', 'source-off': 'the module is off' },
+    fromQuality: 'from quality', readFrom: 'Read from', byHand: 'Confirmed by hand', readFromQuality: 'Read from quality (hold points of the earlier parts accepted on these cells)', fromEngineering: 'from engineering', fromSchedule: 'from the schedule', ok: 'ready',
+    reasons: { hold: 'waits for {p} accepted', blockedBy: 'waits for {a}', missing: 'not found', 'not-issued': 'not issued yet', 'not-for-construction': 'not issued for construction', 'awaiting-client': 'waiting for the client', 'client-rejected': 'refused by the client', 'not-usable': 'not usable', 'no-activity': 'its works name no schedule activity', 'source-off': 'the module is off' },
     sourceHelp: 'Read from the module by itself, every hour: it is never confirmed by hand.', readFromEngineering: 'Read from engineering (drawings usable for construction)', readFromSchedule: 'Read from the schedule (prior activities finished)',
     drawingNumbers: 'Drawing numbers', drawingNumbersHint: '{n} drawings; separate with commas',
     tab: 'Work fronts', kpi: { riskPending: 'Risks to decide', suspended: 'Suspended', late: 'Late constraints', atRisk: 'Released at risk', ppc: 'Packages done last week (PPC)', ppcSub: 'week of {d} · {r}', ppcNone: 'no week ended yet' },

@@ -9,7 +9,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { autoResume, crewCapacity, drawingsVerdict, predecessorsVerdict, type WfSourceVerdict, crewLoad, isMet, localDay, manualState, mustSuspend, packagePlans, packageReadiness, ppc, releaseIssue, RNC_REASONS, type RncReason, type WeeklyPlan, scopeCellKey, splitBlocked, type ScopeCell, type WfConstraint, type WfConstraintKind } from '@pax/domain';
+import { autoResume, crewCapacity, drawingsVerdict, holdPointsVerdict, predecessorsVerdict, type WfSourceVerdict, crewLoad, isMet, localDay, manualState, mustSuspend, packagePlans, packageReadiness, ppc, releaseIssue, RNC_REASONS, type RncReason, type WeeklyPlan, scopeCellKey, splitBlocked, type ScopeCell, type WfConstraint, type WfConstraintKind } from '@pax/domain';
 import { hasEntitlement, systemContext, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -18,7 +18,7 @@ import { AuthzService, CompanyService } from '../../company-core/public-api';
 import { NumberingService } from '../../numbering/public-api';
 import { EngineeringService } from '../../engineering/public-api';
 import { PlatformService } from '../../platform/public-api';
-import { PackagePlanRegistry, ScheduleService } from '../../project-controls/public-api';
+import { PackagePlanRegistry, ProgressCellRegistry, ScheduleService } from '../../project-controls/public-api';
 import { SiteService, type ReportPackage } from './site.service';
 
 type Row = Record<string, any>;
@@ -48,6 +48,7 @@ export class WorkFrontsService {
     @Inject(EngineeringService) private readonly engineering: EngineeringService,
     @Inject(ScheduleService) private readonly schedule: ScheduleService,
     @Inject(PackagePlanRegistry) plans: PackagePlanRegistry,
+    @Inject(ProgressCellRegistry) private readonly cellsReg: ProgressCellRegistry,
   ) {
     /* WF-1c: the weekly plan of project controls reads the packages as commitments (PPC on the package) through here */
     plans.register({ packagePlans: (db, p, le) => this.packagePlansOf(db, p, le) });
@@ -77,9 +78,23 @@ export class WorkFrontsService {
     return packagePlans(rows.map((r) => ({ id: fromBin(r.id), weekStart: day(r.week_start)!, closedOn: r.closed_at ? day(r.closed_at) : null, complete: Boolean(r.closed_complete), missReason: (RNC_REASONS as readonly string[]).includes(r.miss_reason) ? r.miss_reason as RncReason : null })), T);
   }
   /* WF-1b: which sources the company has (each module stays optional: without it the constraint is manual) */
-  private async sources(ctx: RequestContext): Promise<{ eng: boolean; sched: boolean }> {
+  private async sources(ctx: RequestContext): Promise<{ eng: boolean; sched: boolean; qc: boolean }> {
     const snap = ctx.tenantId ? await this.platform.snapshot(ctx.tenantId) : null;
-    return { eng: !!snap && hasEntitlement(snap, 'engineering'), sched: !!snap && hasEntitlement(snap, 'project-controls') };
+    /* quality's accepted cells come through project controls' registry, which quality fills (quality injects site) */
+    return { eng: !!snap && hasEntitlement(snap, 'engineering'), sched: !!snap && hasEntitlement(snap, 'project-controls'), qc: !!snap && hasEntitlement(snap, 'quality') && !!this.cellsReg.quality };
+  }
+  /* WF-1 quality: the package's cells against the hold points of the earlier parts of their works */
+  private async holdVerdict(db: Kysely<any>, projectId: string, p: Row): Promise<WfSourceVerdict> {
+    const rows = await this.cells(db, p.id);
+    const detail: WfSourceVerdict['detail'] = [];
+    for (const w of [...new Set(rows.map((r) => fromBin(r.work_item_id)))]) {
+      const m = await this.site.measureOf(db, projectId, w);
+      if (!m) continue;
+      const acc = await this.cellsReg.quality!.acceptedCellsOf(db, projectId, w);
+      const mine = rows.filter((r) => fromBin(r.work_item_id) === w).map((r) => ({ componentId: r.component_id ? fromBin(r.component_id) : null, placeId: String(r.cell_key).split('|').slice(2).join('|'), code: r.place_key as string }));
+      detail.push(...holdPointsVerdict(mine, m.components, acc).detail);
+    }
+    return { state: detail.every((d) => d.ok) ? 'green' : 'red', detail };
   }
   private db(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
   private me(ctx: RequestContext): string { if (ctx.actor.kind !== 'user') throw denied('Packages are planned by people'); return ctx.actor.userId; }
@@ -194,6 +209,7 @@ export class WorkFrontsService {
   }
   /* WF-1b automation: works linked to schedule activities give the package its prior-work constraint by themselves, once */
   private async autoPredecessor(ctx: RequestContext, db: Kysely<any>, p: Row, me: string) {
+    await this.autoHold(ctx, db, p, me);
     if (!(await this.sources(ctx)).sched) return;
     const linked = await db.selectFrom('site_package_cells as c').innerJoin('site_work_items as w', 'w.id', 'c.work_item_id').select('c.id').where('c.package_id', '=', p.id).where('w.activity_id', 'is not', null).limit(1).execute();
     const has = await db.selectFrom('site_package_constraints').select('id').where('package_id', '=', p.id).where('source', '=', 'sched').limit(1).execute();
@@ -203,8 +219,27 @@ export class WorkFrontsService {
     await this.evaluate(ctx, fromBin(p.project_id), [fromBin(p.id)]);
   }
 
+  /* WF-1 automation (quality): a scope with a part after a hold point of its work gets "hold points accepted", once */
+  private async autoHold(ctx: RequestContext, db: Kysely<any>, p: Row, me: string) {
+    if (!(await this.sources(ctx)).qc) return;
+    const has = await db.selectFrom('site_package_constraints').select('id').where('package_id', '=', p.id).where('source', '=', 'qc').limit(1).execute();
+    if (has.length) return;
+    const rows = await this.cells(db, p.id);
+    let after = false;
+    for (const w of [...new Set(rows.map((r) => fromBin(r.work_item_id)))]) {
+      const m = await this.site.measureOf(db, fromBin(p.project_id), w);
+      if (!m) continue;
+      const used = new Set(rows.filter((r) => fromBin(r.work_item_id) === w && r.component_id).map((r) => fromBin(r.component_id)));
+      if (m.components.some((c, i) => used.has(c.id) && m.components.slice(0, i).some((x) => x.holdPoint))) { after = true; break; }
+    }
+    if (!after) return;
+    await db.insertInto('site_package_constraints').values({ id: toBin(uuidv7()), package_id: p.id, kind: 'predecessor', title: 'Hold points of the earlier parts accepted', source: 'qc', source_ref: null, mandatory: true, always_blocking: false, state: 'red', confirmed: false, lead_days: null, valid_until: null, owner_user_id: null, cells: null, created_by: toBin(me), updated_by: toBin(me) }).execute();
+    await this.audit.record(db, ctx, { action: 'site.workfront.constraint-added', objectModule: 'site', objectType: 'work-package', objectId: fromBin(p.id), changes: { kind: 'predecessor', source: 'qc', auto: true } });
+    await this.evaluate(ctx, fromBin(p.project_id), [fromBin(p.id)]);
+  }
+
   /* ---------------------------------------------------------------- readiness */
-  async addConstraint(ctx: RequestContext, packageId: string, b: { kind: WfConstraintKind; title: string; mandatory?: boolean; alwaysBlocking?: boolean; leadDays?: number | null; validUntil?: string | null; ownerUserId?: string | null; cells?: string[] | null; source?: 'manual' | 'eng' | 'sched'; documents?: string[] | null }) {
+  async addConstraint(ctx: RequestContext, packageId: string, b: { kind: WfConstraintKind; title: string; mandatory?: boolean; alwaysBlocking?: boolean; leadDays?: number | null; validUntil?: string | null; ownerUserId?: string | null; cells?: string[] | null; source?: 'manual' | 'eng' | 'sched' | 'qc'; documents?: string[] | null }) {
     const db0 = this.db(ctx);
     const p = await this.pkg(db0, packageId);
     await this.needRight(ctx, fromBin(p.project_id), 'plan');
@@ -217,6 +252,7 @@ export class WorkFrontsService {
       const has = await this.sources(ctx);
       if (source === 'eng' && (b.kind !== 'drawings' || !has.eng)) throw invalid('source', 'unavailable', 'Drawings are read from engineering when the company has it');
       if (source === 'sched' && (b.kind !== 'predecessor' || !has.sched)) throw invalid('source', 'unavailable', 'Prior work is read from the schedule when the company has it');
+      if (source === 'qc' && (b.kind !== 'predecessor' || !has.qc)) throw invalid('source', 'unavailable', 'Hold points are read from quality when the company has it');
       if (source === 'eng' && !(b.documents ?? []).some((x) => x.trim())) throw invalid('documents', 'required', 'Name the drawings by their numbers');
     }
     const id = uuidv7();
@@ -268,13 +304,17 @@ export class WorkFrontsService {
   }
   /* WF-1b: the state of a sourced constraint now; the facts are read once per project (no permission check: the
      public readers of engineering and the schedule leave it to the caller, who planned or is the system) */
-  private async sourceVerdict(ctx: RequestContext, db: Kysely<any>, projectId: string, p: Row, c: Row, memo: { eng?: Promise<{ number: string; usable: boolean; reason: string | null }[]>; acts?: Promise<{ id: string; code: string; ready: boolean; blockedBy: string[] }[]>; has?: Promise<{ eng: boolean; sched: boolean }> }): Promise<WfSourceVerdict> {
+  private async sourceVerdict(ctx: RequestContext, db: Kysely<any>, projectId: string, p: Row, c: Row, memo: { eng?: Promise<{ number: string; usable: boolean; reason: string | null }[]>; acts?: Promise<{ id: string; code: string; ready: boolean; blockedBy: string[] }[]>; has?: Promise<{ eng: boolean; sched: boolean; qc: boolean }> }): Promise<WfSourceVerdict> {
     memo.has ??= this.sources(ctx);
     const has = await memo.has;
     if (c.source === 'eng') {
       if (!has.eng) return { state: 'red', detail: [{ key: '-', ok: false, reason: 'source-off' }] };
       memo.eng ??= this.engineering.constructionSet(db, projectId);
       return drawingsVerdict(json<string[]>(c.source_ref, []), await memo.eng);
+    }
+    if (c.source === 'qc') {
+      if (!has.qc) return { state: 'red', detail: [{ key: '-', ok: false, reason: 'source-off' }] };
+      return this.holdVerdict(db, projectId, p);
     }
     if (!has.sched) return { state: 'red', detail: [{ key: '-', ok: false, reason: 'source-off' }] };
     memo.acts ??= this.schedule.siteActivities(ctx, projectId);

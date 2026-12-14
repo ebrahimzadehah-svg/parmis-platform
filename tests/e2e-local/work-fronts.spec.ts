@@ -172,3 +172,21 @@ test('WF-1: the daily report offers the cells of released packages in one tap; a
   await places.locator('[data-place="T-4"]').click();
   await expect(places.locator('[data-suspended-cells]')).toHaveCount(0);
 });
+
+test('WF-1 quality: prior work read from quality shows the cells whose hold point (tray) is not accepted; it has no confirm button', async ({ page }) => {
+  await page.goto('/?lang=en#/wp/wp-1');
+  await page.locator('[data-add-constraint]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Kind').selectOption('predecessor');
+  await expect(dlg.locator('[data-pred-source]')).toBeVisible();
+  await dlg.getByLabel('Read from').selectOption('qc');
+  await dlg.getByLabel('What must be ready').fill('Tray inspected before pulling');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  const row = page.locator('[data-constraint="predecessor"]');
+  await expect(row.locator('[data-source="qc"]')).toHaveText('from quality');
+  await expect(row.locator('[data-detail] li')).toHaveCount(20);
+  await expect(row.locator('[data-detail] li.text-danger')).toHaveCount(10);
+  await expect(row.locator('[data-detail]')).toContainText('C11 · waits for TRY accepted');
+  await expect(row.locator('[data-confirm-constraint]')).toHaveCount(0);
+  await expect(page.locator('[data-release]')).toBeDisabled();
+});

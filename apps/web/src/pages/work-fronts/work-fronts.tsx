@@ -22,7 +22,7 @@ interface Pkg { id: string; projectId?: string; code: string; title: string; dis
 interface Board { crews: Crew[]; packages: Pkg[]; kpi: { ppc: { last: number | null; lastWeek: string | null; average: number | null; reasons: { reason: RncReason; count: number }[] }; atRisk: number; suspended: number; lateConstraints: number; riskPending: number }; today: string; can: { plan: boolean; risk: boolean } }
 interface Constraint { id: string; kind: string; title: string; source: string; documents?: string[] | null; mandatory: boolean; alwaysBlocking: boolean; state: string; evidence: { reference?: string | null; detail?: { key: string; ok: boolean; reason: string | null }[] } | null; validUntil: string | null; due: string; late: boolean; version: number }
 interface PrintFacts { project: { code: string; name: string; legalEntityId: string }; crew: { code: string; name: string; members: number } | null; works: { id: string; number: string; title: string; unit: string }[]; releasedAt: string | null }
-interface Card { package: Pkg & { riskReason: string | null; riskRequestedBy: string | null }; cells: { id: string; workItemId: string; componentId: string | null; placeKey: string; estMh: number | null }[]; constraints: Constraint[]; ready: boolean; today: string; can: { plan: boolean; risk: boolean }; sources?: { eng: boolean; sched: boolean }; print?: PrintFacts }
+interface Card { package: Pkg & { riskReason: string | null; riskRequestedBy: string | null }; cells: { id: string; workItemId: string; componentId: string | null; placeKey: string; estMh: number | null }[]; constraints: Constraint[]; ready: boolean; today: string; can: { plan: boolean; risk: boolean }; sources?: { eng: boolean; sched: boolean; qc?: boolean }; print?: PrintFacts }
 
 const STATUS_TONE: Record<string, Tone> = { draft: 'neutral', preparing: 'warning', 'risk-pending': 'warning', released: 'success', 'in-progress': 'accent', closed: 'neutral', cancelled: 'neutral' };
 const STATE_TONE: Record<string, Tone> = { green: 'success', pending: 'warning', red: 'danger', 'manual-unconfirmed': 'neutral', 'not-applicable': 'neutral' };
@@ -206,7 +206,7 @@ export function WorkPackagePage({ id }: { id: string }) {
                     <ul className="divide-y divide-line text-sm" data-constraints>{c.constraints.map((k) => (
                       <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2" data-constraint={k.kind} data-constraint-state={k.state}>
                         <span>{k.title}{k.alwaysBlocking && <span className="ms-1 text-2xs text-danger">{W.alwaysBlocking}</span>}
-                          <span className="block text-2xs text-fg-2">{(W.kinds as Record<string, string>)[k.kind] ?? k.kind} · {fill(W.dueBy, { d: fmt.date(k.due) })}{k.late && <span className="ms-1 text-danger">{W.late}</span>}{k.evidence?.reference ? ` · ${k.evidence.reference}` : ''}{k.source !== 'manual' && <span className="ms-1 text-accent" data-source={k.source}>{k.source === 'eng' ? W.fromEngineering : W.fromSchedule}</span>}{k.validUntil ? ` · ${fill(W.validUntilD, { d: fmt.date(k.validUntil) })}` : ''}</span></span>
+                          <span className="block text-2xs text-fg-2">{(W.kinds as Record<string, string>)[k.kind] ?? k.kind} · {fill(W.dueBy, { d: fmt.date(k.due) })}{k.late && <span className="ms-1 text-danger">{W.late}</span>}{k.evidence?.reference ? ` · ${k.evidence.reference}` : ''}{k.source !== 'manual' && <span className="ms-1 text-accent" data-source={k.source}>{sourceLabel(W, k.source)}</span>}{k.validUntil ? ` · ${fill(W.validUntilD, { d: fmt.date(k.validUntil) })}` : ''}</span></span>
                         {k.source !== 'manual' && (k.evidence?.detail?.length ?? 0) > 0 && <ul className="basis-full text-2xs" data-detail>{k.evidence!.detail!.map((d) => <li key={d.key} className={d.ok ? 'text-fg-2' : 'text-danger'}><bdi dir="ltr">{d.key}</bdi> · {d.ok ? W.ok : reasonText(W, d.reason)}</li>)}</ul>}
                         <span className="flex items-center gap-1"><Badge tone={STATE_TONE[k.state] ?? 'neutral'}>{(W.states as Record<string, string>)[k.state] ?? k.state}</Badge>{c.can.plan && k.source === 'manual' && <Button size="sm" variant="ghost" onClick={() => setDlg({ confirm: k })} data-confirm-constraint>{W.confirm}</Button>}</span>
                       </li>))}</ul>
@@ -214,7 +214,7 @@ export function WorkPackagePage({ id }: { id: string }) {
                 </Panel>
               </div>
               {dlg === 'scope' && <ScopeDialog card={c} onClose={() => setDlg(null)} />}
-              {dlg === 'constraint' && <ConstraintDialog packageId={p.id} projectId={p.projectId ?? ''} sources={c.sources ?? { eng: false, sched: false }} onClose={() => setDlg(null)} />}
+              {dlg === 'constraint' && <ConstraintDialog packageId={p.id} projectId={p.projectId ?? ''} sources={c.sources ?? { eng: false, sched: false, qc: false }} onClose={() => setDlg(null)} />}
               {dlg === 'risk' && <ReasonDialog title={W.atRiskRelease} label={W.riskReason} min={20} hint={W.riskHint} onClose={() => setDlg(null)} onSubmit={(reason) => act('risk', { reason, expectedVersion: v })} />}
               {dlg === 'refuse' && <ReasonDialog title={W.refuseRisk} label={W.refuseReason} min={10} onClose={() => setDlg(null)} onSubmit={(reason) => act('risk/decide', { approve: false, reason, expectedVersion: v })} />}
               {dlg === 'close' && <CloseDialog p={p} onClose={() => setDlg(null)} />}
@@ -261,7 +261,7 @@ function PackageSheet({ c, f }: { c: Card; f: PrintFacts }) {
         <table className="w-full border-collapse text-[10.5px]" data-sheet-readiness>
           <tbody>{c.constraints.map((k) => (
             <tr key={k.id} className="[&>td]:border [&>td]:border-black/40 [&>td]:px-1.5 [&>td]:py-0.5"><td>{(W.kinds as Record<string, string>)[k.kind] ?? k.kind}</td><td>{k.title}{k.documents?.length ? <> (<bdi dir="ltr">{k.documents.join(', ')}</bdi>)</> : null}</td>
-              <td>{k.source === 'eng' ? W.fromEngineering : k.source === 'sched' ? W.fromSchedule : ''}</td><td>{(W.states as Record<string, string>)[k.state] ?? k.state}</td><td dir="ltr">{(k.evidence?.reference as string | null | undefined) ?? ''}</td></tr>))}</tbody>
+              <td>{k.source === 'manual' ? '' : sourceLabel(W, k.source)}</td><td>{(W.states as Record<string, string>)[k.state] ?? k.state}</td><td dir="ltr">{(k.evidence?.reference as string | null | undefined) ?? ''}</td></tr>))}</tbody>
         </table>
       </PrintSection>
       <PrintSignatures boxes={[{ key: 'planner', title: W.sheetIssuedBy, name: '', date: '' }, { key: 'foreman', title: W.sheetForeman, name: '', date: '' }, { key: 'closed', title: W.sheetClosedBy, name: '', date: '' }]} />
@@ -287,26 +287,33 @@ function ScopeDialog({ card, onClose }: { card: Card; onClose: () => void }) {
   );
 }
 /* the reason a sourced item is not ready, in words (WF-1b) */
+const sourceLabel = (W: ReturnType<typeof useT>['t']['wf'], s: string) => (s === 'eng' ? W.fromEngineering : s === 'qc' ? W.fromQuality : W.fromSchedule);
 function reasonText(W: ReturnType<typeof useT>['t']['wf'], r: string | null): string {
   if (!r) return '';
   if (r.startsWith('blocked-by:')) return fill(W.reasons.blockedBy, { a: r.slice(11) });
+  if (r.startsWith('hold:')) return fill(W.reasons.hold, { p: r.slice(5) });
   return (W.reasons as Record<string, string>)[r] ?? r;
 }
-function ConstraintDialog({ packageId, projectId, sources, onClose }: { packageId: string; projectId: string; sources: { eng: boolean; sched: boolean }; onClose: () => void }) {
+function ConstraintDialog({ packageId, projectId, sources, onClose }: { packageId: string; projectId: string; sources: { eng: boolean; sched: boolean; qc?: boolean }; onClose: () => void }) {
   const { t } = useT();
   const W = t.wf;
   const [kind, setKind] = useState<string>('drawings'); const [title, setTitle] = useState(''); const [always, setAlways] = useState(false);
   const [fromSource, setFromSource] = useState(true); const [docs, setDocs] = useState('');
-  const canSource = (kind === 'drawings' && sources.eng) || (kind === 'predecessor' && sources.sched);
-  const sourced = canSource && fromSource;
+  /* a prior-work item is read from the schedule (activities finished) or from quality (hold points accepted) */
+  const predSources = [...(sources.sched ? ['sched'] : []), ...(sources.qc ? ['qc'] : [])] as ('sched' | 'qc')[];
+  const [pred, setPred] = useState<'manual' | 'sched' | 'qc'>(predSources[0] ?? 'manual');
+  const canSource = (kind === 'drawings' && sources.eng) || (kind === 'predecessor' && predSources.length > 0);
+  const sourced = kind === 'predecessor' ? canSource && pred !== 'manual' : canSource && fromSource;
   const list = useResource((signal) => (kind === 'drawings' && sources.eng ? api<{ items: { number: string; title: string; usable: boolean }[] }>('GET', `/site/projects/${projectId}/work-fronts/documents`, { signal }) : Promise.resolve({ items: [] })), [projectId, kind, sources.eng], ['workfronts']);
   const numbers = docs.split(/[,،\s]+/).filter(Boolean);
   return (
     <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={W.addConstraint} description={sourced ? W.sourceHelp : W.constraintHelp} submitLabel={t.common.save} canSubmit={title.trim().length >= 3 && (!sourced || kind !== 'drawings' || numbers.length > 0)}
-      onSubmit={async () => { await api('POST', `/site/work-packages/${packageId}/constraints`, { body: { kind, title: title.trim(), alwaysBlocking: always, source: sourced ? (kind === 'drawings' ? 'eng' : 'sched') : 'manual', documents: sourced && kind === 'drawings' ? numbers : null } }); invalidate('workfronts'); }}>
+      onSubmit={async () => { await api('POST', `/site/work-packages/${packageId}/constraints`, { body: { kind, title: title.trim(), alwaysBlocking: always, source: sourced ? (kind === 'drawings' ? 'eng' : pred) : 'manual', documents: sourced && kind === 'drawings' ? numbers : null } }); invalidate('workfronts'); }}>
       <SelectField label={W.kind} value={kind} onChange={setKind} options={KINDS.map((k) => ({ value: k, label: (W.kinds as Record<string, string>)[k] }))} />
       <TextField label={W.what} value={title} onChange={setTitle} maxLength={200} />
-      {canSource && <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={fromSource} onChange={(e) => setFromSource(e.target.checked)} data-from-source /><span>{kind === 'drawings' ? W.readFromEngineering : W.readFromSchedule}</span></label>}
+      {canSource && kind === 'drawings' && <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={fromSource} onChange={(e) => setFromSource(e.target.checked)} data-from-source /><span>{W.readFromEngineering}</span></label>}
+      {canSource && kind === 'predecessor' && <div data-pred-source><SelectField label={W.readFrom} value={pred} onChange={(v) => setPred(v as 'manual' | 'sched' | 'qc')}
+        options={[...predSources.map((x) => ({ value: x, label: x === 'qc' ? W.readFromQuality : W.readFromSchedule })), { value: 'manual', label: W.byHand }]} /></div>}
       {sourced && kind === 'drawings' && <>
         <TextField label={W.drawingNumbers} value={docs} onChange={setDocs} maxLength={2000} dir="ltr" list="wf-docs" hint={fill(W.drawingNumbersHint, { n: String(numbers.length) })} />
         <datalist id="wf-docs">{(list.data?.items ?? []).map((d) => <option key={d.number} value={d.number}>{d.title}</option>)}</datalist>

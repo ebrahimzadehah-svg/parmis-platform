@@ -6236,7 +6236,7 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
    (UW-03/10), release blocked or at risk with a second person and never for an always-blocking constraint (UW-11), auto
    suspension and resumption (UW-12), the crew-week above 120% (UW-17), the split of blocked cells (9.7) */
 async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
-  const keys = ['site', 'engineering', 'project-controls'];
+  const keys = ['site', 'engineering', 'project-controls', 'quality'];
   const prev = await mig.selectFrom('plat_modules').select(['key', 'availability']).where('key', 'in', keys).execute();
   for (const k of keys) if (!['beta', 'ga'].includes(String(prev.find((p) => p.key === k)?.availability))) await mig.updateTable('plat_modules').set({ availability: 'beta' }).where('key', '=', k).execute();
   const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
@@ -6414,6 +6414,35 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
     record('work fronts (WF-1, daily report): a package being prepared is not offered to the daily report; once released its cells are, by the tag ids the report records',
       !before && r12 === 'ok' && !!g12 && !g12.suspended && g12.workItemId === w3 && g12.places.map((x) => x.id).sort().join() === ['WT-1', 'WT-2'].map((k) => tagIds.get(k)).sort().join(),
       JSON.stringify({ before, r12, g12 }));
+
+    /* WF-1 quality: pulling waits for the tray inspection (a hold point) accepted on the same tag; the package gets the
+       item by itself, red on the tag not yet accepted, green on the accepted one */
+    const { QualityService } = await import('./modules/quality/application/quality.service');
+    const q = app.get(QualityService);
+    for (const u of [admin, to]) await company.assignRole(sys, { membershipId: mid(u), roleKey: 'qc-engineer', scope: { type: 'project', id: pA } as never, reason: 'selftest' }, admin);
+    const w4 = uuidv7(); const cTray = uuidv7(); const cPull = uuidv7();
+    await site.saveItems(ctxOf(sm), pA, { items: [
+      { id: w1, number: 'C-100', title: 'Cable pulling, unit 100', unit: 'm', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w2, number: 'C-200', title: 'Cable pulling, unit 200', unit: 'm', quantity: null, activityId: aWork, weight: 1, unitId: null, active: true },
+      { id: w3, number: 'C-300', title: 'Cable pulling by tag', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w4, number: 'C-400', title: 'Tray and pulling by tag', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+    ] } as never);
+    await site.saveComponents(ctxOf(sm), pA, w4, { trackedBy: 'tag', components: [
+      { id: cTray, code: 'TRY', name: 'Tray', holdPoint: true, seq: 1, active: true }, { id: cPull, code: 'PUL', name: 'Pulling', holdPoint: false, seq: 2, active: true }] });
+    await site.addTags(ctxOf(sm), pA, { workItemId: w4, range: 'WQ-1..WQ-2' });
+    const QW = { projectId: pA };
+    await q.savePlan(ctxOf(admin), QW, { workItemId: w4, points: [{ type: 'H', title: 'Tray inspection' }] } as never);
+    const qp = (await q.plan(ctxOf(admin), QW, `i:${w4}`)).points[0]!.id;
+    const qr = await q.request(ctxOf(to), QW, { workItemId: w4, pointIds: [qp], componentId: cTray, tags: ['WQ-1'] } as never);
+    await q.result(ctxOf(admin), qr.id, { result: 'accepted' } as never);
+    const p13 = await wf.createPackage(ctxOf(to), pA, { title: 'Pulling after tray', crewId: crew.id, weekStart: T });
+    await wf.setScope(ctxOf(to), p13.id, { cells: ['WQ-1', 'WQ-2'].map((k) => ({ workItemId: w4, componentId: cPull, placeKey: k })), expectedVersion: 1 });
+    const k13 = (await wf.card(ctxOf(to), p13.id)).constraints.find((x) => x.source === 'qc');
+    const r13 = await slug(wf.release(ctxOf(to), p13.id, await ver(p13.id)));
+    const det = JSON.stringify(k13?.evidence ?? null);
+    record('work fronts (WF-1 quality): a part after a hold point gives its package "hold points accepted" by itself, read from quality: the tag whose tray is accepted is ready, the other waits for TRY; the package is not released',
+      !!k13 && k13.state === 'red' && det.includes('"key":"WQ-1","ok":true') && det.includes('"key":"WQ-2","ok":false,"reason":"hold:TRY"') && r13 === 'not-ready',
+      JSON.stringify({ k13: k13?.state, ev: k13?.evidence, r13 }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }
