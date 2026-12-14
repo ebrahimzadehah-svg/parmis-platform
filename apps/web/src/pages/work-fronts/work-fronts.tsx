@@ -3,7 +3,7 @@
    readiness with evidence, release, at risk, split, suspension, close). Moves go through the "Move to…" menu, which works
    with a mouse, a keyboard and touch (UW-09). The server decides every rule (@pax/domain work-fronts.ts). */
 import { useState } from 'react';
-import { AlertTriangle, CalendarRange, Plus, ShieldAlert, Split, Users } from 'lucide-react';
+import { AlertTriangle, CalendarRange, Plus, Printer, ShieldAlert, Split, Users } from 'lucide-react';
 import { Badge, Button, CaseHero, EmptyState, KpiTile, Panel, ProgressBar, type Tone } from '@pax/ui';
 import { expandTagRange, RNC_REASONS, type RncReason } from '@pax/domain';
 import { api } from '@/lib/api';
@@ -11,6 +11,8 @@ import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
 import { navigate } from '@/lib/router';
 import { FormDialog, SelectField, TextField } from '@/lib/ui';
+import { PrintDocument, PrintSection, PrintSignatures } from '@/lib/print';
+import { QrCode } from '@/lib/qr';
 import { Shell } from '@/shell/shell';
 import { Loaded } from '../common';
 import { useSite } from '../site/site';
@@ -19,7 +21,8 @@ interface Crew { id: string; code: string; name: string; discipline: string | nu
 interface Pkg { id: string; projectId?: string; code: string; title: string; discipline: string | null; crewId: string | null; weekStart: string | null; status: string; suspended: boolean; suspendedReason: string | null; atRisk: boolean; estMh: number | null; rev: number; version: number; cells?: number; ready?: boolean; openConstraints?: number; lateConstraints?: number }
 interface Board { crews: Crew[]; packages: Pkg[]; kpi: { ppc: { last: number | null; lastWeek: string | null; average: number | null; reasons: { reason: RncReason; count: number }[] }; atRisk: number; suspended: number; lateConstraints: number; riskPending: number }; today: string; can: { plan: boolean; risk: boolean } }
 interface Constraint { id: string; kind: string; title: string; source: string; documents?: string[] | null; mandatory: boolean; alwaysBlocking: boolean; state: string; evidence: { reference?: string | null; detail?: { key: string; ok: boolean; reason: string | null }[] } | null; validUntil: string | null; due: string; late: boolean; version: number }
-interface Card { package: Pkg & { riskReason: string | null; riskRequestedBy: string | null }; cells: { id: string; workItemId: string; componentId: string | null; placeKey: string; estMh: number | null }[]; constraints: Constraint[]; ready: boolean; today: string; can: { plan: boolean; risk: boolean }; sources?: { eng: boolean; sched: boolean } }
+interface PrintFacts { project: { code: string; name: string; legalEntityId: string }; crew: { code: string; name: string; members: number } | null; works: { id: string; number: string; title: string; unit: string }[]; releasedAt: string | null }
+interface Card { package: Pkg & { riskReason: string | null; riskRequestedBy: string | null }; cells: { id: string; workItemId: string; componentId: string | null; placeKey: string; estMh: number | null }[]; constraints: Constraint[]; ready: boolean; today: string; can: { plan: boolean; risk: boolean }; sources?: { eng: boolean; sched: boolean }; print?: PrintFacts }
 
 const STATUS_TONE: Record<string, Tone> = { draft: 'neutral', preparing: 'warning', 'risk-pending': 'warning', released: 'success', 'in-progress': 'accent', closed: 'neutral', cancelled: 'neutral' };
 const STATE_TONE: Record<string, Tone> = { green: 'success', pending: 'warning', red: 'danger', 'manual-unconfirmed': 'neutral', 'not-applicable': 'neutral' };
@@ -181,7 +184,7 @@ export function WorkPackagePage({ id }: { id: string }) {
             <>
               <CaseHero reference={<bdi dir="ltr">{p.code}</bdi>} kicker={fill(W.revN, { n: fmt.num(p.rev) })} title={p.title}
                 chips={<span className="flex flex-wrap gap-1" data-status={p.status}><Badge tone={STATUS_TONE[p.status] ?? 'neutral'}>{(W.statuses as Record<string, string>)[p.status] ?? p.status}</Badge>{p.suspended && <Badge tone="danger">{W.suspended}</Badge>}{p.atRisk && <Badge tone="warning">{W.atRisk}</Badge>}</span>}
-                actions={c.can.plan && <div className="flex flex-wrap gap-2">
+                actions={<div className="flex flex-wrap gap-2 print:hidden">{c.can.plan && <>
                   {p.status === 'preparing' && <Button size="sm" disabled={!c.ready} onClick={() => act('release', { expectedVersion: v })} data-release>{c.ready ? W.release : fill(W.releaseN, { n: String(c.constraints.filter((x) => x.mandatory && x.state !== 'green' && x.state !== 'not-applicable').length) })}</Button>}
                   {p.status === 'preparing' && !c.ready && <Button size="sm" variant="secondary" onClick={() => setDlg('risk')} data-risk><ShieldAlert className="size-3.5" />{W.atRiskRelease}</Button>}
                   {p.status === 'preparing' && !c.ready && <Button size="sm" variant="ghost" onClick={() => act('split', { expectedVersion: v })} data-split><Split className="size-3.5" />{W.split}</Button>}
@@ -189,7 +192,7 @@ export function WorkPackagePage({ id }: { id: string }) {
                   {p.status === 'risk-pending' && c.can.risk && <Button size="sm" variant="ghost" onClick={() => setDlg('refuse')} data-refuse-risk>{W.refuseRisk}</Button>}
                   {p.suspended && <Button size="sm" onClick={() => act('resume', { expectedVersion: v })} data-resume>{W.resume}</Button>}
                   {['released', 'in-progress'].includes(p.status) && <Button size="sm" variant="secondary" onClick={() => setDlg('close')} data-close-carry>{W.closeCarry}</Button>}
-                </div>} />
+                </>}<Button size="sm" variant="ghost" onClick={() => window.print()} data-print-package><Printer className="size-3.5" />{W.printPackage}</Button></div>} />
               {p.suspended && <p role="alert" className="mt-3 flex items-start gap-2 rounded-xl border border-danger bg-danger/10 px-4 py-3 text-sm" data-suspended-banner><AlertTriangle className="mt-0.5 size-4 text-danger" /><span>{fill(W.suspendedBanner, { r: p.suspendedReason ?? '' })}</span></p>}
               {p.status === 'risk-pending' && <p className="mt-3 rounded-xl bg-warning/10 px-4 py-3 text-sm" data-risk-pending>{fill(W.riskPending, { r: p.riskReason ?? '' })}</p>}
               <div className="mt-4 grid gap-4 lg:grid-cols-2">
@@ -215,12 +218,54 @@ export function WorkPackagePage({ id }: { id: string }) {
               {dlg === 'risk' && <ReasonDialog title={W.atRiskRelease} label={W.riskReason} min={20} hint={W.riskHint} onClose={() => setDlg(null)} onSubmit={(reason) => act('risk', { reason, expectedVersion: v })} />}
               {dlg === 'refuse' && <ReasonDialog title={W.refuseRisk} label={W.refuseReason} min={10} onClose={() => setDlg(null)} onSubmit={(reason) => act('risk/decide', { approve: false, reason, expectedVersion: v })} />}
               {dlg === 'close' && <CloseDialog p={p} onClose={() => setDlg(null)} />}
+              {c.print && <PackageSheet c={c} f={c.print} />}
               {dlg && typeof dlg === 'object' && <ConfirmDialog k={dlg.confirm} onClose={() => setDlg(null)} />}
             </>
           );
         }}</Loaded>
       </section>
     </Shell>
+  );
+}
+
+/* E15 (§10): the work sheet of the package on A4 for the foreman: scope by work with a tick column, the readiness with
+   each item's source and evidence, the QR of the card, and the signatures. A package not released prints as such
+   ("not released: not for work"), so a sheet on site always says whether the work may start. */
+function PackageSheet({ c, f }: { c: Card; f: PrintFacts }) {
+  const { t, fmt } = useT();
+  const W = t.wf;
+  const p = c.package;
+  const released = ['released', 'in-progress'].includes(p.status);
+  const url = `${window.location.origin}${window.location.pathname}#/wp/${p.id}`;
+  return (
+    <PrintDocument title={W.sheetTitle} subtitle={`${f.project.code} — ${f.project.name}`} entityId={f.project.legalEntityId} reference={`${p.code} · ${fill(W.revN, { n: fmt.num(p.rev) })}`}
+      meta={[{ label: W.sheetPackage, value: p.code, ltr: true }, { label: W.sheetRev, value: fmt.num(p.rev) }, { label: W.week, value: p.weekStart ? fmt.date(p.weekStart) : null },
+        { label: W.crew, value: f.crew ? `${f.crew.code} · ${f.crew.name} (${fmt.num(f.crew.members)})` : null }, { label: W.sheetMh, value: p.estMh ? fmt.qty(p.estMh) : null },
+        { label: W.sheetReleased, value: f.releasedAt && released ? fmt.dateTime(f.releasedAt) : null }]}>
+      <div className="pax-keep mb-3 flex items-start justify-between gap-4" data-sheet-state={released ? 'released' : 'not-released'}>
+        <div>
+          <div className="text-[14px] font-bold">{p.title}</div>
+          <div className={released ? 'mt-1 text-[11px]' : 'mt-1 inline-block border-2 border-black px-2 py-0.5 text-[12px] font-bold'}>{released ? (p.atRisk ? W.sheetAtRisk : W.sheetReleasedNote) : W.sheetNotReleased}</div>
+          {p.suspended && <div className="mt-1 inline-block border-2 border-black px-2 py-0.5 text-[12px] font-bold">{fill(W.suspendedBanner, { r: p.suspendedReason ?? '' })}</div>}
+        </div>
+        <figure className="flex flex-col items-center text-[9px]"><QrCode value={url} size={84} label={W.sheetQr} /><figcaption>{W.sheetQr}</figcaption></figure>
+      </div>
+      <PrintSection title={fill(W.scopeN, { n: fmt.num(c.cells.length) })}>
+        <table className="w-full border-collapse text-[10.5px]" data-sheet-scope>
+          <thead><tr className="[&>th]:border [&>th]:border-black/40 [&>th]:px-1.5 [&>th]:py-1 [&>th]:text-start"><th>#</th><th>{W.work}</th><th>{W.sheetPlace}</th><th>{W.sheetMh}</th><th className="w-[22mm]">{W.sheetDone}</th></tr></thead>
+          <tbody>{c.cells.map((x, i) => { const w = f.works.find((y) => y.id === x.workItemId); return (
+            <tr key={x.id} className="[&>td]:border [&>td]:border-black/40 [&>td]:px-1.5 [&>td]:py-0.5"><td>{fmt.num(i + 1)}</td><td>{w ? <><bdi dir="ltr">{w.number}</bdi> · {w.title}</> : ''}</td><td dir="ltr">{x.placeKey}</td><td>{x.estMh ? fmt.qty(x.estMh) : ''}</td><td /></tr>); })}</tbody>
+        </table>
+      </PrintSection>
+      <PrintSection title={W.sheetReadiness}>
+        <table className="w-full border-collapse text-[10.5px]" data-sheet-readiness>
+          <tbody>{c.constraints.map((k) => (
+            <tr key={k.id} className="[&>td]:border [&>td]:border-black/40 [&>td]:px-1.5 [&>td]:py-0.5"><td>{(W.kinds as Record<string, string>)[k.kind] ?? k.kind}</td><td>{k.title}{k.documents?.length ? <> (<bdi dir="ltr">{k.documents.join(', ')}</bdi>)</> : null}</td>
+              <td>{k.source === 'eng' ? W.fromEngineering : k.source === 'sched' ? W.fromSchedule : ''}</td><td>{(W.states as Record<string, string>)[k.state] ?? k.state}</td><td dir="ltr">{(k.evidence?.reference as string | null | undefined) ?? ''}</td></tr>))}</tbody>
+        </table>
+      </PrintSection>
+      <PrintSignatures boxes={[{ key: 'planner', title: W.sheetIssuedBy, name: '', date: '' }, { key: 'foreman', title: W.sheetForeman, name: '', date: '' }, { key: 'closed', title: W.sheetClosedBy, name: '', date: '' }]} />
+    </PrintDocument>
   );
 }
 

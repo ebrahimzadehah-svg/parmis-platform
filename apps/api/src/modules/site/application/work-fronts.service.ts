@@ -495,6 +495,20 @@ export class WorkFrontsService {
       cells: rows.map((r) => ({ id: fromBin(r.id), workItemId: fromBin(r.work_item_id), componentId: r.component_id ? fromBin(r.component_id) : null, placeKey: r.place_key as string, cellKey: r.cell_key as string, estMh: r.est_mh === null ? null : n(r.est_mh) })),
       constraints: cs.map((c) => { const row = rd.rows.find((x) => x.id === fromBin(c.id))!; return { id: fromBin(c.id), kind: c.kind as string, title: c.title as string, source: c.source as string, documents: json<string[] | null>(c.source_ref, null), mandatory: Boolean(c.mandatory), alwaysBlocking: Boolean(c.always_blocking), state: c.state as string, evidence: json<Record<string, unknown> | null>(c.evidence, null), validUntil: day(c.valid_until), due: row.due, late: row.late, version: Number(c.version) }; }),
       ready: rd.ready, today: T, can: { plan: await s.can('plan'), risk: await s.can('risk') }, sources: await this.sources(ctx),
+      print: await this.printFacts(db, s.p, p, rows),
+    };
+  }
+  /* E15 (§10, the package card's "print"): what the printed work sheet names beside the card: the project and its legal
+     entity (the letterhead), the crew, and each work of the scope by number, title and unit */
+  private async printFacts(db: Kysely<any>, project: { code: string; name: string; legalEntityId: string }, p: Row, rows: Row[]) {
+    const crew = p.crew_id ? await db.selectFrom('site_crews').select(['code', 'name', 'members']).where('id', '=', p.crew_id).executeTakeFirst() as Row | undefined : undefined;
+    const ids = [...new Set(rows.map((r) => fromBin(r.work_item_id)))];
+    const works = ids.length ? await db.selectFrom('site_work_items').select(['id', 'number', 'title', 'measure_unit']).where('id', 'in', ids.map(toBin)).execute() as Row[] : [];
+    return {
+      project: { code: project.code, name: project.name, legalEntityId: project.legalEntityId },
+      crew: crew ? { code: crew.code as string, name: crew.name as string, members: Number(crew.members) } : null,
+      works: works.map((w) => ({ id: fromBin(w.id), number: w.number as string, title: w.title as string, unit: w.measure_unit as string })).sort((a, b) => a.number.localeCompare(b.number)),
+      releasedAt: p.released_at ? `${String(p.released_at instanceof Date ? p.released_at.toISOString() : p.released_at).replace(' ', 'T').replace(/Z?$/, 'Z')}` : null,
     };
   }
   /* WF-1b: the project's drawings with their construction verdict, to pick by number (engineering, when the company has it) */

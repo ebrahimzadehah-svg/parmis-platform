@@ -6381,6 +6381,12 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
       pq.every((x) => x.rel === 'ok') && noReason === 'reason-needed' && !closedA.complete && !!wk && wk.closed && wk.items.length === 2 && wk.items.every((i) => i.done === false)
         && wk.items.map((i) => i.reason).sort().join() === 'materials,other' && kpi.last === 0 && kpi.lastWeek === wPast,
       JSON.stringify({ rel: pq.map((x) => x.rel), noReason, closedA, wk, kpi }));
+
+    /* E15: the printed sheet names the project (its legal entity for the letterhead), the crew and each work of the scope */
+    const pr = (await wf.card(ctxOf(to), p10.id)).print;
+    record('work fronts (E15): the package card gives its printed sheet the project with its legal entity, the crew and the scope\'s works by number',
+      pr.project.legalEntityId.length === 36 && pr.crew?.code === 'C1' && pr.works.length === 1 && pr.works[0]!.number === 'C-200' && pr.releasedAt === null,
+      JSON.stringify(pr));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

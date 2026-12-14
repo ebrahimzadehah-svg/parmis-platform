@@ -127,3 +127,21 @@ test('WF-1c: the board shows last week’s PPC on packages (4 of 5, materials); 
     await expect(page.locator('[data-package-ppc]')).toContainText('Work packages (PPC)');
   } finally { await request.post(api(baseURL, '/__e2e/modules'), { data: { add: [] } }); }
 });
+
+test('E15: the package prints as a work sheet: a released one says so with its scope, readiness and QR; one not released is marked not for work', async ({ page }) => {
+  await page.goto('/?lang=en#/wp/wp-2');
+  const sheet = page.locator('[data-print-document]');
+  await expect(page.locator('[data-print-package]')).toBeVisible();
+  await expect(sheet.locator('[data-sheet-state]')).toHaveAttribute('data-sheet-state', 'released');
+  await expect(sheet).toContainText('Work package sheet');
+  await expect(sheet).toContainText('Released for work');
+  await expect(sheet.locator('[data-sheet-scope] tbody tr').first()).toContainText('EL-310');
+  await expect(sheet.locator('[data-qr]')).toHaveAttribute('data-qr', /#\/wp\/wp-2$/);
+  await page.emulateMedia({ media: 'print' });
+  await expect(sheet).toBeVisible();
+  await page.emulateMedia({ media: 'screen' });
+  await page.goto('/?lang=en#/wp/wp-1');
+  await expect(page.locator('[data-print-document] [data-sheet-state]')).toHaveAttribute('data-sheet-state', 'not-released');
+  await expect(page.locator('[data-print-document]')).toContainText('NOT RELEASED — NOT FOR WORK');
+  await expect(page.locator('[data-print-document] [data-sheet-readiness] tr')).toHaveCount(1);
+});
