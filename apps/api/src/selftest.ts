@@ -6406,6 +6406,14 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
     record('work fronts (ADR-093 one key): a package\'s cells of a work measured by tag are keyed by the tag\'s id (as the daily report\'s done cells), shown by their code; a tag not of the work is refused',
       badTag === 'unknown-place' && c12.map((x) => x.placeKey).sort().join() === 'WT-1,WT-2' && c12.every((x) => x.cellKey === `${w3}|-|${tagIds.get(x.placeKey)}`),
       JSON.stringify({ badTag, c12: c12.map((x) => [x.placeKey, x.cellKey]) }));
+
+    /* WF-1: the daily report's setup offers the cells of released packages only, by the same place ids */
+    const before = (await site.measurementSetup(ctxOf(sm), pA)).packages.some((g) => g.code === p12.code);
+    const r12 = await slug(wf.release(ctxOf(to), p12.id, await ver(p12.id)));
+    const g12 = (await site.measurementSetup(ctxOf(sm), pA)).packages.find((g) => g.code === p12.code);
+    record('work fronts (WF-1, daily report): a package being prepared is not offered to the daily report; once released its cells are, by the tag ids the report records',
+      !before && r12 === 'ok' && !!g12 && !g12.suspended && g12.workItemId === w3 && g12.places.map((x) => x.id).sort().join() === ['WT-1', 'WT-2'].map((k) => tagIds.get(k)).sort().join(),
+      JSON.stringify({ before, r12, g12 }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

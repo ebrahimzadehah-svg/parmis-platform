@@ -44,8 +44,14 @@ function machineHours(raw: unknown): { equipment?: { machineId: string; work: nu
   return lines.length ? { equipment: lines } : {};
 }
 
+/* a released (or suspended) work package's cells of one work and part, offered to the daily report (WF-1) */
+export interface ReportPackage { code: string; title: string; suspended: boolean; workItemId: string; componentId: string | null; places: { id: string; code: string }[] }
+
 @Injectable()
 export class SiteService {
+  /* WF-1 (WORK-FRONTS.md §2, "a package limits the daily report's suggestion"): work fronts fills this with the cells of
+     the project's released packages, so the report offers them first and warns on a suspended one. Site alone: none. */
+  packageCells: ((db: Kysely<any>, projectId: string) => Promise<ReportPackage[]>) | null = null;
   constructor(
     @Inject(Database) private readonly database: Database,
     @Inject(AuthzService) private readonly authz: AuthzService,
@@ -318,6 +324,7 @@ export class SiteService {
       items: items.map((i) => ({ id: fromBin(i.id), number: i.number, title: i.title, unit: i.measure_unit, trackedBy: i.tracked_by, extraFields: i.extra_fields ? json<unknown[]>(i.extra_fields) : [],
         components: comps.filter((c) => fromBin(c.work_item_id) === fromBin(i.id)).map((c) => ({ id: fromBin(c.id), code: c.code, name: c.name, holdPoint: !!c.hold_point, seq: Number(c.seq), active: !!c.active })) })),
       tags: tags.map((t) => ({ id: fromBin(t.id), tag: t.tag, workItemId: fromBin(t.work_item_id), tagType: t.tag_type, locationId: t.location_id ? fromBin(t.location_id) : null, state: t.state })),
+      packages: this.packageCells ? await this.packageCells(db, projectId) : [],
     };
   }
 

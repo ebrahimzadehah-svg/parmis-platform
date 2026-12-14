@@ -286,6 +286,8 @@ interface MeasureSetup {
   locations: { id: string; parentId: string | null; code: string; name: string; kind: string; seq: number; active: boolean }[];
   items: { id: string; trackedBy: 'quantity' | 'location' | 'tag' | 'tag+location'; components: { id: string; code: string; name: string; holdPoint: boolean; active: boolean }[] }[];
   tags: { id: string; tag: string; workItemId: string; locationId: string | null }[];
+  /* WF-1: the cells of the released work packages (a suspended one to warn) */
+  packages?: { code: string; title: string; suspended: boolean; workItemId: string; componentId: string | null; places: { id: string; code: string }[] }[];
 }
 function useMeasurement(projectId: string | null): MeasureSetup | null {
   const r = useResource((signal) => projectId ? api<MeasureSetup>('GET', `/site/projects/${projectId}/measurement`, { signal, quiet: true }).catch(() => null) : Promise.resolve(null), [projectId]);
@@ -309,6 +311,15 @@ function MeasureKeys({ line, onChange, edit, setup, itemId }: { line: WorkLine; 
   const picked = new Set(line.locationIds ?? []);
   const toggle = (ids: string[], on: boolean) => { const n = new Set(picked); for (const x of ids) { if (on) n.add(x); else n.delete(x); } onChange({ ...line, locationIds: [...n] }); };
   const part = parts.find((c) => c.id === line.componentId);
+  /* WF-1: the released packages of this work (and part) are offered first; a tap adds their cells; a cell of a suspended
+     package is warned (the package's readiness was lost after its release) */
+  const pkgs = (setup.packages ?? []).filter((g) => g.workItemId === itemId && (!g.componentId || !line.componentId || g.componentId === line.componentId));
+  const chosen = new Set(byTag ? listed : [...picked]);
+  const stopped = pkgs.filter((g) => g.suspended && g.places.some((x) => chosen.has(byTag ? x.code : x.id))).map((g) => g.code);
+  const take = (g: (typeof pkgs)[number]) => {
+    if (byTag) { const tags = [...new Set([...(line.tags ?? []), ...g.places.map((x) => x.code)])].slice(0, 500); setText(tags.join(', ')); onChange({ ...line, tags }); }
+    else toggle(g.places.map((x) => x.id), true);
+  };
   return (
     <div className="flex flex-col gap-2 text-xs text-fg-2 sm:col-span-2 lg:col-span-4" data-measure-keys>
       <label className="flex flex-col gap-1">{t.site.part}
@@ -319,6 +330,16 @@ function MeasureKeys({ line, onChange, edit, setup, itemId }: { line: WorkLine; 
           </select>
         ) : <span className="text-sm text-fg">{part ? `${part.code} — ${part.name}` : '—'}</span>}
       </label>
+      {pkgs.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1" data-report-packages>
+          <span>{t.site.fromPackages}</span>
+          {pkgs.map((g) => (
+            <Button key={`${g.code}|${g.componentId ?? '-'}`} size="sm" variant={g.suspended ? 'ghost' : 'secondary'} disabled={!edit || g.suspended} onClick={() => take(g)} data-report-package={g.code} title={g.title}>
+              <bdi dir="ltr">{g.code}</bdi> · {fmt.num(g.places.length)}{g.suspended ? ` · ${t.site.packageSuspended}` : ''}
+            </Button>))}
+        </div>
+      )}
+      {stopped.length > 0 && <p role="alert" className="text-2xs text-danger" data-suspended-cells>{fill(t.site.suspendedCells, { p: stopped.join('، ') })}</p>}
       {byTag ? (
         <label className="flex flex-col gap-1">{t.site.tagsDone}
           {edit ? <input className={INPUT} dir="ltr" value={text} maxLength={4000} data-tags

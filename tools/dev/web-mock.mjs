@@ -292,6 +292,9 @@ const siteMeasure = () => ({
     { id: 'wi-3', trackedBy: 'tag', components: [{ id: 'cp-m', code: 'MNT', name: 'نصب', holdPoint: false, active: true }, { id: 'cp-t', code: 'TRM', name: 'سربندی', holdPoint: true, active: true }] },
     { id: 'wi-4', trackedBy: 'location', components: [{ id: 'cp-p', code: 'PRL', name: 'پرلین', holdPoint: false, active: true }, { id: 'cp-n', code: 'PNL', name: 'پنل', holdPoint: false, active: true }] }],
   tags: Array.from({ length: 30 }, (_, i) => ({ id: `tg-${i}`, tag: `PT-${101 + i}`, workItemId: 'wi-3', locationId: null })),
+  /* WF-1: released work packages offered to the report (one suspended, to warn) */
+  packages: [{ code: 'WF-0007', title: 'نصب ردیف ۱', suspended: false, workItemId: 'wi-3', componentId: 'cp-m', places: [0, 1, 2, 3, 4, 5].map((i) => ({ id: `tg-${i}`, code: `PT-${101 + i}` })) },
+    { code: 'WF-0008', title: 'پرلین ردیف B', suspended: true, workItemId: 'wi-4', componentId: 'cp-p', places: [{ id: 'loc-t4', code: 'T-4' }] }],
 });
 let siteLastPut = null;
 /* Q-x: the acceptance of the solar tables (20 tables T-01..T-20): posts on 16, rails on 12, purlins (hold point) on 10,

@@ -145,3 +145,30 @@ test('E15: the package prints as a work sheet: a released one says so with its s
   await expect(page.locator('[data-print-document]')).toContainText('NOT RELEASED — NOT FOR WORK');
   await expect(page.locator('[data-print-document] [data-sheet-readiness] tr')).toHaveCount(1);
 });
+
+test('WF-1: the daily report offers the cells of released packages in one tap; a cell of a suspended package is warned', async ({ page, request }) => {
+  const MOCK = `http://127.0.0.1:${process.env.MOCK_PORT ?? '3998'}`;
+  await request.post(`${MOCK}/v1/__e2e/site-reset`);
+  await page.goto('/?lang=en#/dr/dr-1');
+  const work = page.getByRole('combobox', { name: /Work/ });
+  await page.getByRole('button', { name: 'Add a work row' }).click();
+  await work.last().selectOption('wi-3');
+  const keys = page.locator('[data-measure-keys]').last();
+  /* a package of another part of the same work is not offered */
+  await keys.locator('[data-component]').selectOption('cp-t');
+  await expect(keys.locator('[data-report-package="WF-0007"]')).toHaveCount(0);
+  await keys.locator('[data-component]').selectOption('cp-m');
+  await keys.locator('[data-report-package="WF-0007"]').click();
+  await expect(keys.locator('[data-tags]')).toHaveValue('PT-101, PT-102, PT-103, PT-104, PT-105, PT-106');
+  await expect(keys.locator('[data-tag-count]')).toHaveText('6 tags');
+  await expect(keys.locator('[data-suspended-cells]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add a work row' }).click();
+  await work.last().selectOption('wi-4');
+  const places = page.locator('[data-measure-keys]').last();
+  await places.locator('[data-component]').selectOption('cp-p');
+  await expect(places.locator('[data-report-package="WF-0008"]')).toBeDisabled();
+  await places.locator('[data-place="T-4"]').click();
+  await expect(places.locator('[data-suspended-cells]')).toContainText('WF-0008');
+  await places.locator('[data-place="T-4"]').click();
+  await expect(places.locator('[data-suspended-cells]')).toHaveCount(0);
+});

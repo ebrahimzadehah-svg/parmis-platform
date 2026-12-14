@@ -19,7 +19,7 @@ import { NumberingService } from '../../numbering/public-api';
 import { EngineeringService } from '../../engineering/public-api';
 import { PlatformService } from '../../platform/public-api';
 import { PackagePlanRegistry, ScheduleService } from '../../project-controls/public-api';
-import { SiteService } from './site.service';
+import { SiteService, type ReportPackage } from './site.service';
 
 type Row = Record<string, any>;
 const P = { view: 'site.workfront.view', plan: 'site.workfront.plan', risk: 'site.workfront.risk-approve' } as const;
@@ -51,6 +51,22 @@ export class WorkFrontsService {
   ) {
     /* WF-1c: the weekly plan of project controls reads the packages as commitments (PPC on the package) through here */
     plans.register({ packagePlans: (db, p, le) => this.packagePlansOf(db, p, le) });
+    /* WF-1: the daily report offers the cells of the released packages (a suspended one is shown, to warn) */
+    site.packageCells = (db, p) => this.reportPackages(db, p);
+  }
+  private async reportPackages(db: Kysely<any>, projectId: string): Promise<ReportPackage[]> {
+    const rows = await db.selectFrom('site_package_cells as c').innerJoin('site_work_packages as w', 'w.id', 'c.package_id')
+      .select(['w.code', 'w.title', 'w.suspended', 'c.work_item_id', 'c.component_id', 'c.place_key', 'c.cell_key'])
+      .where('w.project_id', '=', toBin(projectId)).where('w.status', 'in', ['released', 'in-progress']).orderBy('w.code').limit(20_000).execute() as Row[];
+    const out = new Map<string, ReportPackage>();
+    for (const r of rows) {
+      const w = fromBin(r.work_item_id); const comp = r.component_id ? fromBin(r.component_id) : null;
+      const k = `${r.code}|${w}|${comp ?? '-'}`;
+      const g = out.get(k) ?? { code: r.code as string, title: r.title as string, suspended: Boolean(r.suspended), workItemId: w, componentId: comp, places: [] };
+      g.places.push({ id: String(r.cell_key).split('|').slice(2).join('|'), code: r.place_key as string });
+      out.set(k, g);
+    }
+    return [...out.values()];
   }
   /* §9.7: a package released for a week (released_at set, not cancelled) is that week's commitment */
   private async packagePlansOf(db: Kysely<any>, projectId: string, legalEntityId: string, weeks = 26): Promise<WeeklyPlan[]> {
