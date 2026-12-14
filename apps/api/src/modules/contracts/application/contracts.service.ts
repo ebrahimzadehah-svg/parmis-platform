@@ -297,7 +297,9 @@ export class ContractsService {
       for (const d of r.deductions) deductions[d.code] = new Decimal(deductions[d.code] ?? 0).plus(d.current).toString();
       gross = gross.plus(r.gross.current);
     };
-    for (const x of rows) { add(json<CertificateResult>(x.result, null as never)); if (x.client_result && (asOf === null || (x.client_decided_at && new Date(x.client_decided_at).toISOString().slice(0, 10) <= asOf))) add(json<CertificateResult>(x.client_result, null as never)); }
+    /* audit note on DEF-210: the day a client figure was recorded is the company's own day, not UTC's */
+    const country = asOf === null ? null : (((await db.selectFrom('core_legal_entities').select('country').where('id', '=', c.legal_entity_id).executeTakeFirst()) as Row | undefined)?.country as string | undefined) ?? null;
+    for (const x of rows) { add(json<CertificateResult>(x.result, null as never)); if (x.client_result && (asOf === null || (x.client_decided_at && localDay(country, new Date(x.client_decided_at).getTime()) <= asOf))) add(json<CertificateResult>(x.client_result, null as never)); }
     return { lines, deductions, gross: gross.toString() };
   }
   private async engineInput(db: Kysely<any>, c: Row, beforeNumber: number | null) {
