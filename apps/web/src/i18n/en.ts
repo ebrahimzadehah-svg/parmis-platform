@@ -13,6 +13,7 @@ export const en = {
     employee: 'Employee', external: 'External', contractor: 'Contractor',
   },
   errors: {
+    'from-source': 'This item follows its module; it is not confirmed by hand.',
     'scope-taken': 'Some cells are already held by another released package.',
     'not-ready': 'A mandatory constraint is not ready: split the package or release it at risk.',
     'always-blocking': 'A missing or expired permit, or a drawing coded 3 or 4, is never released, not even at risk.',
@@ -694,6 +695,10 @@ export const en = {
     states: { draft: 'Draft', submitted: 'Submitted', approved: 'Approved', rejected: 'Rejected', 'in-approval': 'In approval', returned: 'Returned', cancelled: 'Cancelled', closed: 'Closed' },
   },
   wf: {
+    fromEngineering: 'from engineering', fromSchedule: 'from the schedule', ok: 'ready',
+    reasons: { blockedBy: 'waits for {a}', missing: 'not found', 'not-issued': 'not issued yet', 'not-for-construction': 'not issued for construction', 'awaiting-client': 'waiting for the client', 'client-rejected': 'refused by the client', 'not-usable': 'not usable', 'no-activity': 'its works name no schedule activity', 'source-off': 'the module is off' },
+    sourceHelp: 'Read from the module by itself, every hour: it is never confirmed by hand.', readFromEngineering: 'Read from engineering (drawings usable for construction)', readFromSchedule: 'Read from the schedule (prior activities finished)',
+    drawingNumbers: 'Drawing numbers', drawingNumbersHint: '{n} drawings; separate with commas',
     tab: 'Work fronts', kpi: { riskPending: 'Risks to decide', suspended: 'Suspended', late: 'Late constraints', atRisk: 'Released at risk' },
     newPackage: 'New package', newCrew: 'New crew', crew: 'Crew', bank: 'Work bank', weekOf: 'Week of {d}', noCrew: 'No crew', capacity: '{n} mh a week',
     empty: 'No package yet: create one, give it its scope and its constraints, then release it.', statuses: { draft: 'Draft', preparing: 'Preparing', 'risk-pending': 'Risk to decide', released: 'Released', 'in-progress': 'In progress', closed: 'Closed', cancelled: 'Cancelled' },

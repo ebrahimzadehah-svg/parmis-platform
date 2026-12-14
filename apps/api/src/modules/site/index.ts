@@ -9,6 +9,7 @@ import { siteDays } from './migrations/0144_site_days';
 import { siteDiary } from './migrations/0153_site_diary';
 import { siteMeasurement } from './migrations/0157_site_measurement';
 import { siteWorkFronts } from './migrations/0175_site_work_fronts';
+import { siteWorkFrontSources } from './migrations/0178_site_work_front_sources';
 import { WorkFrontsService } from './application/work-fronts.service';
 import { WorkFrontsController } from './http/work-fronts.controller';
 
@@ -22,7 +23,7 @@ export const siteModule: PaxModule = {
   manifest,
   controllers: [SiteController, WorkFrontsController],
   providers: [SiteService, SiteExtrasService, WorkFrontsService],
-  migrations: { '0039_site_core': siteCore, '0040_site_s2': siteS2, '0144_site_days': siteDays, '0153_site_diary': siteDiary, '0157_site_measurement': siteMeasurement, '0175_site_work_fronts': siteWorkFronts },
+  migrations: { '0039_site_core': siteCore, '0040_site_s2': siteS2, '0144_site_days': siteDays, '0153_site_diary': siteDiary, '0157_site_measurement': siteMeasurement, '0175_site_work_fronts': siteWorkFronts, '0178_site_work_front_sources': siteWorkFrontSources },
   /* the approvers of the report's unit decide (one of them is enough); the company may change the route */
   requestTypes: [{
     key: 'site.daily-report', money: false, approvePermission: 'site.report.approve',
@@ -30,6 +31,8 @@ export const siteModule: PaxModule = {
       { key: 'approver', name: 'Approver of the unit', kind: 'approve', completion: 'one', groups: [{ label: 'Approvers of the unit', resolver: 'field:approvers' }], slaDays: 1 },
     ] } },
   }],
+  /* WF-1b: readiness read from engineering and the schedule, so a package is suspended or resumes without anyone opening it */
+  cronTasks: [{ name: 'site.work-fronts.readiness', everyMinutes: 60, run: async (get) => { await get<WorkFrontsService>(WorkFrontsService).evaluateAll(Date.now() + 20_000); } }],
   eventHandlers: {
     'workflow.request.decided': { follow },
     'workflow.request.returned': { follow },

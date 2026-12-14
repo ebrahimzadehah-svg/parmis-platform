@@ -6204,7 +6204,7 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
    (UW-03/10), release blocked or at risk with a second person and never for an always-blocking constraint (UW-11), auto
    suspension and resumption (UW-12), the crew-week above 120% (UW-17), the split of blocked cells (9.7) */
 async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
-  const keys = ['site'];
+  const keys = ['site', 'engineering', 'project-controls'];
   const prev = await mig.selectFrom('plat_modules').select(['key', 'availability']).where('key', 'in', keys).execute();
   for (const k of keys) if (!['beta', 'ga'].includes(String(prev.find((p) => p.key === k)?.availability))) await mig.updateTable('plat_modules').set({ availability: 'beta' }).where('key', '=', k).execute();
   const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
@@ -6298,6 +6298,36 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
     const sp = await wf.split(ctxOf(to), p9, await ver(p9));
     record('work fronts (UW-17, 9.7): a crew-week at 134% is refused without a reason and saved with one; a 20-cell package with tray missing on two routes splits into 18 kept and 2 in a -B package',
       over === 'over-capacity' && overOk === 'ok' && sp.kept === 18 && sp.moved === 2 && sp.code.endsWith('-B'), JSON.stringify({ over, overOk, sp }));
+
+    /* WF-1b: readiness read from engineering (drawings usable for construction) and the schedule (prior work finished) */
+    const { EngineeringService } = await import('./modules/engineering/public-api');
+    const { ScheduleService } = await import('./modules/project-controls/public-api');
+    const aPrev = uuidv7(); const aWork = uuidv7(); const w2 = uuidv7();
+    for (const role of ['project-controller', 'document-controller']) await company.assignRole(sys, { membershipId: mid(admin), roleKey: role, scope: { type: 'project', id: pA } as never, reason: 'selftest' }, admin);
+    await app.get(ScheduleService).save(ctxOf(admin), pA, { version: null, startDate: T, calendar: 'all', holidays: [], deadline: null, dataDate: null, activities: [
+      { id: aPrev, parentId: null, code: 'T10', name: 'Cable tray, unit 200', durationDays: 5, milestone: false, predecessors: [] },
+      { id: aWork, parentId: null, code: 'K20', name: 'Cable pulling, unit 200', durationDays: 5, milestone: false, predecessors: [{ id: aPrev, type: 'FS', lagDays: 0 }] },
+    ] } as never, admin);
+    await site.saveItems(ctxOf(sm), pA, { items: [
+      { id: w1, number: 'C-100', title: 'Cable pulling, unit 100', unit: 'm', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w2, number: 'C-200', title: 'Cable pulling, unit 200', unit: 'm', quantity: null, activityId: aWork, weight: 1, unitId: null, active: true },
+    ] } as never);
+    const p10 = await wf.createPackage(ctxOf(to), pA, { title: 'Unit 200 pulling', crewId: crew.id, weekStart: T });
+    await wf.setScope(ctxOf(to), p10.id, { cells: [{ workItemId: w2, componentId: null, placeKey: 'K1', estMh: 10 }], expectedVersion: 1 });
+    const c10 = await wf.card(ctxOf(to), p10.id);
+    const auto = c10.constraints.find((x) => x.source === 'sched');
+    const r10 = await slug(wf.release(ctxOf(to), p10.id, await ver(p10.id)));
+    const byHand = await slug(wf.confirmConstraint(ctxOf(to), auto!.id, { confirmed: true, reference: 'looked at it', expectedVersion: auto!.version }));
+    await app.get(EngineeringService).createDocument(ctxOf(admin), pA, { number: 'WF-EL-DWG-001', title: 'Cable routing unit 200', discipline: 'EL', docType: 'drawing', originator: 'own' } as never);
+    const p11 = await mk('Route 9', cells(90, 91));
+    await wf.addConstraint(ctxOf(to), p11, { kind: 'drawings', title: 'Routing drawings', source: 'eng', documents: ['WF-EL-DWG-001', 'WF-EL-DWG-404'] });
+    const k11 = (await wf.card(ctxOf(to), p11)).constraints.find((x) => x.source === 'eng')!;
+    const r11 = await slug(wf.release(ctxOf(to), p11, await ver(p11)));
+    const swept = await wf.evaluateAll(Date.now() + 20_000);
+    record('work fronts (WF-1b): a work linked to a schedule activity gives its package the prior-work constraint by itself, red while T10 is unfinished, and not confirmable by hand; named drawings are read from engineering (not issued, missing: red); neither package is released; the hourly sweep evaluates every company',
+      !!auto && auto.state === 'red' && JSON.stringify(auto.evidence).includes('blocked-by:T10') && r10 === 'not-ready' && byHand === 'from-source'
+        && k11.state === 'red' && JSON.stringify(k11.evidence).includes('not-issued') && JSON.stringify(k11.evidence).includes('missing') && r11 === 'not-ready' && swept > 0,
+      JSON.stringify({ auto: auto?.state, ev: auto?.evidence, r10, byHand, k11: k11.state, ev11: k11.evidence, r11, swept }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

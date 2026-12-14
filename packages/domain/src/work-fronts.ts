@@ -105,3 +105,30 @@ export function crewLoad(packagesMh: readonly number[], capacityMh: number): { p
 }
 /* a crew's weekly capacity: members × the week's working hours × availability (default 0.85, §3) */
 export const crewCapacity = (members: number, weekHours: number, availability = 0.85) => Math.round(members * weekHours * availability * 10) / 10;
+
+/* ---------------------------------------------------------------- WF-1b: readiness read from other modules
+   A constraint with a source is never confirmed by hand: its state is what the source says now (decision 3; UW-16).
+   - engineering: every named drawing must be usable for construction (current revision IFC/ABD and, where required,
+     approved by the client); a number that does not exist is red, never green.
+   - schedule: every schedule activity linked to the package's works must have its predecessors finished (Last Planner
+     "make ready"); a package whose works name no activity cannot be judged, and is red until linked. */
+export interface WfDrawingFact { number: string; usable: boolean; reason: string | null }
+export interface WfSourceVerdict { state: 'green' | 'red'; detail: { key: string; ok: boolean; reason: string | null }[] }
+export function drawingsVerdict(numbers: readonly string[], set: readonly WfDrawingFact[]): WfSourceVerdict {
+  const by = new Map(set.map((d) => [d.number.trim().toUpperCase(), d]));
+  const detail = [...new Set(numbers.map((x) => x.trim()).filter(Boolean))].map((nm) => {
+    const d = by.get(nm.toUpperCase());
+    return d ? { key: d.number, ok: d.usable, reason: d.usable ? null : d.reason ?? 'not-usable' } : { key: nm, ok: false, reason: 'missing' };
+  });
+  return { state: detail.length > 0 && detail.every((x) => x.ok) ? 'green' : 'red', detail };
+}
+export interface WfActivityFact { id: string; code: string; ready: boolean; blockedBy: readonly string[] }
+export function predecessorsVerdict(activityIds: readonly string[], acts: readonly WfActivityFact[]): WfSourceVerdict {
+  const by = new Map(acts.map((a) => [a.id, a]));
+  const detail = [...new Set(activityIds)].map((id) => {
+    const a = by.get(id);
+    return a ? { key: a.code, ok: a.ready, reason: a.ready ? null : `blocked-by:${a.blockedBy.join(',')}` } : { key: id, ok: false, reason: 'missing' };
+  });
+  if (!detail.length) return { state: 'red', detail: [{ key: '-', ok: false, reason: 'no-activity' }] };
+  return { state: detail.every((x) => x.ok) ? 'green' : 'red', detail };
+}

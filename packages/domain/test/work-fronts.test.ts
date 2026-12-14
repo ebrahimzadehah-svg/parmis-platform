@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { scopeCellKey, mustSuspend, packagePpc, productivity, packageReadiness, releaseIssue, scopeClashes, splitBlocked, unreasonableDay, type WfConstraint, type ScopeCell } from '../src/work-fronts';
+import { drawingsVerdict, predecessorsVerdict, scopeCellKey, mustSuspend, packagePpc, productivity, packageReadiness, releaseIssue, scopeClashes, splitBlocked, unreasonableDay, type WfConstraint, type ScopeCell } from '../src/work-fronts';
 
 const cable = (n: number): ScopeCell => ({ workItemId: 'wi-cable', componentId: 'pull', key: `C${n}` });
 
@@ -80,5 +80,23 @@ describe('work fronts WF-1, after the R&D UI pass (WF1-UI)', () => {
     expect(crewLoad([224], 224.4).band).toBe('ok');
     expect(crewLoad([240], 224.4).band).toBe('amber');
     expect(crewLoad([270], 224.4)).toEqual({ percent: 120.3, band: 'red' });
+  });
+});
+
+describe('WF-1b readiness from other modules', () => {
+  const set = [{ number: 'E-2104', usable: true, reason: null }, { number: 'E-2105', usable: false, reason: 'awaiting-client' }];
+  it('drawings: green only when every named drawing is usable for construction; a missing number is red', () => {
+    expect(drawingsVerdict(['e-2104'], set).state).toBe('green');
+    const r = drawingsVerdict(['E-2104', 'E-2105', 'X-9'], set);
+    expect(r.state).toBe('red');
+    expect(r.detail.map((d) => d.reason)).toEqual([null, 'awaiting-client', 'missing']);
+    expect(drawingsVerdict([], set).state).toBe('red');
+  });
+  it('predecessors: green only when every linked activity is ready; no linked activity is red', () => {
+    const acts = [{ id: 'a', code: 'A10', ready: true, blockedBy: [] }, { id: 'b', code: 'A20', ready: false, blockedBy: ['A15'] }];
+    expect(predecessorsVerdict(['a'], acts).state).toBe('green');
+    expect(predecessorsVerdict(['a', 'b'], acts)).toMatchObject({ state: 'red', detail: [{ ok: true }, { key: 'A20', reason: 'blocked-by:A15' }] });
+    expect(predecessorsVerdict([], acts)).toMatchObject({ state: 'red', detail: [{ reason: 'no-activity' }] });
+    expect(predecessorsVerdict(['zz'], acts).state).toBe('red');
   });
 });

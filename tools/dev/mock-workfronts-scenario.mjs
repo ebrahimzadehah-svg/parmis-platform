@@ -28,6 +28,8 @@ function fresh() {
 fresh();
 const domC = (c) => ({ id: c.id, kind: c.kind, mandatory: c.mandatory, green: c.state === 'green', state: c.state, alwaysBlocking: c.alwaysBlocking, cells: c.cells });
 const consOf = (p) => S.constraints.filter((c) => c.packageId === p.id);
+/* WF-1b: the project's drawings as engineering would give them (constructionSet), judged by the domain's drawingsVerdict */
+const DOCS = [{ number: 'E-2104', title: 'Cable schedule unit 100', usable: true, reason: null }, { number: 'E-2105', title: 'Tray layout unit 100', usable: false, reason: 'awaiting-client' }];
 const capacity = (c) => dom.crewCapacity(c.members, c.weekHours, c.availability);
 const view = (p) => { const r = dom.packageReadiness(consOf(p).map(domC), p.weekStart ?? today(), today());
   const { cells, ...rest } = p; return { ...rest, cells: cells.length, ready: r.ready, openConstraints: r.blocking.length, lateConstraints: r.late.length }; };
@@ -43,18 +45,22 @@ export function workFrontsRoutes() {
   return [
     ['POST', /^\/__e2e\/wf\/reset$/, () => { fresh(); return [204, null]; }],
     ['POST', /^\/__e2e\/wf\/role$/, (u, raw) => { S.role = body(raw).role; return [204, null]; }],
-    ['GET', /^\/site\/projects\/[^/]+\/work-fronts/, () => [200, { crews: S.crews.map((c) => ({ ...c, capacity: capacity(c) })), packages: S.packages.filter((p) => !['closed', 'cancelled'].includes(p.status)).map(view),
+    ['GET', /^\/site\/projects\/[^/]+\/work-fronts(\?|$)/, () => [200, { crews: S.crews.map((c) => ({ ...c, capacity: capacity(c) })), packages: S.packages.filter((p) => !['closed', 'cancelled'].includes(p.status)).map(view),
       kpi: { atRisk: S.packages.filter((p) => p.atRisk).length, suspended: S.packages.filter((p) => p.suspended).length, lateConstraints: S.packages.map(view).reduce((t, p) => t + p.lateConstraints, 0), riskPending: S.packages.filter((p) => p.status === 'risk-pending').length },
       today: today(), can: { plan: true, risk: S.role === 'manager' } }]],
     ['POST', /^\/site\/projects\/[^/]+\/crews$/, (u, raw) => { const b = body(raw); const c = { id: nid('cr'), code: b.code.toUpperCase(), name: b.name, discipline: b.discipline ?? null, members: b.members, weekHours: b.weekHours ?? 44, availability: b.availability ?? 0.85, version: 1 }; S.crews.push(c); return [201, { id: c.id }]; }],
     ['POST', /^\/site\/projects\/[^/]+\/work-packages$/, (u, raw) => { const b = body(raw); const p = { id: nid('wp'), projectId: P1, code: `WF-${String(S.packages.length + 1).padStart(4, '0')}`, title: b.title, discipline: b.discipline ?? null, crewId: b.crewId ?? null, weekStart: b.weekStart ?? null, status: 'preparing', suspended: false, suspendedReason: null, atRisk: false, estMh: b.estMh ?? null, rev: 1, version: 1, riskRequestedBy: null, riskReason: null, cells: [] }; S.packages.push(p); return [201, { id: p.id, code: p.code }]; }],
     ['GET', /^\/site\/work-packages\/[^/]+$/, (u) => { const p = S.packages.find((x) => x.id === u.split('/')[3]); if (!p) return problem(404, 'not-found', 'Not found');
       const r = dom.packageReadiness(consOf(p).map(domC), p.weekStart ?? today(), today());
-      return [200, { package: (({ cells, ...rest }) => rest)(p), cells: p.cells.map((c, i) => ({ id: `c${i}`, ...c })), constraints: consOf(p).map((c) => { const row = r.rows.find((x) => x.id === c.id); return { ...c, due: row.due, late: row.late }; }), ready: r.ready, today: today(), can: { plan: true, risk: S.role === 'manager' } }]; }],
+      return [200, { package: (({ cells, ...rest }) => rest)(p), cells: p.cells.map((c, i) => ({ id: `c${i}`, ...c })), constraints: consOf(p).map((c) => { const row = r.rows.find((x) => x.id === c.id); return { ...c, due: row.due, late: row.late }; }), ready: r.ready, today: today(), can: { plan: true, risk: S.role === 'manager' }, sources: { eng: true, sched: true } }]; }],
+    ['GET', /^\/site\/projects\/[^/]+\/work-fronts\/documents$/, () => [200, { items: DOCS.map((d) => ({ ...d, discipline: 'EL' })) }]],
     ['PUT', /^\/site\/work-packages\/[^/]+\/scope$/, (u, raw) => { const p = S.packages.find((x) => x.id === u.split('/')[3]); const b = body(raw); if (p.status !== 'preparing') return problem(409, 'invalid-state', 'Only while preparing', ['invalid-state']);
       p.cells = b.cells.map((c) => ({ workItemId: c.workItemId, componentId: c.componentId ?? null, placeKey: c.placeKey, cellKey: `${c.workItemId}|${c.componentId ?? '-'}|${c.placeKey}`, estMh: c.estMh ?? null })); p.estMh = p.cells.reduce((t, c) => t + (c.estMh ?? 0), 0) || p.estMh; p.version += 1; return [200, { cells: p.cells.length }]; }],
-    ['POST', /^\/site\/work-packages\/[^/]+\/constraints$/, (u, raw) => { const p = S.packages.find((x) => x.id === u.split('/')[3]); const b = body(raw); const c = { id: nid('k'), packageId: p.id, kind: b.kind, title: b.title, source: 'manual', mandatory: b.mandatory !== false, alwaysBlocking: !!b.alwaysBlocking, state: 'manual-unconfirmed', evidence: null, validUntil: b.validUntil ?? null, cells: b.cells ?? null, version: 1 }; S.constraints.push(c); evaluate(p); return [201, { id: c.id }]; }],
+    ['POST', /^\/site\/work-packages\/[^/]+\/constraints$/, (u, raw) => { const p = S.packages.find((x) => x.id === u.split('/')[3]); const b = body(raw); const src = b.source ?? 'manual'; if (src === 'eng' && !(b.documents ?? []).length) return problem(400, 'validation', 'Name the drawings');
+      const v = src === 'eng' ? dom.drawingsVerdict(b.documents, DOCS) : src === 'sched' ? dom.predecessorsVerdict(['a1'], [{ id: 'a1', code: 'T10', ready: false, blockedBy: ['T05'] }]) : null;
+      const c = { id: nid('k'), packageId: p.id, kind: b.kind, title: b.title, source: src, documents: src === 'eng' ? b.documents : null, mandatory: b.mandatory !== false, alwaysBlocking: !!b.alwaysBlocking, state: v ? v.state : 'manual-unconfirmed', evidence: v ? { detail: v.detail } : null, validUntil: b.validUntil ?? null, cells: b.cells ?? null, version: 1 }; S.constraints.push(c); evaluate(p); return [201, { id: c.id }]; }],
     ['POST', /^\/site\/work-package-constraints\/[^/]+\/confirm$/, (u, raw) => { const c = S.constraints.find((x) => x.id === u.split('/')[3]); const b = body(raw);
+      if (c.source !== 'manual' && !b.notApplicable) return problem(409, 'from-source', 'Follows its source', ['from-source']);
       if (b.confirmed && !b.notApplicable && !(b.reference ?? '').trim()) return problem(400, 'validation', 'Confirm with its evidence');
       c.state = dom.manualState({ confirmed: b.confirmed, validUntil: b.validUntil ?? null, notApplicable: b.notApplicable }, today()); c.evidence = { reference: b.reference ?? null }; c.validUntil = b.validUntil ?? null; c.version += 1;
       evaluate(S.packages.find((x) => x.id === c.packageId)); return [200, { state: c.state }]; }],

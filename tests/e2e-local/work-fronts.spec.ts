@@ -45,6 +45,7 @@ test('a blocked package splits 18 / 2; its constraint confirmed with evidence ma
   let dlg = page.getByRole('dialog');
   await dlg.getByLabel('Kind').selectOption('drawings');
   await dlg.getByLabel('What must be ready').fill('Cable schedule rev C issued');
+  await dlg.locator('[data-from-source]').uncheck();
   await dlg.getByRole('button', { name: 'Save' }).click();
   await expect(page.locator('[data-constraint="drawings"]')).toContainText('To confirm');
   await page.locator('[data-constraint="drawings"] [data-confirm-constraint]').click();
@@ -80,4 +81,22 @@ test('at risk: a reason of 20+ characters, then another person (the site manager
   await dlg.getByLabel('Why release with this risk?').fill('The permit is booked for Saturday morning');
   await dlg.getByRole('button', { name: 'Save' }).click();
   await expect(dlg.getByRole('alert').first()).toContainText('never released');
+});
+
+test('WF-1b: drawings read from engineering show each drawing’s reason; a sourced item has no confirm button and the release stays closed', async ({ page }) => {
+  await page.goto('/?lang=en#/wp/wp-1');
+  await page.locator('[data-add-constraint]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Kind').selectOption('drawings');
+  await dlg.getByLabel('What must be ready').fill('Routing drawings, unit 100');
+  await expect(dlg.locator('[data-from-source]')).toBeChecked();
+  await expect(dlg.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await dlg.getByLabel('Drawing numbers').fill('E-2104, E-2105');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  const row = page.locator('[data-constraint="drawings"]');
+  await expect(row.locator('[data-source="eng"]')).toBeVisible();
+  await expect(row.locator('[data-detail]')).toContainText('E-2105');
+  await expect(row.locator('[data-detail]')).toContainText('waiting for the client');
+  await expect(row.locator('[data-confirm-constraint]')).toHaveCount(0);
+  await expect(page.locator('[data-release]')).toBeDisabled();
 });

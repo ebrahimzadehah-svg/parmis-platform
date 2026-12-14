@@ -15,6 +15,7 @@ export const fr: Dict = {
     employee: 'Salarié', external: 'Externe', contractor: 'Sous-traitant',
   },
   errors: {
+    'from-source': 'Cet élément suit son module ; il n’est pas confirmé à la main.',
     'scope-taken': 'Certaines cellules sont déjà dans un autre lot libéré.',
     'not-ready': 'Une contrainte obligatoire n’est pas prête : séparez le lot ou libérez-le avec risque.',
     'always-blocking': 'Un permis absent ou expiré, ou un plan au code 3 ou 4, n’est jamais libéré, même avec risque.',
@@ -696,6 +697,10 @@ export const fr: Dict = {
     states: { draft: 'Brouillon', submitted: 'Soumise', approved: 'Approuvée', rejected: 'Refusée', 'in-approval': 'En approbation', returned: 'Renvoyée', cancelled: 'Annulée', closed: 'Close' },
   },
   wf: {
+    fromEngineering: 'depuis l’ingénierie', fromSchedule: 'depuis le planning', ok: 'prêt',
+    reasons: { blockedBy: 'attend {a}', missing: 'introuvable', 'not-issued': 'pas encore émis', 'not-for-construction': 'pas émis pour exécution', 'awaiting-client': 'en attente du client', 'client-rejected': 'refusé par le client', 'not-usable': 'inutilisable', 'no-activity': 'ses ouvrages ne nomment aucune activité du planning', 'source-off': 'le module est désactivé' },
+    sourceHelp: 'Lu dans le module, automatiquement, chaque heure : jamais confirmé à la main.', readFromEngineering: 'Lire dans l’ingénierie (plans bons pour exécution)', readFromSchedule: 'Lire dans le planning (activités préalables terminées)',
+    drawingNumbers: 'Numéros de plans', drawingNumbersHint: '{n} plans ; séparez par des virgules',
     tab: 'Fronts de travail', kpi: { riskPending: 'Risques à décider', suspended: 'Suspendus', late: 'Contraintes en retard', atRisk: 'Libérés avec risque' },
     newPackage: 'Nouveau lot', newCrew: 'Nouvelle équipe', crew: 'Équipe', bank: 'Réserve de travail', weekOf: 'Semaine du {d}', noCrew: 'Sans équipe', capacity: '{n} h·h par semaine',
     empty: 'Aucun lot : créez-en un, donnez-lui son périmètre et ses contraintes, puis libérez-le.', statuses: { draft: 'Brouillon', preparing: 'En préparation', 'risk-pending': 'Risque à décider', released: 'Libéré', 'in-progress': 'En cours', closed: 'Clos', cancelled: 'Annulé' },

@@ -15,6 +15,7 @@ export const fa: Dict = {
     employee: 'کارمند', external: 'بیرونی', contractor: 'پیمانکار',
   },
   errors: {
+    'from-source': 'این مورد از ماژولش خوانده می‌شود و دستی تأیید نمی‌شود.',
     'scope-taken': 'بعضی خانه‌ها در بسته‌ی آزاد دیگری هستند.',
     'not-ready': 'مانع اجباری آماده نیست: بسته را جدا کنید یا با ریسک آزاد کنید.',
     'always-blocking': 'مجوز کار ناموجود یا منقضی، یا نقشه با کد ۳ یا ۴، هرگز آزاد نمی‌شود، حتی با ریسک.',
@@ -696,6 +697,10 @@ export const fa: Dict = {
     states: { draft: 'پیش‌نویس', submitted: 'ارسال‌شده', approved: 'تأییدشده', rejected: 'ردشده', 'in-approval': 'در مسیر تأیید', returned: 'برگشت‌خورده', cancelled: 'لغوشده', closed: 'بسته' },
   },
   wf: {
+    fromEngineering: 'از مهندسی', fromSchedule: 'از برنامه‌ی زمانی', ok: 'آماده',
+    reasons: { blockedBy: 'در انتظار {a}', missing: 'پیدا نشد', 'not-issued': 'هنوز صادر نشده', 'not-for-construction': 'برای اجرا صادر نشده', 'awaiting-client': 'در انتظار کارفرما', 'client-rejected': 'رد کارفرما', 'not-usable': 'قابل استفاده نیست', 'no-activity': 'قلم‌های کار به فعالیتی در برنامه وصل نیستند', 'source-off': 'ماژول خاموش است' },
+    sourceHelp: 'خودکار و هر ساعت از ماژول خوانده می‌شود و دستی تأیید نمی‌شود.', readFromEngineering: 'خواندن از مهندسی (نقشه‌ی قابل اجرا)', readFromSchedule: 'خواندن از برنامه‌ی زمانی (پایان فعالیت‌های پیش‌نیاز)',
+    drawingNumbers: 'شماره‌ی نقشه‌ها', drawingNumbersHint: '{n} نقشه؛ با ویرگول جدا کنید',
     tab: 'جبهه‌های کاری', kpi: { riskPending: 'ریسک در انتظار تصمیم', suspended: 'معلق', late: 'مانع دیرکرده', atRisk: 'آزاد با ریسک' },
     newPackage: 'بسته‌ی تازه', newCrew: 'اکیپ تازه', crew: 'اکیپ', bank: 'بانک کار', weekOf: 'هفته‌ی {d}', noCrew: 'بی اکیپ', capacity: '{n} نفرساعت در هفته',
     empty: 'هنوز بسته‌ای نیست: بسته بسازید، دامنه و مانع‌هایش را بدهید و آزادش کنید.', statuses: { draft: 'پیش‌نویس', preparing: 'آماده‌سازی', 'risk-pending': 'ریسک در انتظار', released: 'آزاد', 'in-progress': 'در اجرا', closed: 'بسته', cancelled: 'لغو' },

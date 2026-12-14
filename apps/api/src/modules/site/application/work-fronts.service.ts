@@ -9,13 +9,16 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { autoResume, crewCapacity, crewLoad, isMet, localDay, manualState, mustSuspend, packageReadiness, releaseIssue, scopeCellKey, splitBlocked, type ScopeCell, type WfConstraint, type WfConstraintKind } from '@pax/domain';
-import type { RequestContext } from '@pax/shared';
+import { autoResume, crewCapacity, drawingsVerdict, predecessorsVerdict, type WfSourceVerdict, crewLoad, isMet, localDay, manualState, mustSuspend, packageReadiness, releaseIssue, scopeCellKey, splitBlocked, type ScopeCell, type WfConstraint, type WfConstraintKind } from '@pax/domain';
+import { hasEntitlement, systemContext, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
 import { AuthzService, CompanyService } from '../../company-core/public-api';
 import { NumberingService } from '../../numbering/public-api';
+import { EngineeringService } from '../../engineering/public-api';
+import { PlatformService } from '../../platform/public-api';
+import { ScheduleService } from '../../project-controls/public-api';
 import { SiteService } from './site.service';
 
 type Row = Record<string, any>;
@@ -39,7 +42,15 @@ export class WorkFrontsService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(NumberingService) private readonly numbering: NumberingService,
     @Inject(SiteService) private readonly site: SiteService,
+    @Inject(PlatformService) private readonly platform: PlatformService,
+    @Inject(EngineeringService) private readonly engineering: EngineeringService,
+    @Inject(ScheduleService) private readonly schedule: ScheduleService,
   ) {}
+  /* WF-1b: which sources the company has (each module stays optional: without it the constraint is manual) */
+  private async sources(ctx: RequestContext): Promise<{ eng: boolean; sched: boolean }> {
+    const snap = ctx.tenantId ? await this.platform.snapshot(ctx.tenantId) : null;
+    return { eng: !!snap && hasEntitlement(snap, 'engineering'), sched: !!snap && hasEntitlement(snap, 'project-controls') };
+  }
   private db(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
   private me(ctx: RequestContext): string { if (ctx.actor.kind !== 'user') throw denied('Packages are planned by people'); return ctx.actor.userId; }
   private async scope(ctx: RequestContext, projectId: string) {
@@ -135,20 +146,38 @@ export class WorkFrontsService {
       await trx.updateTable('site_work_packages').set((eb) => ({ est_mh: est > 0 ? String(est) : p.est_mh, updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', p.id).execute();
       await this.audit.record(trx, ctx, { action: 'site.workfront.scope-set', objectModule: 'site', objectType: 'work-package', objectId: packageId, changes: { cells: uniq.size } });
       return { cells: uniq.size };
-    });
+    }).then(async (r) => { await this.autoPredecessor(ctx, db0, p0, me); return r; });
+  }
+  /* WF-1b automation: works linked to schedule activities give the package its prior-work constraint by themselves, once */
+  private async autoPredecessor(ctx: RequestContext, db: Kysely<any>, p: Row, me: string) {
+    if (!(await this.sources(ctx)).sched) return;
+    const linked = await db.selectFrom('site_package_cells as c').innerJoin('site_work_items as w', 'w.id', 'c.work_item_id').select('c.id').where('c.package_id', '=', p.id).where('w.activity_id', 'is not', null).limit(1).execute();
+    const has = await db.selectFrom('site_package_constraints').select('id').where('package_id', '=', p.id).where('source', '=', 'sched').limit(1).execute();
+    if (!linked.length || has.length) return;
+    await db.insertInto('site_package_constraints').values({ id: toBin(uuidv7()), package_id: p.id, kind: 'predecessor', title: 'Prior work in the schedule', source: 'sched', source_ref: null, mandatory: true, always_blocking: false, state: 'red', confirmed: false, lead_days: null, valid_until: null, owner_user_id: null, cells: null, created_by: toBin(me), updated_by: toBin(me) }).execute();
+    await this.audit.record(db, ctx, { action: 'site.workfront.constraint-added', objectModule: 'site', objectType: 'work-package', objectId: fromBin(p.id), changes: { kind: 'predecessor', source: 'sched', auto: true } });
+    await this.evaluate(ctx, fromBin(p.project_id), [fromBin(p.id)]);
   }
 
   /* ---------------------------------------------------------------- readiness */
-  async addConstraint(ctx: RequestContext, packageId: string, b: { kind: WfConstraintKind; title: string; mandatory?: boolean; alwaysBlocking?: boolean; leadDays?: number | null; validUntil?: string | null; ownerUserId?: string | null; cells?: string[] | null }) {
+  async addConstraint(ctx: RequestContext, packageId: string, b: { kind: WfConstraintKind; title: string; mandatory?: boolean; alwaysBlocking?: boolean; leadDays?: number | null; validUntil?: string | null; ownerUserId?: string | null; cells?: string[] | null; source?: 'manual' | 'eng' | 'sched'; documents?: string[] | null }) {
     const db0 = this.db(ctx);
     const p = await this.pkg(db0, packageId);
     await this.needRight(ctx, fromBin(p.project_id), 'plan');
     const me = this.me(ctx);
     if (!KINDS.includes(b.kind)) throw invalid('kind', 'unknown', 'A known kind of constraint');
     if ((b.title?.trim().length ?? 0) < 3) throw invalid('title', 'required', 'Say what must be ready');
+    /* WF-1b: drawings read from engineering by their numbers, predecessors from the schedule through the package's works */
+    const source = b.source ?? 'manual';
+    if (source !== 'manual') {
+      const has = await this.sources(ctx);
+      if (source === 'eng' && (b.kind !== 'drawings' || !has.eng)) throw invalid('source', 'unavailable', 'Drawings are read from engineering when the company has it');
+      if (source === 'sched' && (b.kind !== 'predecessor' || !has.sched)) throw invalid('source', 'unavailable', 'Prior work is read from the schedule when the company has it');
+      if (source === 'eng' && !(b.documents ?? []).some((x) => x.trim())) throw invalid('documents', 'required', 'Name the drawings by their numbers');
+    }
     const id = uuidv7();
-    /* UW-16: no source behind it yet: manual and unconfirmed, never green */
-    await db0.insertInto('site_package_constraints').values({ id: toBin(id), package_id: p.id, kind: b.kind, title: b.title.trim(), source: 'manual', mandatory: b.mandatory !== false, always_blocking: !!b.alwaysBlocking, state: 'manual-unconfirmed', confirmed: false, lead_days: b.leadDays ?? null, valid_until: b.validUntil || null, owner_user_id: b.ownerUserId ? toBin(b.ownerUserId) : null, cells: b.cells?.length ? JSON.stringify(b.cells) : null, created_by: toBin(me), updated_by: toBin(me) }).execute();
+    /* UW-16: no source behind it yet: manual and unconfirmed, never green; a sourced one is judged at once below */
+    await db0.insertInto('site_package_constraints').values({ id: toBin(id), package_id: p.id, kind: b.kind, title: b.title.trim(), source, source_ref: source === 'eng' ? JSON.stringify([...new Set(b.documents!.map((x) => x.trim()).filter(Boolean))]) : null, mandatory: b.mandatory !== false, always_blocking: !!b.alwaysBlocking, state: source === 'manual' ? 'manual-unconfirmed' : 'red', confirmed: false, lead_days: b.leadDays ?? null, valid_until: b.validUntil || null, owner_user_id: b.ownerUserId ? toBin(b.ownerUserId) : null, cells: b.cells?.length ? JSON.stringify(b.cells) : null, created_by: toBin(me), updated_by: toBin(me) }).execute();
     await this.audit.record(db0, ctx, { action: 'site.workfront.constraint-added', objectModule: 'site', objectType: 'work-package', objectId: packageId, changes: { kind: b.kind, title: b.title.trim() } });
     await this.evaluate(ctx, fromBin(p.project_id), [packageId]);
     return { id };
@@ -161,6 +190,8 @@ export class WorkFrontsService {
     const p = await this.pkg(db0, fromBin(c.package_id));
     const s = await this.needRight(ctx, fromBin(p.project_id), 'plan');
     const me = this.me(ctx);
+    /* a sourced constraint is what its source says; only setting it not applicable (with a reason) is a person's call */
+    if (c.source !== 'manual' && !b.notApplicable) throw conflict('from-source', 'This constraint follows its source; it is not confirmed by hand', ['from-source']);
     if (b.confirmed && (b.reference?.trim().length ?? 0) < 2 && !b.notApplicable) throw invalid('reference', 'required', 'Confirm with its evidence: a reference (permit, tag, document)');
     if (b.notApplicable && (b.naReason?.trim().length ?? 0) < 10) throw invalid('naReason', 'required', 'Say why it does not apply (at least 10 characters)');
     const T = await this.today(db0, s.p.legalEntityId);
@@ -174,9 +205,42 @@ export class WorkFrontsService {
 
   /* the readiness engine (§4.2): manual validity expiry, then suspension (E4) or automatic resumption (UW-12) */
   async evaluate(ctx: RequestContext, projectId: string, only?: string[]) {
-    const db = this.db(ctx);
     const pr = await this.company.getProject(ctx, projectId);
-    const T = await this.today(db, pr.legalEntityId);
+    return this.evaluateIn(ctx, projectId, pr.legalEntityId, only);
+  }
+  /* every company, every hour (cron): suspension and resumption do not wait for someone to open the board (E4, UW-12) */
+  async evaluateAll(deadline: number): Promise<number> {
+    let n = 0;
+    for (const tenantId of await this.company.companiesSetUp()) {
+      if (Date.now() > deadline) break;
+      const ctx = systemContext(`work-fronts:${Date.now()}`, 'cron:work-fronts-readiness', tenantId);
+      try {
+        const db = this.database.tenant(ctx);
+        const projects = await db.selectFrom('site_work_packages as w').innerJoin('core_projects as p', 'p.id', 'w.project_id').select(['w.project_id', 'p.legal_entity_id']).distinct().where('w.status', 'in', ['preparing', 'risk-pending', 'released', 'in-progress']).execute() as Row[];
+        for (const x of projects) { if (Date.now() > deadline) break; n += (await this.evaluateIn(ctx, fromBin(x.project_id), fromBin(x.legal_entity_id))).evaluated; }
+      } catch { /* the next hour */ }
+    }
+    return n;
+  }
+  /* WF-1b: the state of a sourced constraint now; the facts are read once per project (no permission check: the
+     public readers of engineering and the schedule leave it to the caller, who planned or is the system) */
+  private async sourceVerdict(ctx: RequestContext, db: Kysely<any>, projectId: string, p: Row, c: Row, memo: { eng?: Promise<{ number: string; usable: boolean; reason: string | null }[]>; acts?: Promise<{ id: string; code: string; ready: boolean; blockedBy: string[] }[]>; has?: Promise<{ eng: boolean; sched: boolean }> }): Promise<WfSourceVerdict> {
+    memo.has ??= this.sources(ctx);
+    const has = await memo.has;
+    if (c.source === 'eng') {
+      if (!has.eng) return { state: 'red', detail: [{ key: '-', ok: false, reason: 'source-off' }] };
+      memo.eng ??= this.engineering.constructionSet(db, projectId);
+      return drawingsVerdict(json<string[]>(c.source_ref, []), await memo.eng);
+    }
+    if (!has.sched) return { state: 'red', detail: [{ key: '-', ok: false, reason: 'source-off' }] };
+    memo.acts ??= this.schedule.siteActivities(ctx, projectId);
+    const ids = await db.selectFrom('site_package_cells as c').innerJoin('site_work_items as w', 'w.id', 'c.work_item_id').select('w.activity_id').distinct().where('c.package_id', '=', p.id).where('w.activity_id', 'is not', null).execute() as Row[];
+    return predecessorsVerdict(ids.map((x) => fromBin(x.activity_id)), await memo.acts);
+  }
+  private async evaluateIn(ctx: RequestContext, projectId: string, legalEntityId: string, only?: string[]) {
+    const db = this.db(ctx);
+    const T = await this.today(db, legalEntityId);
+    const memo = {};
     let q = db.selectFrom('site_work_packages').selectAll().where('project_id', '=', toBin(projectId)).where('status', 'in', ['preparing', 'risk-pending', 'released', 'in-progress']);
     if (only?.length) q = q.where('id', 'in', only.map(toBin));
     const ps = await q.execute() as Row[];
@@ -184,7 +248,14 @@ export class WorkFrontsService {
     for (const p of ps) {
       const cs = await this.constraints(db, p.id);
       for (const c of cs) {
-        if (c.source !== 'manual' || c.state === 'not-applicable') continue;
+        if (c.state === 'not-applicable') continue;
+        if (c.source !== 'manual') {
+          const v = await this.sourceVerdict(ctx, db, projectId, p, c, memo);
+          const ev = JSON.stringify({ detail: v.detail });
+          if (v.state !== c.state || ev !== JSON.stringify(json<unknown>(c.evidence, null))) await db.updateTable('site_package_constraints').set({ state: v.state, evidence: ev, last_eval_at: new Date() }).where('id', '=', c.id).execute();
+          c.state = v.state; c.evidence = ev;
+          continue;
+        }
         const st = manualState({ confirmed: Boolean(c.confirmed), validUntil: day(c.valid_until) }, T);
         if (st !== c.state) await db.updateTable('site_package_constraints').set({ state: st, last_eval_at: new Date() }).where('id', '=', c.id).execute();
         c.state = st;
@@ -406,8 +477,14 @@ export class WorkFrontsService {
     return {
       package: { ...this.view(p), riskReason: (p.risk_reason ?? null) as string | null, riskRequestedBy: p.risk_requested_by ? fromBin(p.risk_requested_by) : null, carriedFrom: p.carried_from_id ? fromBin(p.carried_from_id) : null },
       cells: rows.map((r) => ({ id: fromBin(r.id), workItemId: fromBin(r.work_item_id), componentId: r.component_id ? fromBin(r.component_id) : null, placeKey: r.place_key as string, cellKey: r.cell_key as string, estMh: r.est_mh === null ? null : n(r.est_mh) })),
-      constraints: cs.map((c) => { const row = rd.rows.find((x) => x.id === fromBin(c.id))!; return { id: fromBin(c.id), kind: c.kind as string, title: c.title as string, source: c.source as string, mandatory: Boolean(c.mandatory), alwaysBlocking: Boolean(c.always_blocking), state: c.state as string, evidence: json<Record<string, unknown> | null>(c.evidence, null), validUntil: day(c.valid_until), due: row.due, late: row.late, version: Number(c.version) }; }),
-      ready: rd.ready, today: T, can: { plan: await s.can('plan'), risk: await s.can('risk') },
+      constraints: cs.map((c) => { const row = rd.rows.find((x) => x.id === fromBin(c.id))!; return { id: fromBin(c.id), kind: c.kind as string, title: c.title as string, source: c.source as string, documents: json<string[] | null>(c.source_ref, null), mandatory: Boolean(c.mandatory), alwaysBlocking: Boolean(c.always_blocking), state: c.state as string, evidence: json<Record<string, unknown> | null>(c.evidence, null), validUntil: day(c.valid_until), due: row.due, late: row.late, version: Number(c.version) }; }),
+      ready: rd.ready, today: T, can: { plan: await s.can('plan'), risk: await s.can('risk') }, sources: await this.sources(ctx),
     };
+  }
+  /* WF-1b: the project's drawings with their construction verdict, to pick by number (engineering, when the company has it) */
+  async documents(ctx: RequestContext, projectId: string) {
+    await this.needRight(ctx, projectId, 'plan');
+    if (!(await this.sources(ctx)).eng) return { items: [] };
+    return { items: (await this.engineering.constructionSet(this.db(ctx), projectId)).map((d) => ({ number: d.number, title: d.title, discipline: d.discipline, usable: d.usable, reason: d.reason })) };
   }
 }
