@@ -8,8 +8,9 @@ export interface ScopeCell { workItemId: string; componentId: string | null; key
 export const scopeCellKey = (c: ScopeCell) => `${c.workItemId}|${c.componentId ?? '-'}|${c.key}`;
 
 /* the states a package moves through; scope is exclusive while a package is released or in progress */
-export type PackageState = 'draft' | 'preparing' | 'released' | 'in-progress' | 'suspended' | 'done' | 'cancelled';
-export const HOLDS_SCOPE: readonly PackageState[] = ['released', 'in-progress', 'suspended'];
+/* (WF1-UI §9) suspended is a separate flag, so the stage is never lost */
+export type PackageState = 'draft' | 'preparing' | 'risk-pending' | 'released' | 'in-progress' | 'closed' | 'cancelled';
+export const HOLDS_SCOPE: readonly PackageState[] = ['released', 'in-progress'];
 
 /* E3: no cell in two packages that hold scope at once. Returns the cells of `mine` already held by another package. */
 export function scopeClashes(mine: readonly ScopeCell[], held: readonly { packageId: string; cell: ScopeCell }[], myId: string | null): { cell: ScopeCell; packageId: string }[] {
@@ -20,7 +21,19 @@ export function scopeClashes(mine: readonly ScopeCell[], held: readonly { packag
 /* §4.1: a constraint, its source and the day it must be green by (relative to the package start) */
 export type WfConstraintKind = 'drawings' | 'materials-list' | 'materials' | 'tools' | 'scaffold' | 'permit' | 'predecessor' | 'method' | 'crew' | 'other';
 export const DEFAULT_LEAD_DAYS: Readonly<Record<WfConstraintKind, number>> = { drawings: 14, 'materials-list': 14, materials: 7, tools: 3, scaffold: 1, permit: 0, predecessor: 3, method: 7, crew: 3, other: 0 };
-export interface WfConstraint { id: string; kind: WfConstraintKind; mandatory: boolean; green: boolean; leadDays?: number | null; cells?: readonly string[] | null }
+/* a constraint's state (WF1-UI §8, UW-16): one with no source starts manual-unconfirmed, never green; materials without a
+   reservation are at best 'pending' (amber), never green */
+export type WfConstraintState = 'green' | 'pending' | 'red' | 'manual-unconfirmed' | 'not-applicable';
+export interface WfConstraint { id: string; kind: WfConstraintKind; mandatory: boolean; green: boolean; state?: WfConstraintState; alwaysBlocking?: boolean; leadDays?: number | null; cells?: readonly string[] | null }
+/* green only when its state says so: not-applicable counts as met, everything else (pending, red, unconfirmed) does not */
+export const isMet = (c: Pick<WfConstraint, 'green' | 'state'>) => (c.state ? c.state === 'green' || c.state === 'not-applicable' : c.green);
+/* a manual constraint's state from its evidence: confirmed with evidence and still valid on the day, else unconfirmed or red */
+export function manualState(x: { confirmed: boolean; validUntil?: string | null; notApplicable?: boolean }, today: string): WfConstraintState {
+  if (x.notApplicable) return 'not-applicable';
+  if (!x.confirmed) return 'manual-unconfirmed';
+  if (x.validUntil && x.validUntil < today) return 'red';
+  return 'green';
+}
 
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
@@ -29,29 +42,35 @@ export function packageReadiness(constraints: readonly WfConstraint[], start: st
   const rows = constraints.map((c) => {
     const days = c.leadDays ?? lead[c.kind] ?? DEFAULT_LEAD_DAYS[c.kind];
     const due = addDays(start, -days);
-    return { ...c, due, late: !c.green && today > due };
+    return { ...c, due, late: !isMet(c) && today > due };
   });
-  const blocking = rows.filter((r) => r.mandatory && !r.green);
+  const blocking = rows.filter((r) => r.mandatory && !isMet(r));
   return { rows, ready: blocking.length === 0, blocking, late: rows.filter((r) => r.late) };
 }
 
 /* §4.2 decision 1: release only when every mandatory constraint is green; at risk only with a reason and a second person */
-export function releaseIssue(x: { constraints: readonly WfConstraint[]; atRisk?: { reason: string | null; approver: string | null } | null; actor: string }): null | 'blocked' | 'reason' | 'second-person' {
-  const blocked = x.constraints.some((c) => c.mandatory && !c.green);
-  if (!blocked) return null;
+export function releaseIssue(x: { constraints: readonly WfConstraint[]; atRisk?: { reason: string | null; approver: string | null } | null; actor: string }): null | 'blocked' | 'always-blocking' | 'reason' | 'second-person' {
+  const open = x.constraints.filter((c) => c.mandatory && !isMet(c));
+  if (!open.length) return null;
   if (!x.atRisk) return 'blocked';
-  if ((x.atRisk.reason?.trim().length ?? 0) < 10) return 'reason';
+  /* (UW-11) an expired or missing permit, a drawing coded 3 or 4: never released, not even at risk */
+  if (open.some((c) => c.alwaysBlocking)) return 'always-blocking';
+  if ((x.atRisk.reason?.trim().length ?? 0) < 20) return 'reason';
   if (!x.atRisk.approver || x.atRisk.approver === x.actor) return 'second-person';
   return null;
 }
 
 /* §4.2: a released package whose mandatory constraint turns red is suspended (E4) */
-export const mustSuspend = (state: PackageState, constraints: readonly WfConstraint[]) => (state === 'released' || state === 'in-progress') && constraints.some((c) => c.mandatory && !c.green);
+export const mustSuspend = (state: PackageState, constraints: readonly WfConstraint[]) => (state === 'released' || state === 'in-progress') && constraints.some((c) => c.mandatory && !isMet(c));
+/* (WF1-UI §5.3, UW-12) a package suspended automatically resumes by itself once all is green again, except one released at
+   risk: its resumption is a click of the technical office, so the risk is seen again */
+export const autoResume = (x: { suspended: boolean; cause: 'auto' | 'manual' | null; atRisk: boolean; constraints: readonly WfConstraint[] }) =>
+  x.suspended && x.cause === 'auto' && !x.atRisk && !x.constraints.some((c) => c.mandatory && !isMet(c));
 
 /* §4.2 / §9.7: split off the cells a red constraint names; the rest may go on */
 export function splitBlocked(cells: readonly ScopeCell[], constraints: readonly WfConstraint[]): { free: ScopeCell[]; blocked: ScopeCell[] } {
-  const named = new Set(constraints.filter((c) => c.mandatory && !c.green).flatMap((c) => c.cells ?? []));
-  const whole = constraints.some((c) => c.mandatory && !c.green && !(c.cells?.length));
+  const named = new Set(constraints.filter((c) => c.mandatory && !isMet(c)).flatMap((c) => c.cells ?? []));
+  const whole = constraints.some((c) => c.mandatory && !isMet(c) && !(c.cells?.length));
   if (whole) return { free: [], blocked: [...cells] };
   return { free: cells.filter((c) => !named.has(scopeCellKey(c))), blocked: cells.filter((c) => named.has(scopeCellKey(c))) };
 }
@@ -77,3 +96,12 @@ export function productivity(earned: number, actual: number): { factor: number |
   const factor = Math.round((earned / actual) * 100) / 100;
   return { factor, band: factor < 0.85 ? 'low' : factor > 1.3 ? 'check' : 'ok' };
 }
+
+/* (WF1-UI §3.1, UW-17) a crew-week's load: above 100% amber, above 120% red and saved only with a reason */
+export function crewLoad(packagesMh: readonly number[], capacityMh: number): { percent: number | null; band: 'ok' | 'amber' | 'red' | null } {
+  if (!(capacityMh > 0)) return { percent: null, band: null };
+  const percent = Math.round((packagesMh.reduce((t, x) => t + x, 0) / capacityMh) * 1000) / 10;
+  return { percent, band: percent > 120 ? 'red' : percent > 100 ? 'amber' : 'ok' };
+}
+/* a crew's weekly capacity: members × the week's working hours × availability (default 0.85, §3) */
+export const crewCapacity = (members: number, weekHours: number, availability = 0.85) => Math.round(members * weekHours * availability * 10) / 10;

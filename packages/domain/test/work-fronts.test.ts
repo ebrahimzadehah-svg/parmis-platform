@@ -22,8 +22,8 @@ describe('work fronts WF-1 (WORK-FRONTS.md)', () => {
     const red: WfConstraint[] = [{ id: 's', kind: 'predecessor', mandatory: true, green: false }];
     expect(releaseIssue({ constraints: red, actor: 'u1' })).toBe('blocked');
     expect(releaseIssue({ constraints: red, atRisk: { reason: 'short', approver: 'u2' }, actor: 'u1' })).toBe('reason');
-    expect(releaseIssue({ constraints: red, atRisk: { reason: 'Tray finished tomorrow morning', approver: 'u1' }, actor: 'u1' })).toBe('second-person');
-    expect(releaseIssue({ constraints: red, atRisk: { reason: 'Tray finished tomorrow morning', approver: 'u2' }, actor: 'u1' })).toBeNull();
+    expect(releaseIssue({ constraints: red, atRisk: { reason: 'Tray finished tomorrow morning on route 3', approver: 'u1' }, actor: 'u1' })).toBe('second-person');
+    expect(releaseIssue({ constraints: red, atRisk: { reason: 'Tray finished tomorrow morning on route 3', approver: 'u2' }, actor: 'u1' })).toBeNull();
     expect(releaseIssue({ constraints: [{ id: 'o', kind: 'other', mandatory: false, green: false }], actor: 'u1' })).toBeNull();
   });
 
@@ -52,5 +52,33 @@ describe('work fronts WF-1 (WORK-FRONTS.md)', () => {
     expect(productivity(224, 260)).toEqual({ factor: 0.86, band: 'ok' });
     expect(productivity(100, 200).band).toBe('low');
     expect(productivity(300, 200).band).toBe('check');
+  });
+});
+
+describe('work fronts WF-1, after the R&D UI pass (WF1-UI)', () => {
+  it('UW-16: a sourceless constraint starts unconfirmed, never green; materials pending are not met; not-applicable is', async () => {
+    const { isMet, manualState } = await import('../src/work-fronts');
+    expect(manualState({ confirmed: false }, '2026-12-14')).toBe('manual-unconfirmed');
+    expect(manualState({ confirmed: true, validUntil: '2026-12-13' }, '2026-12-14')).toBe('red');
+    expect(manualState({ confirmed: true, validUntil: '2026-12-31' }, '2026-12-14')).toBe('green');
+    expect(isMet({ green: false, state: 'pending' })).toBe(false);
+    expect(isMet({ green: false, state: 'not-applicable' })).toBe(true);
+  });
+  it('UW-11: an always-blocking constraint is never released, not even at risk', () => {
+    expect(releaseIssue({ constraints: [{ id: 'p', kind: 'permit', mandatory: true, green: false, state: 'red', alwaysBlocking: true }], atRisk: { reason: 'Permit renewal booked for Saturday', approver: 'u2' }, actor: 'u1' })).toBe('always-blocking');
+  });
+  it('UW-12: auto-suspended resumes by itself when all is green, unless released at risk', async () => {
+    const { autoResume } = await import('../src/work-fronts');
+    const green = [{ id: 'p', kind: 'permit' as const, mandatory: true, green: true }];
+    expect(autoResume({ suspended: true, cause: 'auto', atRisk: false, constraints: green })).toBe(true);
+    expect(autoResume({ suspended: true, cause: 'auto', atRisk: true, constraints: green })).toBe(false);
+    expect(autoResume({ suspended: true, cause: 'manual', atRisk: false, constraints: green })).toBe(false);
+  });
+  it('UW-17 and capacity: 6 people × 44 h × 0.85 = 224.4; 270 mh is 120.3%, red', async () => {
+    const { crewCapacity, crewLoad } = await import('../src/work-fronts');
+    expect(crewCapacity(6, 44)).toBe(224.4);
+    expect(crewLoad([224], 224.4).band).toBe('ok');
+    expect(crewLoad([240], 224.4).band).toBe('amber');
+    expect(crewLoad([270], 224.4)).toEqual({ percent: 120.3, band: 'red' });
   });
 });
