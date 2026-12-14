@@ -12,9 +12,9 @@
 import Decimal from 'decimal.js';
 
 export interface FourNumbers { physical: string; billable: string; claimed: string; certified: string }
-export interface Reconciled { unbilledWork: string; clientCut: string; overBilled: string; contractAsset: string; contractLiability: string }
+export interface ContractReconciled { unbilledWork: string; clientCut: string; overBilled: string; contractAsset: string; contractLiability: string }
 
-export function reconcile(n: FourNumbers, ceiling?: string | null): Reconciled {
+export function reconcileContract(n: FourNumbers, ceiling?: string | null): ContractReconciled {
   const D = (x: string) => new Decimal(x || 0);
   const A = ceiling !== undefined && ceiling !== null ? Decimal.min(D(n.physical), D(ceiling)) : D(n.physical);
   const position = A.minus(n.certified);
@@ -29,7 +29,7 @@ export function reconcile(n: FourNumbers, ceiling?: string | null): Reconciled {
 
 /** this period's contract asset/liability entry: the change of the position (A − D) from the period before; positive raises
     the asset (or lowers the liability), negative the reverse */
-export function positionChange(current: Reconciled, previous: Reconciled | null): string {
-  const pos = (r: Reconciled) => new Decimal(r.contractAsset).minus(r.contractLiability);
+export function positionChange(current: ContractReconciled, previous: ContractReconciled | null): string {
+  const pos = (r: ContractReconciled) => new Decimal(r.contractAsset).minus(r.contractLiability);
   return pos(current).minus(previous ? pos(previous) : 0).toString();
 }

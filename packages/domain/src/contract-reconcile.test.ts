@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { positionChange, reconcile } from './contract-reconcile';
+import { positionChange, reconcileContract as reconcile } from './contract-reconcile';
 
 describe('reconciling the four numbers of a contract (F-11b)', () => {
   it('§7.4 EPC: A 175,000 (budget weights), claimed 175,000, certified 162,500 → client cut 12,500 and a contract asset of 12,500', () => {

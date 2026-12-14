@@ -4688,6 +4688,24 @@ async function contractsSelftest(database: Database, mig: Kysely<any>, emails: s
     const settled = await slug(con.settleDispute(ctxOf(mgr), gk.disputes[0]!.id, { state: 'withdrawn', resolution: 'Accepted the joint survey' }));
     record('contracts F-11b: a dispute is settled once, with how it was settled', settled === 'ok' && (await con.get(ctxOf(mgr), ca)).disputes[0]?.state === 'withdrawn' && (await slug(con.settleDispute(ctxOf(mgr), gk.disputes[0]!.id, { state: 'resolved', resolution: 'again' }))) === 'invalid-state');
 
+    /* audit CD-02: the client's letters arrive late: certificate 2 is already approved when the figure for certificate 1
+       comes. Recorded in order, each correction is computed against what is actually booked, never twice */
+    const { id: cl } = await con.create(ctxOf(eng), { legalEntityId: le, projectId: pA, direction: 'client', kind: 'unit-price', code: 'C-LATE', title: 'Late letters', partyCode: 'EMP-1', currency: 'IRR', initialAmount: '10000' });
+    const clv = async () => (await con.get(ctxOf(eng), cl)).version;
+    await con.setItems(ctxOf(eng), cl, { items: [{ code: 'A', description: 'Concrete', unit: 'm3', quantity: '1000', unitPrice: '10' }], expectedVersion: await clv() });
+    await con.sign(ctxOf(eng), cl, { signedOn: '2026-05-01', expectedVersion: await clv() });
+    const lcert = async (done: string, end: string) => { const k = await con.createCertificate(ctxOf(eng), cl, { periodEnd: end, lines: [{ code: 'A', done }] }); const kv = async () => (await con.get(ctxOf(eng), cl)).certificates.find((x) => x.id === k.id)!.version; await con.submit(ctxOf(eng), k.id, { expectedVersion: await kv() }); await con.decideCertificate(ctxOf(mgr), k.id, { approve: true, expectedVersion: await kv() }); return k.id; };
+    const l1 = await lcert('100', '2026-06-30'); const l2 = await lcert('300', '2026-07-31');
+    const lv = async (id: string) => (await con.get(ctxOf(mgr), cl)).certificates.find((x) => x.id === id)!.version;
+    const outOfOrder = await slug(con.clientDecision(ctxOf(mgr), l2, { lines: [{ code: 'A', certified: '280', reason: 'cut' }], ref: 'L-2', expectedVersion: await lv(l2) }));
+    const d1 = await con.clientDecision(ctxOf(mgr), l1, { lines: [{ code: 'A', certified: '80', reason: 'Joint survey 80' }], ref: 'L-1', expectedVersion: await lv(l1) });
+    const afterD1 = (await con.get(ctxOf(mgr), cl)).certifiedToDate;
+    const d2 = await con.clientDecision(ctxOf(mgr), l2, { lines: [{ code: 'A', certified: '280', reason: 'Joint survey 280' }], ref: 'L-2', expectedVersion: await lv(l2) });
+    const gl = await con.get(ctxOf(mgr), cl);
+    record('contracts (audit CD-02): a late client letter is recorded in order, on any certificate: D1 80 of 100 cuts 200 while certificate 2 stands (books 2,800); D2 280 then books nothing more (no double cut); the dispute says it was claimed again in certificate 2',
+      outOfOrder === 'earlier-client-first' && d1.correction === '-200' && afterD1 === '2800' && d2.correction === '0' && gl.certifiedToDate === '2800' && gl.disputes.find((x) => x.certificateId === l1)?.reclaimedIn === 2,
+      JSON.stringify({ outOfOrder, d1: d1.correction, afterD1, d2: d2.correction, toDate: gl.certifiedToDate, disputes: gl.disputes.map((x) => [x.certified, x.reclaimedIn]) }));
+
     /* ---------- scenario B: a subcontractor, insurance 5 % only ---------- */
     const { id: cb } = await con.create(ctxOf(eng), { legalEntityId: le, projectId: pA, direction: 'subcontract', kind: 'unit-price', code: 'S-B', title: 'Piling', partyCode: 'SUB-1', currency: 'IRR', initialAmount: '1000' });
     await con.setItems(ctxOf(eng), cb, { items: [{ code: 'P', description: 'Piles', unit: 'm', quantity: '100', unitPrice: '10' }], expectedVersion: await cv(cb) });
