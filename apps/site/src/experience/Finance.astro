@@ -17,7 +17,7 @@ const lines = [
 ];
 const cats = [[38.2, 36.9], [14.6, 15.1], [61.4, 57.8], [29.8, 27.4]];
 ---
-<section class="ch ch--pin xn" id={id} data-chapter style="--len: 340vh; --len-m: 280vh">
+<section class="ch ch--pin xn" id={id} data-chapter style="--len: 200vh; --len-m: 170vh">
   <div class="ch__stage">
     <div class="xn__copy">
       <p class="xp-kicker seg rise" style="--a:0;--b:.05">{c.kicker}</p>
@@ -71,9 +71,9 @@ const cats = [[38.2, 36.9], [14.6, 15.1], [61.4, 57.8], [29.8, 27.4]];
   .xn__wires path { fill: none; stroke: var(--xp-beam); stroke-width: 1.5; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 5px rgba(45, 212, 191, .8)); }
   .media__like { position: relative; height: 100%; }
   .xn__lf { position: absolute; inset: 0; border-radius: 18px; overflow: hidden; background: rgba(17, 17, 19, .96); border: 1px solid #3f3f46; box-shadow: 0 40px 100px rgba(0, 0, 0, .55);
-    clip-path: inset(calc((1 - var(--e)) * 14%) calc((1 - var(--e)) * 9%) round 22px); transform: translate3d(0, calc((1 - var(--e)) * 50px), 0) skewY(calc(var(--v, 0) * -2deg)); }
+    transform: translate3d(0, calc((1 - var(--e)) * 50px), 0) scale(calc(.9 + .1 * var(--e))); }
   .xn__li { position: absolute; inset: 0; padding: 6% 6.5%; display: flex; flex-direction: column; gap: 3%; color: #fafafa; font-size: clamp(11px, .9vw, 13.5px);
-    transform: scale(calc(1.12 - .12 * var(--e))); filter: blur(calc((1 - var(--e)) * 7px)); }
+    transform: scale(calc(1.12 - .12 * var(--e))); opacity: calc(.2 + .8 * var(--e)); }
   .xn__pnl { margin-inline-start: 2vw; height: 78%; }
   .xn__lh { display: flex; align-items: center; gap: 8px; color: var(--xp-beam); margin-bottom: 4px; } .xn__lh b { color: #fafafa; font-size: 1.15em; } .xn__lh span { margin-inline-start: auto; color: var(--xp-fg3); }
   .xn__row { display: grid; grid-template-columns: 1fr 22% 22%; gap: 8px; padding: 7px 0; border-top: 1px solid #1d1d21; font-variant-numeric: tabular-nums; opacity: var(--e); transform: translate3d(calc((1 - var(--e)) * 24px), 0, 0); }

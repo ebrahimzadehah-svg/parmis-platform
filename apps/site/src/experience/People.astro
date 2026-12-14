@@ -12,7 +12,7 @@ const c = xpm(lang).people;
 const people = ['A. Haddad', 'M. Laurent', 'S. Novak', 'R. Karimi', 'L. Moreau', 'D. Rahimi'];
 const cell = (r: number, d: number) => ((d + 1) % 7 === 0 || (d + 2) % 7 === 0 ? 'off' : (r * 7 + d) % 17 === 0 ? 'leave' : (r + d) % 11 === 0 ? 'site' : 'on');
 ---
-<section class="ch ch--pin xpeo" id={id} data-chapter style="--len: 300vh; --len-m: 240vh">
+<section class="ch ch--pin xpeo" id={id} data-chapter style="--len: 170vh; --len-m: 150vh">
   <div class="ch__stage">
     <div class="xpeo__copy">
       <p class="xp-kicker seg rise" style="--a:0;--b:.05">{c.kicker}</p>
@@ -62,9 +62,9 @@ const cell = (r: number, d: number) => ((d + 1) % 7 === 0 || (d + 2) % 7 === 0 ?
   .xpeo__node.is-team { font-size: 12.5px; padding: 7px 11px; border-color: #27272a; color: #d4d4d8; }
   .xpeo__month { position: relative; height: 100%; }
   .xpeo__mf { position: absolute; inset: 0; border-radius: 18px; overflow: hidden; background: rgba(17, 17, 19, .96); border: 1px solid #3f3f46; box-shadow: 0 40px 100px rgba(0, 0, 0, .55);
-    clip-path: inset(calc((1 - var(--e)) * 14%) calc((1 - var(--e)) * 9%) round 22px); transform: translate3d(0, calc((1 - var(--e)) * 50px), 0) skewY(calc(var(--v, 0) * -2deg)); }
+    transform: translate3d(0, calc((1 - var(--e)) * 50px), 0) scale(calc(.9 + .1 * var(--e))); }
   .xpeo__mi { position: absolute; inset: 0; padding: 4% 4.5%; display: flex; flex-direction: column; gap: 4%; color: #fafafa; font-size: clamp(11px, .9vw, 13px);
-    transform: scale(calc(1.1 - .1 * var(--e))); filter: blur(calc((1 - var(--e)) * 7px)); }
+    transform: scale(calc(1.1 - .1 * var(--e))); opacity: calc(.2 + .8 * var(--e)); }
   .xpeo__mh { display: flex; align-items: center; gap: 8px; color: var(--xp-beam); } .xpeo__mh b { color: #fafafa; font-size: 1.15em; }
   .xpeo__ok { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 6px; color: #4ade80; background: #0f2418; font-weight: 600; opacity: var(--e); transform: scale(calc(.8 + .2 * var(--e))); }
   .xpeo__grid { display: flex; flex-direction: column; gap: 5px; }

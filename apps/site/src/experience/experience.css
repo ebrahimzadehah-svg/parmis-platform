@@ -9,9 +9,14 @@
 [dir="rtl"] .xp { --dir: -1; }
 .xp ::selection { background: rgba(45, 212, 191, .3); }
 
-/* ---- chapters: a tall section with a sticky stage; --p comes from the engine ---- */
+/* ---- chapters: a tall section with a sticky stage; --p comes from the browser's scroll timeline (or engine.ts) ---- */
+@property --p { syntax: '<number>'; inherits: true; initial-value: 0; }
+@property --m { syntax: '<number>'; inherits: true; initial-value: 0; }
 .ch { --p: 0; position: relative; }
 .ch--pin { height: var(--len, 300vh); }
+/* Chapters far from the screen are skipped entirely (no style, layout or paint while scrolling elsewhere). */
+.ch { content-visibility: auto; contain-intrinsic-size: auto 100svh; }
+.ch--pin { contain-intrinsic-size: auto var(--len, 300vh); }
 .ch__stage { position: sticky; top: 64px; height: calc(100svh - 64px); overflow: hidden; }
 @media (max-width: 767px) { .ch--pin { height: var(--len-m, 220vh); } }
 
@@ -51,7 +56,7 @@
 .xp-nav a:focus-visible { outline: 2px solid var(--xp-beam); outline-offset: 3px; border-radius: 4px; }
 .xp-nav .n { font-variant-numeric: tabular-nums; }
 @media (max-width: 1023px) {
-  .xp-nav { top: 64px; inset-inline: 0; transform: none; flex-direction: row; gap: 0; background: rgba(3, 6, 8, .85); backdrop-filter: blur(10px); border-bottom: 1px solid var(--xp-line); padding: 0 12px; overflow-x: auto; }
+  .xp-nav { top: 64px; inset-inline: 0; transform: none; flex-direction: row; gap: 0; background: rgba(3, 6, 8, .96); border-bottom: 1px solid var(--xp-line); padding: 0 12px; overflow-x: auto; }
   .xp-nav a { padding: 10px 8px; justify-content: center; flex-direction: column; gap: 4px; }
   [dir="rtl"] .xp-nav a { flex-direction: column; }
   .xp-nav a span.l { opacity: 1; transform: none; font-size: 11px; }
@@ -67,14 +72,11 @@
 }
 
 /* ---- Lusion-inspired arrival of media (panels, interfaces, images) ----
-   The frame opens from a rounded inset, the content inside settles from 118 % to 100 % and from soft to sharp; while the
-   page moves fast the frame bends slightly with the scroll velocity (--v from smooth.ts). */
+   The frame rises and opens (scale) while the content inside settles from 116 % to 100 % and from dim to full.
+   Only transform and opacity: the compositor does the work; no blur, no clip-path, nothing re-painted per frame. */
 .media { --m: 0; --me: calc(var(--m) * var(--m) * (3 - 2 * var(--m))); }
-.media__frame { overflow: hidden; border-radius: 18px; will-change: transform, clip-path;
-  clip-path: inset(calc((1 - var(--me)) * 12%) calc((1 - var(--me)) * 7%) round 22px);
-  transform: translate3d(0, calc((1 - var(--me)) * 70px), 0) skewY(calc(var(--v, 0) * -2.2deg)) scaleY(calc(1 + var(--v, 0) * var(--v, 0) * .04)); }
-.media__inner { transform: scale(calc(1.16 - .16 * var(--me))); transform-origin: 50% 40%;
-  filter: blur(calc((1 - var(--me)) * 9px)) brightness(calc(.5 + .5 * var(--me))) saturate(calc(.6 + .4 * var(--me))); }
+.media__frame { overflow: hidden; border-radius: 18px; transform: translate3d(0, calc((1 - var(--me)) * 70px), 0) scale(calc(.9 + .1 * var(--me))); }
+.media__inner { transform: scale(calc(1.16 - .16 * var(--me))); transform-origin: 50% 40%; opacity: calc(.25 + .75 * var(--me)); }
 
 /* ---- line-by-line headline reveal (masked) ---- */
 .xp-display > span { display: block; overflow: hidden; padding-bottom: .1em; margin-bottom: -.1em; }
@@ -82,7 +84,30 @@
 
 @media (prefers-reduced-motion: reduce) {
   .media { --m: 1 !important; }
-  .media__frame { clip-path: none; transform: none; }
-  .media__inner { transform: none; filter: none; }
+  .media__frame { transform: none; }
+  .media__inner { transform: none; opacity: 1; }
   .xp-display > span > i { transform: none; }
 }
+
+/* ---- scroll-driven animations (Chrome/Edge 115+, Safari 26+; engine.ts adds .xp-sda) ----
+   The browser computes --p / --m in the same frame as the scroll itself: no script, no one-frame lag behind sticky stages. */
+@keyframes xp-p { from { --p: 0; } to { --p: 1; } }
+@keyframes xp-m { from { --m: 0; } to { --m: 1; } }
+@keyframes xp-frame { from { transform: translate3d(0, 70px, 0) scale(.9); } to { transform: none; } }
+@keyframes xp-inner { from { transform: scale(1.16); opacity: .25; } to { transform: none; opacity: 1; } }
+/* The timeline goes in its own, more specific rule: the CSS minifier would otherwise fold animation-timeline into the
+   animation shorthand, which browsers reject (the whole declaration would be dropped). */
+@media (prefers-reduced-motion: no-preference) {
+  .xp-sda .ch { view-timeline: --ch block; animation: xp-p linear both; animation-range: cover 0% cover 100%; }
+  html.xp-sda .ch { animation-timeline: --ch; view-timeline-inset: 64px 0px; } /* the timeline starts as the stage pins under the 64 px header */
+  .xp-sda .ch--pin { animation-range: contain 0% contain 100%; }
+  .xp-sda [data-chapter="leave"] { view-timeline: --lv block; animation: xp-p linear both; animation-range: exit-crossing 0% exit-crossing 100%; }
+  html.xp-sda [data-chapter="leave"] { animation-timeline: --lv; view-timeline-inset: 64px 0px; }
+  .xp-sda .media { view-timeline: --md block; animation: xp-m linear both; animation-range: cover 0% cover 70vh; }
+  .xp-sda .media__frame { animation: xp-frame cubic-bezier(.45, 0, .2, 1) both; animation-range: cover 0% cover 70vh; }
+  .xp-sda .media__inner { animation: xp-inner cubic-bezier(.45, 0, .2, 1) both; animation-range: cover 0% cover 70vh; }
+  html.xp-sda .media, html.xp-sda .media__frame, html.xp-sda .media__inner { animation-timeline: --md; }
+}
+
+/* ---- the header over the night stage: opaque, no backdrop blur (re-filtering the moving page every frame costs GPU time) ---- */
+html:has(.xp) .c-header { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(3, 6, 8, .94); }

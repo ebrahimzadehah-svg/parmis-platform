@@ -30,7 +30,7 @@ const flowA = (f: [string, string]) => Math.max(segA(at(f[0])), segA(at(f[1]))) 
 const flowsData = FLOWS.map((f) => flowA(f).toFixed(3)).join(',');
 const modsData = MODS.map((_, i) => (segA(i) + STEP * 0.5).toFixed(3)).join(',');
 ---
-<section class="ch ch--pin xc" id={id} data-chapter style="--len: 380vh; --len-m: 260vh" data-mods={modsData} data-flows={flowsData}>
+<section class="ch ch--pin xc" id={id} data-chapter style="--len: 240vh; --len-m: 190vh" data-mods={modsData} data-flows={flowsData}>
   <div class="ch__stage">
     <div class="xp-grid-floor"></div>
     <div class="xc__copy">

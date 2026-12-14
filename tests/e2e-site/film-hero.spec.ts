@@ -126,3 +126,45 @@ test('Persian and French pages carry their own labels and caption', async ({ pag
   await expect(page.locator('[data-film] .film__caption')).toContainText('en anglais');
   await expect(page.locator('[data-film-enter]')).toContainText('Entrer sur le site');
 });
+
+/* Website audit 1405/09/23 §13: a real player — seekable timeline with elapsed time and duration (keyboard too), volume,
+   full screen, loading feedback and recovery from a failed download. */
+test('timeline, volume and full screen: seek by keyboard, time shown, volume follows, full screen toggles', async ({ page }) => {
+  await page.goto('/en/');
+  await toFilm(page);
+  await expect.poll(async () => (await state(page)).paused, { timeout: 15_000 }).toBe(false);
+  await expect(page.locator('[data-film-dur]')).toHaveText('1:08');
+  const seek = page.getByRole('slider', { name: 'Film timeline' });
+  await seek.focus();
+  for (let i = 0; i < 3; i++) await page.keyboard.press('PageUp'); // +10 % each
+  await expect.poll(async () => (await state(page)).t).toBeGreaterThan(15);
+  await expect(page.locator('[data-film-cur]')).not.toHaveText('0:00');
+  await expect(seek).toHaveAttribute('aria-valuetext', /of 1:08$/);
+  const vol = page.getByRole('slider', { name: 'Volume' });
+  await expect(vol).toBeVisible();
+  await vol.fill('0.4');
+  expect(await video(page).evaluate((v: HTMLVideoElement) => [v.volume, v.muted])).toEqual([0.4, false]);
+  await vol.fill('0');
+  expect(await video(page).evaluate((v: HTMLVideoElement) => v.muted)).toBe(true);
+  const fs = page.locator('[data-film-fs]');
+  await fs.click();
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement?.className ?? '')).toContain('film__frame');
+  await expect(fs).toHaveAttribute('aria-label', 'Exit full screen');
+  await fs.click();
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);
+  await expect(fs).toHaveAttribute('aria-label', 'Full screen');
+});
+
+test('a film that cannot be downloaded shows a message with a working retry', async ({ page }) => {
+  let block = true;
+  await page.route(/\/media\/pax-film-.*\.(webm|mp4)$/, (r) => (block ? r.fulfill({ status: 404, body: '' }) : r.continue()));
+  await page.goto('/en/');
+  await toFilm(page);
+  const err = page.locator('[data-film-error]');
+  await expect(err).toBeVisible({ timeout: 15_000 });
+  await expect(err).toContainText('could not be loaded');
+  block = false;
+  await err.getByRole('button', { name: 'Try again' }).click();
+  await expect(err).toBeHidden();
+  await expect.poll(async () => (await state(page)).paused, { timeout: 15_000 }).toBe(false);
+});

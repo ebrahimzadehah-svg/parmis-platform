@@ -11,7 +11,7 @@ const { lang, id } = Astro.props;
 const c = xpm(lang).library;
 const CHOSEN = 1;
 ---
-<section class="ch ch--pin xl" id={id} data-chapter style="--len: 300vh; --len-m: 240vh">
+<section class="ch ch--pin xl" id={id} data-chapter style="--len: 170vh; --len-m: 150vh">
   <div class="ch__stage">
     <div class="xl__copy">
       <p class="xp-kicker seg rise" style="--a:0;--b:.05">{c.kicker}</p>
@@ -48,17 +48,17 @@ const CHOSEN = 1;
     transform: translate3d(calc(var(--e) * -18vw * var(--dir)), 0, calc(var(--e) * -260px)) rotateY(calc(var(--e) * 16deg * var(--dir))); opacity: calc(1 - var(--e) * .55); }
   .xl__tpl { position: relative; }
   .xl__tf { position: absolute; inset: 0; border-radius: 16px; overflow: hidden; background: rgba(17, 17, 19, .95); border: 1px solid #3f3f46; box-shadow: 0 30px 80px rgba(0, 0, 0, .5);
-    clip-path: inset(calc((1 - var(--e)) * 16%) calc((1 - var(--e)) * 10%) round 20px); transform: translate3d(0, calc((1 - var(--e)) * 40px), 0) skewY(calc(var(--v, 0) * -2deg)); }
+    transform: translate3d(0, calc((1 - var(--e)) * 40px), 0) scale(calc(.9 + .1 * var(--e))); }
   .xl__tpl.is-chosen .xl__tf { border-color: var(--xp-accent); }
   .xl__ti { position: absolute; inset: 0; padding: 8%; display: flex; flex-direction: column; gap: 10px; color: #fafafa; font-size: clamp(12px, 1vw, 15px);
-    transform: scale(calc(1.14 - .14 * var(--e))); filter: blur(calc((1 - var(--e)) * 7px)); }
+    transform: scale(calc(1.14 - .14 * var(--e))); opacity: calc(.2 + .8 * var(--e)); }
   .xl__ico { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: #0e2622; color: var(--xp-beam); }
   .xl__lines { margin-top: auto; display: flex; flex-direction: column; gap: 6px; } .xl__lines i { height: 6px; border-radius: 3px; background: #1d1f22; } .xl__lines i:nth-child(2) { width: 70%; } .xl__lines i:nth-child(3) { width: 45%; }
   .xl__editor { position: absolute; inset-inline-end: 0; top: 0; bottom: 0; width: 48%; }
   .xl__ef { position: absolute; inset: 0; border-radius: 18px; overflow: hidden; background: rgba(17, 17, 19, .97); border: 1px solid var(--xp-accent); box-shadow: 0 50px 120px rgba(0, 0, 0, .6), 0 0 60px rgba(45, 212, 191, calc(var(--e) * .15));
-    clip-path: inset(calc((1 - var(--e)) * 18%) calc((1 - var(--e)) * 12%) round 22px); transform: translate3d(0, calc((1 - var(--e)) * 60px), 0) skewY(calc(var(--v, 0) * -2deg)); }
+    transform: translate3d(0, calc((1 - var(--e)) * 60px), 0) scale(calc(.9 + .1 * var(--e))); }
   .xl__ei { position: absolute; inset: 0; padding: 6% 7%; display: flex; flex-direction: column; gap: 4%; color: #fafafa; font-size: clamp(12px, 1vw, 14px);
-    transform: scale(calc(1.12 - .12 * var(--e))); filter: blur(calc((1 - var(--e)) * 7px)); }
+    transform: scale(calc(1.12 - .12 * var(--e))); opacity: calc(.2 + .8 * var(--e)); }
   .xl__eh { display: flex; align-items: center; gap: 8px; color: var(--xp-beam); flex-wrap: wrap; } .xl__eh b { color: #fafafa; font-size: 1.2em; } .xl__eh span { width: 100%; color: var(--xp-fg2); font-size: .9em; }
   .xl__field { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; border: 1px dashed color-mix(in srgb, #3f3f46, #22a690 calc(var(--e) * 100%));
     background: color-mix(in srgb, transparent, #0e2622 calc(var(--e) * 100%)); opacity: calc(.3 + .7 * var(--e)); color: color-mix(in srgb, #a1a1aa, #fafafa calc(var(--e) * 100%)); }

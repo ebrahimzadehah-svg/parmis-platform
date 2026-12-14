@@ -20,7 +20,7 @@ const py = (v: number) => 250 - (v / 100) * 210;
 const planned = SCURVE_PLANNED.map((v, i) => `${i ? 'L' : 'M'}${px(i).toFixed(1)} ${py(v).toFixed(1)}`).join(' ');
 const actual = SCURVE_ACTUAL.map((v, i) => `${i ? 'L' : 'M'}${px(i).toFixed(1)} ${py(v).toFixed(1)}`).join(' ');
 ---
-<section class="ch ch--pin xs" id={id} data-chapter style="--len: 420vh; --len-m: 300vh">
+<section class="ch ch--pin xs" id={id} data-chapter style="--len: 280vh; --len-m: 220vh">
   <div class="ch__stage">
     <div class="xs__copy seg" style="--a:.0;--b:.06">
       <p class="xp-kicker">{c.kicker}</p>

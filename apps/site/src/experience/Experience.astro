@@ -60,16 +60,15 @@ const numbers = ids.map((_, i) => n(i + 1, lang).padStart(2, lang === 'fa' ? '۰
 
 <script>
   import { initChapters } from './engine';
-  import { initSmoothScroll } from './smooth';
-  const smooth = initSmoothScroll();
   const links = [...document.querySelectorAll<HTMLAnchorElement>('[data-xp-nav] a')];
   const xpEngine = initChapters((i) => links.forEach((a, k) => a.toggleAttribute('aria-current', k === i) && a.setAttribute('aria-current', 'step')));
   links.forEach((a) => a.addEventListener('click', (e) => {
     const el = document.querySelector<HTMLElement>(a.getAttribute('href')!);
     if (!el) return;
     e.preventDefault();
-    smooth.to(el.getBoundingClientRect().top + scrollY - 64);
-    history.replaceState(null, '', a.getAttribute('href'));
+    // native smooth scrolling (instant with reduced motion); the URL keeps the chapter for links, reloads and back/forward
+    scrollTo({ top: xpEngine.topOf(el) - 64, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    history.pushState(null, '', a.getAttribute('href'));
   }));
   // counters driven by chapter progress
   const conn = document.getElementById('xp-connected');

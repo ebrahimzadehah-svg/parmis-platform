@@ -49,7 +49,7 @@ const en = {
       facts: ['PAX Core included', 'Works with or without projects', 'Multilingual by design'],
     },
     film: {
-      label: 'PAX product film', play: 'Play', pause: 'Pause', replay: 'Replay', sound: 'Sound', soundOn: 'Sound on', soundOff: 'Sound off', playFilm: 'Play the film', enter: 'Enter the site',
+      label: 'PAX product film', play: 'Play', pause: 'Pause', replay: 'Replay', sound: 'Sound', soundOn: 'Sound on', soundOff: 'Sound off', playFilm: 'Play the film', enter: 'Enter the site', timeline: 'Film timeline', of: 'of', volume: 'Volume', fullscreen: 'Full screen', exitFullscreen: 'Exit full screen', loading: 'Loading the film…', error: 'The film could not be loaded.', retry: 'Try again',
       caption: 'Product film · 68 s · real PAX screens with synthetic demonstration data · original music',
       summary: 'A teal beam draws the PAX logo: Complex projects. One platform. Engineering: a document register, two revisions of a drawing compared, a client markup and a transmittal approved with code 1. Procurement: a requisition is typed, the purchase order passes its approval route and is locked, goods are received. Project controls: a Gantt chart with the critical path; a progress update from site is approved and the schedule and S-curve move. A daily report is submitted from a phone. Finance: the crane hours flow into the monthly internal hire, posted as a voucher, and the project P&L updates. PAX Core appears at the centre with every module around it and the data flowing between them. Closing line: Complex Projects. One Platform. Built for the way enterprises work.',
     },
@@ -151,7 +151,7 @@ const fr: Strings = {
       facts: ['PAX Core inclus', 'Avec ou sans projets', 'Multilingue dès la conception'],
     },
     film: {
-      label: 'Film produit PAX', play: 'Lecture', pause: 'Pause', replay: 'Revoir', sound: 'Son', soundOn: 'Son activé', soundOff: 'Son coupé', playFilm: 'Lire le film', enter: 'Entrer sur le site',
+      label: 'Film produit PAX', play: 'Lecture', pause: 'Pause', replay: 'Revoir', sound: 'Son', soundOn: 'Son activé', soundOff: 'Son coupé', playFilm: 'Lire le film', enter: 'Entrer sur le site', timeline: 'Progression du film', of: 'sur', volume: 'Volume', fullscreen: 'Plein écran', exitFullscreen: 'Quitter le plein écran', loading: 'Chargement du film…', error: 'Le film n’a pas pu être chargé.', retry: 'Réessayer',
       caption: 'Film produit · 68 s · écrans réels de PAX, données de démonstration fictives · musique originale · en anglais',
       summary: 'Un faisceau turquoise dessine le logo PAX : projets complexes, une seule plateforme. Ingénierie : registre des documents, comparaison de deux révisions d’un plan, annotation du client, transmission approuvée en code 1. Achats : demande d’achat saisie, commande validée par son circuit d’approbation puis verrouillée, réception des marchandises. Pilotage de projet : diagramme de Gantt avec chemin critique ; un avancement venu du chantier est approuvé et le planning et la courbe en S évoluent. Un rapport journalier est envoyé depuis un téléphone. Finance : les heures de grue alimentent la location interne mensuelle, comptabilisée en pièce, et le résultat du projet se met à jour. PAX Core apparaît au centre, entouré de tous les modules et des données qui circulent entre eux.',
     },
@@ -250,7 +250,7 @@ const fa: Strings = {
       facts: ['PAX Core همراه هر اشتراک', 'با پروژه یا بدون پروژه', 'چندزبانه از پایه'],
     },
     film: {
-      label: 'فیلم معرفی PAX', play: 'پخش', pause: 'توقف', replay: 'پخش دوباره', sound: 'صدا', soundOn: 'صدا روشن', soundOff: 'صدا خاموش', playFilm: 'پخش فیلم', enter: 'ورود به سایت',
+      label: 'فیلم معرفی PAX', play: 'پخش', pause: 'توقف', replay: 'پخش دوباره', sound: 'صدا', soundOn: 'صدا روشن', soundOff: 'صدا خاموش', playFilm: 'پخش فیلم', enter: 'ورود به سایت', timeline: 'نوار زمان فیلم', of: 'از', volume: 'بلندی صدا', fullscreen: 'تمام‌صفحه', exitFullscreen: 'خروج از تمام‌صفحه', loading: 'در حال بارگذاری فیلم…', error: 'فیلم بارگذاری نشد.', retry: 'تلاش دوباره',
       caption: 'فیلم معرفی محصول · ۶۸ ثانیه · صفحه‌های واقعی PAX با داده‌ی نمایشی ساختگی · موسیقی اختصاصی · به زبان انگلیسی',
       summary: 'پرتوی سبزآبی لوگوی PAX را می‌کشد: پروژه‌های پیچیده، یک پلتفرم. مهندسی: فهرست مدارک، مقایسه‌ی دو بازنگری یک نقشه، یادداشت کارفرما و ترانسمیتال تأییدشده با کد ۱. خرید: درخواست خرید وارد می‌شود، سفارش از مسیر تأیید می‌گذرد و قفل می‌شود، کالا رسید می‌شود. کنترل پروژه: نمودار گانت با مسیر بحرانی؛ پیشرفت گزارش‌شده از کارگاه تأیید می‌شود و برنامه و منحنی S به‌روز می‌شوند. گزارش روزانه از گوشی ارسال می‌شود. مالی: ساعت کار جرثقیل به اجاره‌ی داخلی ماهانه می‌رود، سند ثبت می‌شود و سود و زیان پروژه به‌روز می‌شود. هسته‌ی PAX در مرکز و همه‌ی ماژول‌ها دور آن، با جریان داده میان آن‌ها.',
     },

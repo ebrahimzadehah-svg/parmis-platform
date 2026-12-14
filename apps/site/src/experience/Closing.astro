@@ -66,7 +66,7 @@ const rows = [m.industries.list.slice(0, 3), m.industries.list.slice(3, 6), m.in
 </section>
 
 <!-- 12 · Industries -->
-<section class="ch ch--pin xi" id={ids.industries} data-chapter style="--len: 200vh; --len-m: 170vh">
+<section class="ch ch--pin xi" id={ids.industries} data-chapter style="--len: 160vh; --len-m: 150vh">
   <div class="ch__stage">
     <div class="xi__head">
       <p class="xp-kicker seg rise" style="--a:0;--b:.1">{m.industries.kicker}</p>
@@ -174,7 +174,7 @@ const rows = [m.industries.list.slice(0, 3), m.industries.list.slice(3, 6), m.in
   .xz__in { display: flex; flex-direction: column; align-items: center; gap: 34px; padding: 14vh 24px; }
   .xz__logo { width: min(520px, 70vw); height: auto; }
   .xz__logo path[pathLength] { stroke-dasharray: 1 1; stroke-dashoffset: calc(1 - var(--me)); }
-  .xz__beam { clip-path: inset(calc((1 - var(--me)) * 100%) 0 0 0); }
+  .xz__beam { transform: scaleY(var(--me)); transform-box: fill-box; transform-origin: 50% 100%; }
   .xz__t > span:first-child { color: #f4f6f7; }
   .xz__cta { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
   .xz__btn { display: inline-flex; align-items: center; height: 46px; padding: 0 22px; border-radius: 999px; font-size: 15px; font-weight: 500; text-decoration: none; color: #fafafa; border: 1px solid rgba(255, 255, 255, .22); }

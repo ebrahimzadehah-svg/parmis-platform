@@ -12,7 +12,7 @@ const { lang, id } = Astro.props;
 const c = xpm(lang).delivery;
 const icons = [FileText, Send, ShoppingCart, Lock, PackageCheck];
 ---
-<section class="ch ch--pin xd" id={id} data-chapter style="--len: 380vh; --len-m: 300vh">
+<section class="ch ch--pin xd" id={id} data-chapter style="--len: 220vh; --len-m: 190vh">
   <div class="ch__stage">
     <div class="xp-grid-floor"></div>
     <div class="xd__copy">
@@ -60,10 +60,10 @@ const icons = [FileText, Send, ShoppingCart, Lock, PackageCheck];
   .xd__line path { stroke: var(--xp-beam); stroke-width: 2; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 6px rgba(45, 212, 191, .8)); }
   .xd__card { position: relative; flex: none; width: min(30vw, 440px); aspect-ratio: 4 / 3; }
   .xd__frame { position: absolute; inset: 0; overflow: hidden; border-radius: 18px; background: rgba(17, 17, 19, .96); border: 1px solid #3f3f46;
-    box-shadow: 0 40px 100px rgba(0, 0, 0, .55); clip-path: inset(calc((1 - var(--e)) * 14%) calc((1 - var(--e)) * 9%) round 22px);
-    transform: translate3d(0, calc((1 - var(--e)) * 50px), 0) skewY(calc(var(--v, 0) * -2deg)); }
+    box-shadow: 0 40px 100px rgba(0, 0, 0, .55);
+    transform: translate3d(0, calc((1 - var(--e)) * 50px), 0) scale(calc(.9 + .1 * var(--e))); }
   .xd__inner { position: absolute; inset: 0; padding: 7% 7.5%; display: flex; flex-direction: column; gap: 6%;
-    transform: scale(calc(1.14 - .14 * var(--e))); filter: blur(calc((1 - var(--e)) * 8px)) brightness(calc(.5 + .5 * var(--e))); color: #fafafa; }
+    transform: scale(calc(1.14 - .14 * var(--e))); opacity: calc(.2 + .8 * var(--e)); color: #fafafa; }
   .xd__head { display: flex; align-items: center; gap: 10px; font-size: clamp(13px, 1.1vw, 16px); }
   .xd__ico { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: #0e2622; color: var(--xp-beam); }
   .xd__n { margin-inline-start: auto; font-size: 12px; color: var(--xp-fg3); font-variant-numeric: tabular-nums; }

@@ -5,7 +5,9 @@
    - Muted autoplay when ≥35 % visible and motion is allowed; one autoplay rule re-checked on every relevant event.
    - When the film ends, the page glides down to the site (≈1.8 s), unless the visitor already scrolled or interacted;
      "Enter the site" does the same at any time. The site's first block rises in softly.
-   - Pauses off-screen / hidden tab. Buttons: play/pause, replay, sound. Reduced motion: no autoplay, no glide.
+   - Pauses off-screen / hidden tab. Control bar: play/pause, replay, a seekable timeline with elapsed time and duration,
+     sound and volume (where the device allows), full screen; loading feedback and an error message with retry.
+     Reduced motion: no autoplay, no glide.
    - Loading: poster first (LCP); the video only after the page's load event, 720p on small screens, Save-Data or slow
      links (effectiveType below 4g), else 1080p; WebM with MP4 fallback.
    Video files live in /media/ and are uploaded apart from the site build (marketing/film/README.md). */
@@ -17,7 +19,7 @@ const hasLead = Astro.slots.has('lead');
 const t = UI[lang].home.film;
 ---
 <section class:list={['film', experience && 'film--xp']} data-film data-theme="dark" data-target={target} aria-label={t.label} data-chapter={experience ? 'leave' : undefined}
-  data-l-play={t.play} data-l-pause={t.pause} data-l-sound-on={t.soundOn} data-l-sound-off={t.soundOff}>
+  data-l-play={t.play} data-l-pause={t.pause} data-l-sound-on={t.soundOn} data-l-sound-off={t.soundOff} data-l-of={t.of} data-l-fs={t.fullscreen} data-l-fs-exit={t.exitFullscreen}>
   <div class="film__stage">
     <div class="film__frame">
       <video class="film__video" muted playsinline preload="none" poster="/media/pax-film-poster.jpg"
@@ -27,23 +29,30 @@ const t = UI[lang].home.film;
       <button type="button" class="film__big" data-film-big hidden>
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z" /></svg><span>{t.playFilm}</span>
       </button>
+      <div class="film__state" data-film-loading hidden role="status"><span class="film__spin" aria-hidden="true"></span><span>{t.loading}</span></div>
+      <div class="film__state film__state--err" data-film-error hidden role="alert"><span>{t.error}</span><button type="button" class="film__btn" data-film-retry>{t.retry}</button></div>
       <div class="film__controls" dir="ltr">
         <button type="button" class="film__btn" data-film-toggle aria-label={t.play}>
           <span class="film__ico" data-icon-play><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z" /></svg></span>
           <span class="film__ico" data-icon-pause hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zM14 5h4v14h-4z" /></svg></span>
           <span class="film__lbl" data-film-toggle-lbl>{t.play}</span>
         </button>
-        <button type="button" class="film__btn" data-film-replay aria-label={t.replay}>
+        <button type="button" class="film__btn film__btn--icon" data-film-replay aria-label={t.replay} title={t.replay}>
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>
           <span class="film__lbl">{t.replay}</span>
         </button>
+        <span class="film__time" aria-hidden="true"><span data-film-cur>0:00</span> / <span data-film-dur>1:08</span></span>
+        <input type="range" class="film__seek" data-film-seek min="0" max="1000" step="1" value="0" aria-label={t.timeline} aria-valuetext="0:00" />
         <button type="button" class="film__btn" data-film-sound aria-pressed="false" aria-label={t.sound}>
           <span class="film__ico" data-icon-muted><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4z" /><path d="m23 9-6 6M17 9l6 6" /></svg></span>
           <span class="film__ico" data-icon-sound hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4z" /><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" /></svg></span>
           <span class="film__lbl" data-film-sound-lbl>{t.soundOff}</span>
         </button>
+        <input type="range" class="film__vol" data-film-volume min="0" max="1" step="0.05" value="1" aria-label={t.volume} />
+        <button type="button" class="film__btn film__btn--icon" data-film-fs aria-label={t.fullscreen} title={t.fullscreen}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
+        </button>
       </div>
-      <div class="film__progress" aria-hidden="true"><i data-film-bar></i></div>
     </div>
   </div>
   <div class="film__foot">
@@ -80,24 +89,45 @@ const t = UI[lang].home.film;
   /* A soft fade from the black screen into the light site below: the site "comes down" out of the film. */
   .film::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 120px; pointer-events: none;
     background: linear-gradient(var(--film-bg), color-mix(in srgb, var(--film-bg) 0%, transparent)); z-index: 1; }
-  .film__controls { position: absolute; right: 14px; bottom: 14px; display: flex; gap: 8px; }
+  .film__controls { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 999px;
+    background: rgba(9, 9, 11, .78); border: 1px solid rgba(255, 255, 255, .12); }
   .film__btn, .film__big { font: inherit; font-size: 13px; color: #fafafa; background: rgba(9, 9, 11, .72); border: 1px solid rgba(255, 255, 255, .16);
-    border-radius: 999px; height: 36px; padding: 0 14px; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; backdrop-filter: blur(8px); }
+    border-radius: 999px; height: 36px; min-width: 36px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; flex: none; }
+  .film__btn--icon { padding: 0; width: 36px; }
+  .film__btn--icon .film__lbl { display: none; }
+  .film__time { font-size: 12px; color: rgba(250, 250, 250, .75); font-variant-numeric: tabular-nums; white-space: nowrap; padding: 0 4px; flex: none; }
+  .film__seek, .film__vol { appearance: none; -webkit-appearance: none; background: transparent; height: 36px; margin: 0; cursor: pointer; accent-color: #2dd4bf; }
+  .film__seek { flex: 1; min-width: 60px; --fill: 0%; }
+  .film__vol { width: 72px; flex: none; --fill: 100%; }
+  .film__seek::-webkit-slider-runnable-track, .film__vol::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: linear-gradient(90deg, #2dd4bf var(--fill), rgba(255, 255, 255, .18) var(--fill)); }
+  .film__seek::-moz-range-track, .film__vol::-moz-range-track { height: 4px; border-radius: 4px; background: rgba(255, 255, 255, .18); }
+  .film__seek::-moz-range-progress, .film__vol::-moz-range-progress { height: 4px; border-radius: 4px; background: #2dd4bf; }
+  .film__seek::-webkit-slider-thumb, .film__vol::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: #fafafa; border: 0; }
+  .film__seek::-moz-range-thumb, .film__vol::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #fafafa; border: 0; }
+  .film__seek:focus-visible, .film__vol:focus-visible { outline: 2px solid #2dd4bf; outline-offset: 2px; border-radius: 4px; }
+  .film__vol[hidden], .film__btn[hidden] { display: none; }
+  .film__state { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-radius: 12px;
+    background: rgba(9, 9, 11, .82); border: 1px solid rgba(255, 255, 255, .14); font-size: 14px; color: #fafafa; }
+  .film__state[hidden] { display: none; }
+  .film__state--err { border-color: rgba(219, 135, 128, .6); }
+  .film__spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .2); border-top-color: #2dd4bf; animation: film-spin .8s linear infinite; }
+  @keyframes film-spin { to { transform: rotate(360deg); } }
+  .film__frame:fullscreen { width: 100vw; height: 100vh; aspect-ratio: auto; background: #000; }
   .film__btn:hover, .film__big:hover { border-color: #2dd4bf; }
   .film__btn:focus-visible, .film__big:focus-visible { outline: 2px solid #2dd4bf; outline-offset: 2px; }
   .film__btn svg, .film__big svg { width: 15px; height: 15px; }
   .film__big { position: absolute; inset: 0; margin: auto; width: max-content; height: 48px; font-size: 15px; padding: 0 20px; }
   .film__big[hidden], .film__ico[hidden] { display: none; }
   .film__ico { display: inline-flex; }
-  .film__progress { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgba(255, 255, 255, .06); }
-  .film__progress i { display: block; height: 100%; width: 0; background: #2dd4bf; }
+  @media (max-width: 860px) { .film__vol { display: none; } }
   @media (max-width: 560px) {
-    .film__controls { right: 8px; bottom: 8px; gap: 6px; }
-    .film__btn { width: 34px; height: 34px; padding: 0; justify-content: center; }
+    .film__controls { left: 6px; right: 6px; bottom: 6px; gap: 4px; padding: 4px; }
+    .film__btn { width: 36px; height: 36px; padding: 0; justify-content: center; }
     .film__lbl { display: none; }
+    .film__time { font-size: 11px; padding: 0 2px; }
     .film__foot { flex-direction: column-reverse; align-items: center; text-align: center; padding: 16px 20px 24px; }
   }
-  @media (prefers-reduced-motion: reduce) { .film__enter svg { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .film__enter svg, .film__spin { animation: none; } }
   /* Experience (redesign preview): headline beside the film; the frame recedes into the next chapter as the page scrolls. */
   .film__lead { min-width: 0; }
   @media (min-width: 768px) { .film--xp .film__frame { width: min(100%, calc((100svh - 64px - 200px) * 16 / 9)); } .film--xp .film__foot { align-items: flex-end; padding-bottom: 26px; } }
@@ -140,7 +170,15 @@ const t = UI[lang].home.film;
     const sound = fig.querySelector<HTMLButtonElement>('[data-film-sound]')!;
     const soundLbl = fig.querySelector<HTMLElement>('[data-film-sound-lbl]')!;
     const big = fig.querySelector<HTMLButtonElement>('[data-film-big]')!;
-    const bar = fig.querySelector<HTMLElement>('[data-film-bar]')!;
+    const seek = fig.querySelector<HTMLInputElement>('[data-film-seek]')!;
+    const vol = fig.querySelector<HTMLInputElement>('[data-film-volume]')!;
+    const cur = fig.querySelector<HTMLElement>('[data-film-cur]')!;
+    const dur = fig.querySelector<HTMLElement>('[data-film-dur]')!;
+    const fs = fig.querySelector<HTMLButtonElement>('[data-film-fs]')!;
+    const frame = fig.querySelector<HTMLElement>('.film__frame')!;
+    const loadingBox = fig.querySelector<HTMLElement>('[data-film-loading]')!;
+    const errorBox = fig.querySelector<HTMLElement>('[data-film-error]')!;
+    const retry = fig.querySelector<HTMLButtonElement>('[data-film-retry]')!;
     const enter = fig.querySelector<HTMLAnchorElement>('[data-film-enter]')!;
     const target = document.getElementById(fig.dataset.target!)!;
     const header = document.querySelector<HTMLElement>('.c-header');
@@ -164,6 +202,7 @@ const t = UI[lang].home.film;
         const s = document.createElement('source');
         s.src = v.getAttribute(`data-src-${q}-${type}`)!;
         s.type = `video/${type}`;
+        if (type === 'mp4') s.addEventListener('error', () => fail()); // the last source failed: nothing left to try
         v.append(s);
       }
       v.preload = 'auto';
@@ -180,7 +219,49 @@ const t = UI[lang].home.film;
 
     v.addEventListener('play', () => show(true));
     v.addEventListener('pause', () => show(false));
-    v.addEventListener('timeupdate', () => { if (v.duration) bar.style.width = `${(v.currentTime / v.duration) * 100}%`; });
+    // timeline: elapsed / duration, seekable with mouse, touch and keyboard (arrow keys, Home/End)
+    const mmss = (x: number) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}`;
+    let seeking = false;
+    const paintTime = () => {
+      const d = v.duration || 68, c = v.currentTime || 0;
+      cur.textContent = mmss(c); dur.textContent = mmss(d);
+      if (!seeking) seek.value = String(Math.round((c / d) * 1000));
+      seek.style.setProperty('--fill', `${(Number(seek.value) / 10).toFixed(1)}%`);
+      seek.setAttribute('aria-valuetext', `${mmss(c)} ${L.lOf} ${mmss(d)}`);
+    };
+    v.addEventListener('timeupdate', paintTime);
+    v.addEventListener('loadedmetadata', paintTime);
+    seek.addEventListener('input', () => { seeking = true; load(); if (v.duration) v.currentTime = (Number(seek.value) / 1000) * v.duration; paintTime(); });
+    seek.addEventListener('change', () => { seeking = false; visitorMoved = true; });
+    // volume, where the device lets a page set it (iOS does not: the slider is hidden there)
+    v.volume = 0.5; const canVolume = Math.abs(v.volume - 0.5) < 0.01; v.volume = 1;
+    vol.hidden = !canVolume;
+    vol.addEventListener('input', () => {
+      v.volume = Number(vol.value); vol.style.setProperty('--fill', `${Number(vol.value) * 100}%`);
+      if (v.volume > 0 && v.muted) sound.click(); else if (v.volume === 0 && !v.muted) sound.click();
+    });
+    // full screen: the frame where the Fullscreen API exists, the native player on iPhone
+    const fsDoc = document as Document & { webkitFullscreenElement?: Element };
+    const isFs = () => (document.fullscreenElement ?? fsDoc.webkitFullscreenElement) === frame;
+    const canFs = typeof frame.requestFullscreen === 'function' || typeof (v as HTMLVideoElement & { webkitEnterFullscreen?: () => void }).webkitEnterFullscreen === 'function';
+    fs.hidden = !canFs;
+    fs.addEventListener('click', () => {
+      if (isFs()) { document.exitFullscreen?.(); return; }
+      load();
+      if (frame.requestFullscreen) frame.requestFullscreen().catch(() => {});
+      else (v as HTMLVideoElement & { webkitEnterFullscreen?: () => void }).webkitEnterFullscreen?.();
+    });
+    document.addEventListener('fullscreenchange', () => { const on = isFs(); fs.setAttribute('aria-label', on ? L.lFsExit! : L.lFs!); fs.title = on ? L.lFsExit! : L.lFs!; });
+    // loading feedback and error recovery
+    let waitTimer = 0;
+    v.addEventListener('waiting', () => { clearTimeout(waitTimer); waitTimer = window.setTimeout(() => { loadingBox.hidden = false; }, 350); });
+    for (const ev of ['playing', 'canplay', 'pause', 'seeked'] as const) v.addEventListener(ev, () => { clearTimeout(waitTimer); loadingBox.hidden = true; });
+    const fail = () => { clearTimeout(waitTimer); loadingBox.hidden = true; errorBox.hidden = false; big.hidden = true; };
+    v.addEventListener('error', fail);
+    retry.addEventListener('click', () => {
+      errorBox.hidden = true; loaded = false; v.querySelectorAll('source').forEach((x) => x.remove()); v.removeAttribute('src');
+      userPaused = false; play();
+    });
     v.addEventListener('ended', () => { if (!visitorMoved && !reduce.matches && scrollY < 40) glideTo(target); });
     toggle.addEventListener('click', () => { if (v.paused) { userPaused = false; play(); } else { userPaused = true; v.pause(); } });
     replay.addEventListener('click', () => { userPaused = false; visitorMoved = false; load(); v.currentTime = 0; play(); });

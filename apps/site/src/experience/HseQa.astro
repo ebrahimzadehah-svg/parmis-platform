@@ -15,7 +15,7 @@ const lanes = [
   { label: c.qaLabel, steps: c.qa, icons: [Flag, ClipboardCheck, XOctagon, BadgeCheck], tone: ['#fbbf24', '#6ea8fe', '#f87171', '#2dd4bf'], a0: 0.4 },
 ];
 ---
-<section class="ch ch--pin xh" id={id} data-chapter style="--len: 320vh; --len-m: 260vh">
+<section class="ch ch--pin xh" id={id} data-chapter style="--len: 180vh; --len-m: 160vh">
   <div class="ch__stage">
     <div class="xh__copy">
       <p class="xp-kicker seg rise" style="--a:0;--b:.05">{c.kicker}</p>
@@ -61,10 +61,10 @@ const lanes = [
   .xh__wire path { stroke: rgba(45, 212, 191, .55); stroke-width: 2; vector-effect: non-scaling-stroke; }
   .xh__step { position: relative; aspect-ratio: 16 / 7; }
   .xh__frame { position: absolute; inset: 0; border-radius: 14px; overflow: hidden; background: rgba(17, 17, 19, .96);
-    border: 1px solid color-mix(in srgb, #3f3f46, var(--tone) calc(var(--e) * 70%)); box-shadow: 0 30px 80px rgba(0, 0, 0, .5), 0 0 calc(var(--t) * (1 - var(--t)) * 60px) var(--tone);
-    clip-path: inset(calc((1 - var(--e)) * 20%) calc((1 - var(--e)) * 12%) round 18px); transform: skewY(calc(var(--v, 0) * -1.6deg)); }
+    border: 1px solid color-mix(in srgb, #3f3f46, var(--tone) calc(var(--e) * 70%)); box-shadow: 0 30px 80px rgba(0, 0, 0, .5);
+    transform: scale(calc(.9 + .1 * var(--e))); }
   .xh__inner { position: absolute; inset: 0; display: flex; align-items: center; gap: 12px; padding: 0 9%; color: #fafafa; font-size: clamp(12px, 1.05vw, 15px);
-    transform: scale(calc(1.12 - .12 * var(--e))); filter: blur(calc((1 - var(--e)) * 6px)); }
+    transform: scale(calc(1.12 - .12 * var(--e))); opacity: calc(.2 + .8 * var(--e)); }
   .xh__ico { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 10px; color: var(--tone); background: color-mix(in srgb, #111113, var(--tone) 16%); }
   .xh__dot { margin-inline-start: auto; width: 9px; height: 9px; border-radius: 50%; background: var(--tone); box-shadow: 0 0 10px var(--tone); opacity: var(--e); }
   [dir="rtl"] .xh__label { letter-spacing: 0; }

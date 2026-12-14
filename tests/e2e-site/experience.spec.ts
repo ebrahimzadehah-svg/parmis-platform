@@ -19,7 +19,9 @@ test('modules join PAX Core one by one as the visitor scrolls, with their real d
   await expect(counter(page)).toHaveText('7 modules · 5 data flows');
   await go(page, 'xp-connected', 0.97);
   await expect(counter(page)).toHaveText('12 modules · 10 data flows');
-  const p = await page.locator('#xp-connected').evaluate((el) => Number(el.style.getPropertyValue('--p')));
+  // the browser's scroll timeline drives the stage (Chromium); the counter (script) agrees with it
+  await expect(page.locator('html')).toHaveClass(/xp-sda/);
+  const p = await page.locator('#xp-connected').evaluate((el) => Number(getComputedStyle(el).getPropertyValue('--p')));
   expect(p).toBeGreaterThan(0.9);
 });
 
@@ -68,4 +70,24 @@ test('Persian is right-to-left with the navigation on the left; phones get a top
   expect(strip.width).toBeGreaterThan(300);
   expect(await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await ctx.close();
+});
+
+/* Performance audit 1405/09/23 (DEF-205): scrolling is the browser's own. The wheel is never intercepted, nothing writes
+   a property on <html> while scrolling (it re-styled the whole page every frame), and the stage follows the same range
+   as the script (counter and picture agree). */
+test('scrolling is native: wheel not intercepted, no page-wide restyle, CSS and script ranges agree', async ({ page }) => {
+  await page.goto('/en/');
+  await page.evaluate(() => { (window as any).__prevented = 0; addEventListener('wheel', (e) => { if (e.defaultPrevented) (window as any).__prevented++; }); });
+  await page.mouse.move(600, 400);
+  for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, 120); await page.waitForTimeout(60); }
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(500);
+  expect(await page.evaluate(() => (window as any).__prevented)).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.getAttribute('style') ?? '')).not.toContain('--');
+  await go(page, 'xp-connected', 0.5);
+  await page.waitForTimeout(100);
+  const r = await page.locator('#xp-connected').evaluate((el) => {
+    const t = el.getBoundingClientRect().top; const expected = (64 - t) / (el.offsetHeight - (innerHeight - 64));
+    return { css: Number(getComputedStyle(el).getPropertyValue('--p')), expected };
+  });
+  expect(Math.abs(r.css - r.expected)).toBeLessThan(0.01);
 });
