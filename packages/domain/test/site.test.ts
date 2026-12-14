@@ -20,6 +20,16 @@ describe('daily report checks (legacy drValidate, with fixes)', () => {
     expect(codes).toEqual(['work.0.quantity:positive', 'work.0.who:who', 'work.1.unit:unit', 'work.1.who:who', 'work.2.quantity:positive']);
   });
 
+  it('DEF-212: a line of a work measured by tag or place needs its places, not a quantity (it could not be sent before)', () => {
+    const keyed = new Map([...map, ['wt', { id: 'wt', number: 'CB-1', title: 'Cables', unit: 'pc', quantity: null, activityId: null, weight: 1, trackedBy: 'tag' }], ['wl', { id: 'wl', number: 'PV-1', title: 'Tables', unit: 'pc', quantity: 40, activityId: null, weight: 1, trackedBy: 'location' }]]);
+    const c = { ...emptyReport(), work: [
+      { id: 'a', kind: 'crew' as const, workItemId: 'wt', tags: ['C1..C3'], foreman: 'Ali' },
+      { id: 'b', kind: 'crew' as const, workItemId: 'wl', locationIds: ['l1'], foreman: 'Ali' },
+      { id: 'c', kind: 'crew' as const, workItemId: 'wt', foreman: 'Ali' },
+    ] };
+    expect(checkReport(c, keyed, new Map()).map((x) => `${x.path}:${x.code}`)).toEqual(['work.2.places:places']);
+  });
+
   it('refuses more than what is left once the reports waiting for approval are counted too', () => {
     const c = { ...emptyReport(), work: [{ id: 'a', kind: 'crew' as const, workItemId: 'w1', quantity: 30, foreman: 'Ali' }, { id: 'b', kind: 'crew' as const, workItemId: 'w1', quantity: 15, foreman: 'Reza' }] };
     expect(checkReport(c, map, new Map([['w1', 40]])).map((x) => x.code)).toEqual(['over-remaining']);

@@ -52,7 +52,7 @@ export interface DailyReportContent {
 export const emptyReport = (): DailyReportContent => ({ work: [], completed: [], attendance: [], office: [], equipment: [], deliveries: [], conditions: {}, stoppages: [], notes: {}, photos: [] });
 
 export interface SiteWorkItem { id: string; number: string; title: string; unit: string; quantity: number | null; activityId: string | null; weight: number; /* S-3d-1: 'quantity' (default), or measured by place ('location', 'tag', 'tag+location') */ trackedBy?: string }
-export interface ReportIssue { path: string; code: 'required' | 'positive' | 'over-remaining' | 'unit' | 'who' | 'cause' | 'hours' | 'unknown-work' | 'too-many' | 'range' | 'future' | 'machine-count' | 'machine-twice' }
+export interface ReportIssue { path: string; code: 'required' | 'positive' | 'over-remaining' | 'unit' | 'who' | 'cause' | 'hours' | 'unknown-work' | 'too-many' | 'range' | 'future' | 'machine-count' | 'machine-twice' | 'places' }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -85,8 +85,12 @@ export function checkReport(c: DailyReportContent, items: ReadonlyMap<string, Si
     if (w.workItemId && !item) out.push({ path: p, code: 'unknown-work' });
     if (!item && !txt(w.free?.title)) out.push({ path: `${p}.title`, code: 'required' });
     if (!item && txt(w.free?.title) && !txt(w.free?.unit)) out.push({ path: `${p}.unit`, code: 'unit' });
+    /* DEF-212: a work measured by place or tag counts its places (ADR-093; PCX-01 refuses a quantity or "done" on it), so
+       it needs places, not a quantity */
+    const keyed = !!item?.trackedBy && item.trackedBy !== 'quantity';
     const lump = item ? item.quantity === null : false;
-    if (lump) { if (!w.done) out.push({ path: `${p}.quantity`, code: 'positive' }); }
+    if (keyed) { if (!(w.tags ?? []).length && !(w.locationIds ?? []).length) out.push({ path: `${p}.places`, code: 'places' }); }
+    else if (lump) { if (!w.done) out.push({ path: `${p}.quantity`, code: 'positive' }); }
     else if (!(num(w.quantity) && w.quantity > 0)) out.push({ path: `${p}.quantity`, code: 'positive' });
     if (w.kind === 'crew' && !w.foreman && !(w.helpers ?? []).length) out.push({ path: `${p}.who`, code: 'who' });
     if (w.kind === 'subcontract' && !txt(w.subcontractor)) out.push({ path: `${p}.who`, code: 'who' });
