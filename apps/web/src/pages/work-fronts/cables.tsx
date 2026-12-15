@@ -4,7 +4,7 @@
    free drums of the project's stores, each drum a bar of its cuts and what is left, prepared by one person and approved
    by another, which reserves the length on each drum. The server decides every rule (@pax/domain cable-cutting.ts). */
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Cable, CheckCircle2, ClipboardPaste, Scissors } from 'lucide-react';
+import { AlertTriangle, Cable, CheckCircle2, ClipboardPaste, Gauge, Scissors } from 'lucide-react';
 import { Badge, Button, cn, EmptyState, Panel } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
@@ -16,7 +16,11 @@ import { useSite } from '../site/site';
 
 interface CableRow { id: string; tag: string; from: string | null; to: string | null; size: string; route: string | null; design: number; cutLength: number; revision: number; active: boolean; state: string; red: boolean; actual: number | null }
 interface Revision { revision: number; docRef: string | null; rows: number; diff: { added: string[]; removed: { tag: string }[]; changed: { tag: string; red: boolean }[] } | null; warnings: { row: number; tag: string; field: string; code: string }[] }
-interface Cables { items: CableRow[]; revisions: Revision[]; can: { plan: boolean } }
+interface Step { id: string; code: string; name: string | null; seq: number }
+interface Settings { testComponentId: string | null; rule: { minMOhm: number; voltage: number } | null; source: string | null }
+interface Progress { done: string[]; test: { result: 'pass' | 'fail'; lowest: number; limit: number; voltage: number; on: string } | null }
+interface Cables { items: CableRow[]; revisions: Revision[]; can: { plan: boolean; report?: boolean }; settings?: Settings; steps?: Step[]; progress?: Record<string, Progress> }
+type NcrProposal = { workItemId: string; componentId: string; tags: string[]; source: 'site'; severity: 'major'; title: string; requirement: string | null }
 interface DrumPlan { drumId: string; serial: string; tags: string[]; used: number; left: number; waste: boolean }
 interface Proposal { plan: { drums: DrumPlan[]; unplaced: string[]; opened: number; waste: number }; lengths: Record<string, number>; ids?: Record<string, string>; noSize: string[]; cut: string[] }
 interface Plans { items: { id: string; revision: number; state: string; plan: (Proposal['plan'] & { noSize?: string[] }) | null; preparedBy: string; approvedBy: string | null; version: number }[]; can: { plan: boolean }; me: string | null }
@@ -41,6 +45,8 @@ export function CablesPage({ projectId }: { projectId: string }) {
   const r = useResource((signal) => (w ? api<Cables>('GET', `/site/projects/${projectId}/cables?workItemId=${w}`, { signal }) : Promise.resolve(null)), [projectId, w], ['workfronts']);
   const [text, setText] = useState(''); const [doc, setDoc] = useState(''); const [errs, setErrs] = useState<string[]>([]);
   const rows = useMemo(() => parseCables(text), [text]);
+  const [testing, setTesting] = useState<CableRow | null>(null);
+  const [ncr, setNcr] = useState<NcrProposal | null>(null);
   return (
     <Shell crumbs={[{ label: t.nav.projects, path: '/projects' }, { label: W.tab, path: `/p/${projectId}?tab=fronts` }, { label: W.cables }]}>
       <section className="mx-auto w-full max-w-6xl px-4 pb-10">
@@ -67,19 +73,23 @@ export function CablesPage({ projectId }: { projectId: string }) {
               <p className="text-sm" data-diff>{c.revisions[0].docRef ? <bdi dir="ltr">{c.revisions[0].docRef} · </bdi> : null}{fill(W.diffSummary, { a: fmt.num(c.revisions[0].diff?.added.length ?? 0), r: fmt.num(c.revisions[0].diff?.removed.length ?? 0), c: fmt.num(c.revisions[0].diff?.changed.length ?? 0) })}</p>
               {c.revisions[0].warnings.length > 0 && <p className="mt-1 text-xs text-warning" data-warnings>{fill(W.warningsN, { n: fmt.num(c.revisions[0].warnings.length) })}: {c.revisions[0].warnings.slice(0, 6).map((x) => `${x.tag} ${(W.scheduleCodes as Record<string, string>)[x.code] ?? x.code}`).join('، ')}</p>}
             </Panel>}
+            {(c.steps?.length ?? 0) > 0 && <TestSettings projectId={projectId} workItemId={w} c={c} />}
             <Panel flush title={fill(W.cablesN, { n: fmt.num(c.items.filter((x) => x.active).length) })} className="mt-4">
               {c.items.length === 0 ? <EmptyState icon={<Cable className="size-5" />} title={W.noCables} /> : (
                 <div className="overflow-x-auto"><table className="w-full min-w-[44rem] text-sm" data-cables>
-                  <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>{W.tag}</th><th>{W.ends}</th><th>{W.size}</th><th className="!text-end">{W.design}</th><th className="!text-end">{W.cutLength}</th><th>{W.state}</th></tr></thead>
+                  <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>{W.tag}</th><th>{W.ends}</th><th>{W.size}</th><th className="!text-end">{W.design}</th><th className="!text-end">{W.cutLength}</th><th>{W.state}</th>{(c.steps?.length ?? 0) > 0 && <><th>{W.stepsCol}</th><th>{W.testCol}</th></>}</tr></thead>
                   <tbody>{c.items.map((x) => (
                     <tr key={x.id} className={cn('border-t border-line [&>td]:px-3 [&>td]:py-2', !x.active && 'text-fg-3 line-through')} data-cable={x.tag}>
                       <td className="num font-medium" dir="ltr">{x.tag}</td><td dir="ltr">{x.from ?? '—'} → {x.to ?? '—'}</td><td dir="ltr">{x.size}</td>
                       <td className="num text-end">{fmt.qty(x.design)}</td><td className="num text-end font-medium">{fmt.qty(x.cutLength)}</td>
                       <td className="flex items-center gap-1">{x.red && <Badge tone="danger" data-red><AlertTriangle className="size-3" />{W.redCable}</Badge>}{!x.active ? W.removed : (W.cableStates as Record<string, string>)[x.state] ?? x.state}</td>
+                      {(c.steps?.length ?? 0) > 0 && <StepCells c={c} x={x} onTest={() => setTesting(x)} />}
                     </tr>))}</tbody>
                 </table></div>)}
             </Panel>
+            {testing && c.settings?.rule && <TestDialog cable={testing} rule={c.settings.rule} onClose={() => setTesting(null)} onFail={setNcr} />}
           </>)}</Loaded>
+          {ncr && <NcrDialog projectId={projectId} proposal={ncr} onClose={() => setNcr(null)} />}
         </>}
       </section>
     </Shell>
@@ -148,6 +158,95 @@ function CutDialog({ cableId, tag, drumId, serial, planned, onClose }: { cableId
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={unreadable} onChange={(e) => setUnreadable(e.target.checked)} data-unreadable /><span>{W.marksUnreadable}</span></label>
       {unreadable && <div className="grid gap-2 sm:grid-cols-2"><TextField label={W.lengthTyped} value={typed} onChange={setTyped} inputMode="numeric" dir="ltr" /><TextField label={W.whyTyped} value={why} onChange={setWhy} maxLength={300} /></div>}
       <p className="text-sm" aria-live="polite" data-cut-length={length ?? ''}>{length === null ? '—' : fill(W.cutLengthIs, { n: fmt.qty(length), p: fmt.qty(planned) })}</p>
+    </FormDialog>
+  );
+}
+
+/* §6.7: the cable's steps (the parts of its work, in order) as ticks, and its latest insulation test; a cut cable can be
+   tested by whoever reports (the server refuses a test before its earlier steps, E10) */
+function StepCells({ c, x, onTest }: { c: Cables; x: CableRow; onTest: () => void }) {
+  const { t, fmt } = useT();
+  const W = t.wf;
+  const pr = c.progress?.[x.id];
+  const done = new Set(pr?.done ?? []);
+  const canTest = !!c.can.report && !!c.settings?.rule && x.active && x.state !== 'planned';
+  return <>
+    <td><span className="flex flex-wrap gap-0.5" data-steps={x.tag}>{(c.steps ?? []).map((s) => <span key={s.id} title={s.name ?? s.code} className={cn('rounded px-1 text-[10px]', done.has(s.id) ? 'bg-success/20 text-success' : 'bg-surface-2 text-fg-3')} data-step={s.code} data-done={done.has(s.id) ? '1' : '0'} dir="ltr">{s.code}</span>)}</span></td>
+    <td><span className="flex items-center gap-1">
+      {pr?.test && <span data-test-result={pr.test.result}><Badge tone={pr.test.result === 'pass' ? 'success' : 'danger'}>{W.testResults[pr.test.result]} · {fmt.qty(pr.test.lowest)} MΩ</Badge></span>}
+      {canTest && <Button size="sm" variant="ghost" onClick={onTest} data-test={x.tag}><Gauge className="size-3" />{W.recordTest}</Button>}
+    </span></td>
+  </>;
+}
+
+/* the project's acceptance for the insulation test and which part is the test: project data with its source, never a
+   number in the code (§6.7, E9) */
+function TestSettings({ projectId, workItemId, c }: { projectId: string; workItemId: string; c: Cables }) {
+  const { t, fmt } = useT();
+  const W = t.wf;
+  const toast = useToast();
+  const st = c.settings;
+  const [part, setPart] = useState(st?.testComponentId ?? c.steps?.[c.steps.length - 1]?.id ?? '');
+  const [min, setMin] = useState(st?.rule ? String(st.rule.minMOhm) : '');
+  const [volt, setVolt] = useState(st?.rule ? String(st.rule.voltage) : '');
+  const [src, setSrc] = useState(st?.source ?? '');
+  const ok = !!part && Number(min) > 0 && Number.isInteger(Number(volt)) && Number(volt) > 0;
+  return (
+    <Panel title={W.stepsTests} className="mt-4">
+      <div className="grid gap-2" data-test-settings>
+        <p className="text-2xs text-fg-2">{W.testSettingsHelp}</p>
+        {st?.rule ? <p className="text-sm" data-rule>{fill(W.ruleIs, { m: fmt.qty(st.rule.minMOhm), v: fmt.num(st.rule.voltage) })}{st.source ? <> · <bdi>{st.source}</bdi></> : null}</p> : <p className="text-sm text-warning" data-no-rule>{W.noRule}</p>}
+        {c.can.plan && <div className="grid items-end gap-2 sm:grid-cols-5">
+          <SelectField label={W.testPart} value={part} onChange={setPart} options={(c.steps ?? []).map((s) => ({ value: s.id, label: `${s.code}${s.name ? ` · ${s.name}` : ''}` }))} />
+          <TextField label={W.insulationMin} value={min} onChange={setMin} inputMode="numeric" dir="ltr" />
+          <TextField label={W.testVoltage} value={volt} onChange={setVolt} inputMode="numeric" dir="ltr" />
+          <TextField label={W.limitSource} value={src} onChange={setSrc} maxLength={200} />
+          <Button size="sm" disabled={!ok} onClick={async () => {
+            try { await api('PUT', `/site/projects/${projectId}/cables/settings`, { body: { workItemId, testComponentId: part, insulationMin: Number(min), testVoltage: Number(volt), source: src.trim() || null } }); toast(W.settingsSaved); invalidate('workfronts'); }
+            catch (e) { toast(errorText(t, e), 'danger'); }
+          }} data-save-settings>{W.saveSettings}</Button>
+        </div>}
+      </div>
+    </Panel>
+  );
+}
+
+/* §6.7, §9.5: an insulation test on site: one reading per core pair; the server judges the lowest against the project's
+   limit and a failed test proposes a nonconformity on the cable */
+function TestDialog({ cable, rule, onClose, onFail }: { cable: CableRow; rule: { minMOhm: number; voltage: number }; onClose: () => void; onFail: (p: NcrProposal) => void }) {
+  const { t, fmt } = useT();
+  const W = t.wf;
+  const toast = useToast();
+  const [volt, setVolt] = useState(String(rule.voltage));
+  const [vals, setVals] = useState('');
+  const [inst, setInst] = useState('');
+  const readings = vals.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/٫/g, '.').split(/[\s,،;]+/).filter(Boolean).map(Number);
+  const ok = readings.length > 0 && readings.every((x) => Number.isFinite(x) && x >= 0) && Number(volt) > 0;
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={fill(W.testTitle, { t: cable.tag })} description={fill(W.testHelp, { m: fmt.qty(rule.minMOhm), v: fmt.num(rule.voltage) })} submitLabel={W.recordTest} canSubmit={ok}
+      onSubmit={async () => {
+        const r = await api<{ result: 'pass' | 'fail'; lowest: number; limit: number; ncr: NcrProposal | null }>('POST', `/site/cables/${cable.id}/tests`, { body: { voltage: Number(volt), readings, instrument: inst.trim() || null } });
+        toast(r.result === 'pass' ? fill(W.testPass, { n: fmt.qty(r.lowest) }) : fill(W.testFail, { n: fmt.qty(r.lowest), m: fmt.qty(r.limit) }), r.result === 'pass' ? 'success' : 'danger');
+        invalidate('workfronts');
+        if (r.ncr) onFail({ ...r.ncr, title: `${fill(W.testTitle, { t: cable.tag })}: ${fill(W.testFail, { n: fmt.qty(r.lowest), m: fmt.qty(r.limit) })} (${fmt.num(Number(volt))} V)` });
+      }}>
+      <div className="grid gap-2 sm:grid-cols-2"><TextField label={W.testVoltage} value={volt} onChange={setVolt} inputMode="numeric" dir="ltr" /><TextField label={W.instrument} value={inst} onChange={setInst} maxLength={120} /></div>
+      <TextField label={W.readings} value={vals} onChange={setVals} dir="ltr" />
+      <p className="text-sm" aria-live="polite" data-lowest={ok ? Math.min(...readings) : ''}>{ok ? `${fmt.qty(Math.min(...readings))} MΩ` : '—'}</p>
+    </FormDialog>
+  );
+}
+
+/* §9.5: the nonconformity a failed test proposes, on the cable's tag and test step (it holds the cell until closed) */
+function NcrDialog({ projectId, proposal, onClose }: { projectId: string; proposal: NcrProposal; onClose: () => void }) {
+  const { t } = useT();
+  const W = t.wf;
+  const toast = useToast();
+  const [title, setTitle] = useState(proposal.title);
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={fill(W.ncrTitle, { t: proposal.tags.join(', ') })} description={W.ncrHelp} submitLabel={W.raiseNcr} canSubmit={title.trim().length >= 3}
+      onSubmit={async () => { await api('POST', `/quality/projects/${projectId}/ncrs`, { body: { ...proposal, title: title.trim() } }); toast(W.ncrRaised, 'success'); invalidate('quality'); invalidate('workfronts'); }}>
+      <TextField label={W.ncrSubject} value={title} onChange={setTitle} maxLength={300} />
     </FormDialog>
   );
 }

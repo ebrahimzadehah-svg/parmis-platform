@@ -24,7 +24,7 @@ function fresh() {
       { id: 'wp-2', projectId: P1, code: 'WF-0002', title: 'سینی‌کشی ردیف ۳', discipline: 'electrical', crewId: 'cr-1', weekStart: today(), status: 'released', suspended: false, suspendedReason: null, atRisk: false, estMh: 60, rev: 2, version: 3, riskRequestedBy: null, riskReason: null, cells: [cell('T3')] },
     ],
     /* WF-1c (§9.7): five packages released for the week before last; four closed complete in it, one with "materials" */
-    norms: [], cables: [], revisions: [], cutPlans: [], cutDone: [],
+    norms: [], cables: [], revisions: [], cutPlans: [], cutDone: [], cableSettings: null, cableDone: {}, cableTests: {}, ncrs: [],
     past: ['a', 'b', 'c', 'd', 'e'].map((x, i) => ({ id: `wp-past-${x}`, weekStart: addDays(today(), -14), closedOn: addDays(today(), -12), complete: i < 4, missReason: i < 4 ? null : 'materials' })),
     constraints: [{ id: 'k-1', packageId: 'wp-1', kind: 'scaffold', title: 'داربست مسیر ۵', source: 'manual', mandatory: true, alwaysBlocking: false, state: 'manual-unconfirmed', evidence: null, validUntil: null, cells: [`${W1}|-|C7`, `${W1}|-|C15`], version: 1 }],
   };
@@ -33,6 +33,8 @@ fresh();
 const domC = (c) => ({ id: c.id, kind: c.kind, mandatory: c.mandatory, green: c.state === 'green', state: c.state, alwaysBlocking: c.alwaysBlocking, cells: c.cells });
 const consOf = (p) => S.constraints.filter((c) => c.packageId === p.id);
 /* WF-1 quality: the cable work's parts (tray inspection is a hold point before pulling), the tray accepted on C1-C10 */
+/* WF-3d: the cable work's steps in order (the parts of wi-3): pull, gland, termination, insulation test */
+const STEPS = [{ id: 'st-pul', code: 'PUL', name: 'Pull', seq: 1 }, { id: 'st-gld', code: 'GLD', name: 'Gland', seq: 2 }, { id: 'st-trm', code: 'TRM', name: 'Termination', seq: 3 }, { id: 'st-ins', code: 'INS', name: 'Insulation test', seq: 4 }];
 const PARTS = [{ id: 'pt-tray', code: 'TRY', holdPoint: true }, { id: 'pt-pull', code: 'PUL', holdPoint: false }];
 const ACCEPTED = new Set(Array.from({ length: 10 }, (_, i) => `pt-tray|C${i + 1}`));
 /* WF-1b: the project's drawings as engineering would give them (constructionSet), judged by the domain's drawingsVerdict */
@@ -120,7 +122,26 @@ export function workFrontsRoutes() {
       const warnings = issues.filter((x) => x.level === 'warning');
       S.revisions.unshift({ revision, docRef: b.docRef ?? null, rows: rows.length, diff, warnings });
       return [201, { revision, diff, warnings }]; }],
-    ['GET', /^\/site\/projects\/[^/]+\/cables\?/, () => [200, { items: [...S.cables].sort((a, b) => a.tag.localeCompare(b.tag)), revisions: S.revisions, rules: dom.DEFAULT_CUT_RULES, can: { plan: true } }]],
+    ['GET', /^\/site\/projects\/[^/]+\/cables\?/, () => [200, { items: [...S.cables].sort((a, b) => a.tag.localeCompare(b.tag)), revisions: S.revisions, rules: dom.DEFAULT_CUT_RULES, can: { plan: true, report: true },
+      /* WF-3d: the cable work's parts are its steps; the test settings and each cable's steps done and latest test */
+      settings: S.cableSettings ?? { testComponentId: null, rule: null, source: null }, steps: STEPS,
+      progress: Object.fromEntries(S.cables.map((c) => [c.id, { done: (S.cableDone[c.tag] ?? []).map((k) => STEPS.find((x) => x.code === k).id), test: S.cableTests[c.tag] ?? null }])) }]],
+    ['PUT', /^\/site\/projects\/[^/]+\/cables\/settings$/, (u, raw) => { const b = body(raw); S.cableSettings = { testComponentId: b.testComponentId, rule: { minMOhm: b.insulationMin, voltage: b.testVoltage }, source: b.source ?? null }; return [204, null]; }],
+    /* the real rules: a test needs the cable cut and its earlier steps; the lowest reading against the project's limit */
+    ['POST', /^\/site\/cables\/[^/]+\/tests$/, (u, raw) => { const b = body(raw); const c = S.cables.find((x) => x.id === u.split('/')[3]); const st = S.cableSettings;
+      if (!st?.rule) return problem(409, 'no-test-rule', 'No rule');
+      const done = new Set((S.cableDone[c.tag] ?? []).map((k) => STEPS.find((x) => x.code === k).id));
+      const missing = dom.stepsBefore(STEPS, st.testComponentId).filter((x) => !done.has(x));
+      const g = dom.testRecordGate({ cut: c.state !== 'planned', missing });
+      if (g) return problem(409, g === 'not-cut' ? 'cable-not-cut' : 'cable-steps-missing', g);
+      const v = dom.insulationVerdict(st.rule, { voltage: b.voltage, readings: b.readings });
+      if (v.issue) return problem(422, v.issue === 'voltage' ? 'test-voltage' : 'test-readings', v.issue);
+      const result = v.pass ? 'pass' : 'fail'; S.cableTests[c.tag] = { result, lowest: v.lowest, limit: st.rule.minMOhm, voltage: b.voltage, on: today() };
+      return [201, { id: nid('ct'), result, lowest: v.lowest, limit: st.rule.minMOhm, ncr: v.pass ? null : { workItemId: 'wi-3', componentId: st.testComponentId, tags: [c.tag], source: 'site', severity: 'major', title: `Insulation test failed: ${c.tag}`, requirement: st.source } }]; }],
+    ['POST', /^\/quality\/projects\/[^/]+\/ncrs$/, (u, raw) => { const b = body(raw); S.ncrs.push(b); return [201, { id: nid('ncr') }]; }],
+    ['GET', /^\/__e2e\/wf\/ncrs$/, () => [200, S.ncrs]],
+    /* test fixture: a cable cut with some steps done (as approved daily reports would give them) */
+    ['POST', /^\/__e2e\/wf\/cable-steps$/, (u, raw) => { const b = body(raw); const c = S.cables.find((x) => x.tag === b.tag); c.state = 'cut'; S.cableDone[b.tag] = b.done; return [204, null]; }],
     ['GET', /^\/site\/work-packages\/wp-2\/cut-plan$/, () => { const cuts = [413, 333, 293, 263, 183].map((cut, i) => ({ tag: `K${i + 1}`, size: 'CAB4X16', cut }));
       const plan = dom.planCutting(cuts, [{ id: 'u-a', size: 'CAB4X16', left: 1000, opened: false }, { id: 'u-b', size: 'CAB4X16', left: 600, opened: false }]);
       return [200, { plan: { ...plan, drums: plan.drums.map((d) => ({ ...d, serial: d.drumId === 'u-a' ? 'DR-A' : 'DR-B' })) }, lengths: Object.fromEntries(cuts.map((c) => [c.tag, c.cut])), ids: Object.fromEntries(cuts.map((c) => [c.tag, `cab-${c.tag.toLowerCase()}`])), noSize: [], cut: [] }]; }],

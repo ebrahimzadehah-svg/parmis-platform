@@ -32,6 +32,13 @@ export class WorkFrontsController {
   cables(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Query(new ZodPipe(z.strictObject({ workItemId: uuid }))) q: { workItemId: string }) { return this.cab.cables(ctx, id, q.workItemId); }
   @Post('cables/:id/cut') @Authenticated() @HttpCode(200)
   recordCut(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ unitId: uuid, marks: z.strictObject({ before: z.number().min(0).max(1e7), after: z.number().min(0).max(1e7) }).nullable().optional(), typed: z.strictObject({ length: z.number().positive().max(100_000), reason: z.string().trim().min(5).max(300) }).nullable().optional() }))) b: { unitId: string; marks?: { before: number; after: number } | null; typed?: { length: number; reason: string } | null }) { return this.cab.recordCut(ctx, id, b); }
+  /* WF-3d: the project's insulation acceptance and test part of a cable work; a test on site and a cable's tests */
+  @Put('projects/:id/cables/settings') @Authenticated() @HttpCode(204)
+  async cableSettings(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ workItemId: uuid, testComponentId: uuid.nullable(), insulationMin: z.number().positive().max(1e7).nullable(), testVoltage: z.number().int().positive().max(100_000).nullable(), source: text(200).nullable().optional() }))) b: Parameters<CablesService['saveSettings']>[2]) { await this.cab.saveSettings(ctx, id, b); }
+  @Post('cables/:id/tests') @Authenticated() @HttpCode(201)
+  recordTest(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ voltage: z.number().positive().max(100_000), readings: z.array(z.number().min(0).max(1e9)).min(1).max(60), instrument: text(120).nullable().optional(), note: text(500).nullable().optional() }))) b: Parameters<CablesService['recordTest']>[2]) { return this.cab.recordTest(ctx, id, b); }
+  @Get('cables/:id/tests') @Authenticated()
+  cableTests(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.cab.tests(ctx, id); }
   @Get('work-packages/:id/cut-plan') @Authenticated()
   proposePlan(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.cab.proposePlan(ctx, id); }
   @Get('work-packages/:id/cut-plans') @Authenticated()

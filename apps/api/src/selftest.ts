@@ -6706,6 +6706,42 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
       cut3.actual === 297 && cut3.warn === null && !!cut3.issue && after3.left === before3.left - 297 && after3.reserved === before3.reserved - 297 && again3 === 'already-cut' && short4 === 'short' && cutState.state === 'cut' && cutState.actual === 297
         && String(issueDoc.reason ?? '').startsWith(`site.cut-plan:${saved.id}@`) && strayIssue === 'permission-denied',
       JSON.stringify({ cut3, before: [before3.left, before3.reserved], after: [after3.left, after3.reserved], again3, short4, cutState, reason: issueDoc.reason, strayIssue }));
+
+    /* WF-3d (§6.7, §9.5, E9, E10): the cable's steps are the parts of its work (pull, termination, insulation test); the
+       project's acceptance is data (100 MΩ at 1,000 V); a test of a cable not cut or not terminated is refused; a report
+       ticking the test before a passing test is refused; 80 MΩ fails by itself and proposes a nonconformity on K3's test
+       step; 100 MΩ passes and the report then goes */
+    const cPul = uuidv7(); const cTrm = uuidv7(); const cIns = uuidv7();
+    await site.saveComponents(ctxOf(sm), pA, w5, { trackedBy: 'tag', components: [
+      { id: cPul, code: 'PUL', name: 'Pull', holdPoint: false, seq: 1, active: true }, { id: cTrm, code: 'TRM', name: 'Termination', holdPoint: false, seq: 2, active: true }, { id: cIns, code: 'INS', name: 'Insulation test', holdPoint: false, seq: 3, active: true }] });
+    const noRule = await slug(cabS.recordTest(ctxOf(admin), k3.id, { voltage: 1000, readings: [500] }));
+    await cabS.saveSettings(ctxOf(to), pA, { workItemId: w5, testComponentId: cIns, insulationMin: 100, testVoltage: 1000, source: 'Spec EL-SP-01 §7' });
+    const k1 = list.items.find((c) => c.tag === 'K1')!;
+    const notCut = await slug(cabS.recordTest(ctxOf(admin), k1.id, { voltage: 1000, readings: [500] }));
+    const noSteps = await slug(cabS.recordTest(ctxOf(admin), k3.id, { voltage: 1000, readings: [500] }));
+    const D3 = new Date(Date.parse(`${T}T00:00:00Z`) - 3 * 86_400_000).toISOString().slice(0, 10);
+    const line = (id: string, componentId: string) => ({ id, kind: 'crew', workItemId: w5, componentId, hours: 4, people: 2, foreman: admin, tags: ['K3'] });
+    const body = (work: unknown[]) => ({ work, completed: [], attendance: [], office: [], equipment: [], conditions: { weather: 'clear', tMax: 18, tMin: 6, incidents: 0, nearMiss: 0 }, stoppages: [], notes: { summary: 'Cables', tomorrow: '' }, photos: [] }) as never;
+    const r3 = (await site.create(ctxOf(admin), pA, { unitId: unitW, date: D3 } as never)).id;
+    let v3 = (await site.update(ctxOf(admin), r3, body([line('a', cPul), line('b', cTrm), line('c', cIns)]), (await site.get(ctxOf(admin), r3)).version)).version;
+    const early = await slug(site.submit(ctxOf(admin), r3, v3));
+    v3 = (await site.update(ctxOf(admin), r3, body([line('a', cPul), line('b', cTrm)]), v3)).version;
+    await site.submit(ctxOf(admin), r3, v3);
+    const lowV = await slug(cabS.recordTest(ctxOf(admin), k3.id, { voltage: 500, readings: [500] }));
+    const fail = await cabS.recordTest(ctxOf(admin), k3.id, { voltage: 1000, readings: [500, 80], instrument: 'IR tester 5 kV' });
+    const r4 = (await site.create(ctxOf(admin), pA, { unitId: unitW, date: D3 } as never)).id;
+    const v4 = (await site.update(ctxOf(admin), r4, body([line('c', cIns)]), (await site.get(ctxOf(admin), r4)).version)).version;
+    const failed = await slug(site.submit(ctxOf(admin), r4, v4));
+    const pass = await cabS.recordTest(ctxOf(admin), k3.id, { voltage: 1000, readings: [150, 100] });
+    const sent = await site.submit(ctxOf(admin), r4, v4).then(() => 'ok', (e) => String((e as Error).message));
+    const prog = (await cabS.cables(ctxOf(to), pA, w5)).progress[k3.id]!;
+    const hist = (await cabS.tests(ctxOf(to), k3.id)).items;
+    record('work fronts (WF-3d, 6.7, 9.5, E9, E10): no project acceptance, no test; K1 not cut and K3 not terminated are refused; a report ticking the test before a passing test is refused; at 500 V the test is refused; 80 MΩ under 100 fails by itself and proposes a nonconformity on K3\'s test step; the report still cannot credit the test; 100 MΩ passes and the report goes; K3 shows its three steps and the passed test',
+      noRule === 'no-test-rule' && notCut === 'cable-not-cut' && noSteps === 'cable-steps-missing' && early === 'cable-steps' && lowV === 'test-voltage'
+        && fail.result === 'fail' && fail.lowest === 80 && fail.limit === 100 && fail.ncr?.componentId === cIns && fail.ncr?.tags.join() === 'K3' && fail.ncr?.requirement === 'Spec EL-SP-01 §7'
+        && failed === 'cable-steps' && pass.result === 'pass' && pass.ncr === null && sent === 'ok'
+        && [cPul, cTrm, cIns].every((x) => prog.done.includes(x)) && prog.test?.result === 'pass' && hist.length === 2 && hist[1]!.result === 'fail',
+      JSON.stringify({ noRule, notCut, noSteps, early, lowV, fail, failed, pass, sent, prog, hist: hist.map((h) => [h.result, h.lowest]) }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

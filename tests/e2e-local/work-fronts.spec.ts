@@ -300,3 +300,60 @@ test('WF-3 §9.4: on the approved plan a cut is recorded from the printed marks 
   await dlg.getByRole('button', { name: 'Record the cut' }).click();
   await expect(dlg.getByText('This cable is already cut.')).toBeVisible();
 });
+
+test('WF-3d §6.7, §9.5 (E9, E10): the project sets the insulation acceptance; a test before the termination is refused; below the limit it fails by itself and proposes a nonconformity on the cable; at the limit it passes', async ({ page, request, baseURL }) => {
+  await page.goto(`/?lang=en#/p/${P1}?tab=fronts`);
+  await page.locator('[data-cables-link]').click();
+  await page.locator('[data-paste]').fill('K1\tMCC-1\tP-101\tCAB4X16\tT1\t410\nK2\tMCC-1\tP-101\tCAB4X16\tT1\t330\nK3\tMCC-1\tP-101\tCAB4X16\tT1\t290');
+  await page.locator('[data-import-go]').click();
+  await expect(page.locator('[data-cable]')).toHaveCount(3);
+  /* no acceptance yet: no test can be recorded */
+  await expect(page.locator('[data-no-rule]')).toBeVisible();
+  await expect(page.locator('[data-test]')).toHaveCount(0);
+  const set = page.locator('[data-test-settings]');
+  await set.getByLabel('Test part').selectOption({ label: 'INS · Insulation test' });
+  await set.getByLabel('Least insulation resistance (MΩ)').fill('100');
+  await set.getByLabel('Test voltage (V)').fill('1000');
+  await set.getByLabel('Source (specification, standard)').fill('Project spec E-001 §7');
+  await set.locator('[data-save-settings]').click();
+  await expect(page.locator('[data-rule]')).toContainText('Acceptance: at least 100 MΩ at 1,000 V');
+  /* K1 cut with every step before the test; K2 cut but not terminated; K3 not cut (no test button) */
+  await request.post(api(baseURL, '/__e2e/wf/cable-steps'), { data: { tag: 'K1', done: ['PUL', 'GLD', 'TRM'] } });
+  await request.post(api(baseURL, '/__e2e/wf/cable-steps'), { data: { tag: 'K2', done: ['PUL', 'GLD'] } });
+  await page.reload();
+  await expect(page.locator('[data-steps="K1"] [data-done="1"]')).toHaveCount(3);
+  await expect(page.locator('[data-test="K3"]')).toHaveCount(0);
+  await page.locator('[data-test="K2"]').click();
+  let dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Readings (MΩ, separated by spaces)').fill('500 400');
+  await dlg.getByRole('button', { name: 'Test' }).click();
+  await expect(dlg.getByText('The earlier steps of this cable are not done yet (a test comes after the termination).')).toBeVisible();
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  /* E9: 80 MΩ under 100 fails by itself; a nonconformity on K1's test step is proposed and raised */
+  await page.locator('[data-test="K1"]').click();
+  dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Test voltage (V)').fill('500');
+  await dlg.getByLabel('Readings (MΩ, separated by spaces)').fill('500 80 900');
+  await expect(dlg.locator('[data-lowest]')).toHaveAttribute('data-lowest', '80');
+  await dlg.getByRole('button', { name: 'Test' }).click();
+  await expect(dlg.getByText('The test voltage is below what the project requires.')).toBeVisible();
+  await dlg.getByLabel('Test voltage (V)').fill('1000');
+  await dlg.getByRole('button', { name: 'Test' }).click();
+  await expect(page.getByText('Failed: lowest 80 MΩ, under 100 MΩ')).toBeVisible();
+  dlg = page.getByRole('dialog');
+  await expect(dlg).toContainText('Failed test of K1: raise a nonconformity?');
+  await dlg.getByRole('button', { name: 'Raise the nonconformity' }).click();
+  await expect(page.getByText('Nonconformity raised')).toBeVisible();
+  const ncrs = await (await request.get(api(baseURL, '/__e2e/wf/ncrs'))).json();
+  expect(ncrs).toHaveLength(1);
+  expect(ncrs[0]).toMatchObject({ componentId: 'st-ins', tags: ['K1'], severity: 'major', source: 'site', requirement: 'Project spec E-001 §7' });
+  expect(ncrs[0].title).toContain('Insulation test K1: Failed: lowest 80 MΩ');
+  await expect(page.locator('[data-cable="K1"] [data-test-result="fail"]')).toBeVisible();
+  /* after the repair, at the limit it passes */
+  await page.locator('[data-test="K1"]').click();
+  dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Readings (MΩ, separated by spaces)').fill('100 250');
+  await dlg.getByRole('button', { name: 'Test' }).click();
+  await expect(page.getByText('Passed: lowest 100 MΩ')).toBeVisible();
+  await expect(page.locator('[data-cable="K1"] [data-test-result="pass"]')).toBeVisible();
+});

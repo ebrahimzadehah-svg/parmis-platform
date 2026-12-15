@@ -52,6 +52,9 @@ export class SiteService {
   /* WF-1 (WORK-FRONTS.md §2, "a package limits the daily report's suggestion"): work fronts fills this with the cells of
      the project's released packages, so the report offers them first and warns on a suspended one. Site alone: none. */
   packageCells: ((db: Kysely<any>, projectId: string) => Promise<ReportPackage[]>) | null = null;
+  /* WF-3d (WORK-FRONTS.md §6.7, E9, E10): the cables fill this with the lines of a report that may not be sent: a cable's
+     test part ticked before it is cut, before its earlier parts, or without a passing test. Site alone: none. */
+  cableGate: ((db: Kysely<any>, projectId: string, reportId: string) => Promise<{ path: string; code: string }[]>) | null = null;
   constructor(
     @Inject(Database) private readonly database: Database,
     @Inject(AuthzService) private readonly authz: AuthzService,
@@ -796,6 +799,8 @@ export class SiteService {
       const items = new Map((await this.items(trx, scope.projectId)).map((i) => [i.id, i]));
       const issues = checkReport(content, items, await this.remaining(trx, scope.projectId, r.id));
       if (issues.length) throw new ProblemException(400, 'validation', 'Some parts of the report need attention', {}, issues.map((i) => ({ path: i.path, message: i.code })));
+      const gate = this.cableGate ? await this.cableGate(trx, scope.projectId, fromBin(r.id)) : [];
+      if (gate.length) throw new ProblemException(409, 'cable-steps', 'A cable test cannot be credited yet', {}, gate.map((i) => ({ path: i.path, message: i.code })));
       let number: string | null = r.number ?? null;
       if (!number) {
         const p = await this.company.getProject(ctx, scope.projectId);
