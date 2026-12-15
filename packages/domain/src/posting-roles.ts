@@ -14,7 +14,11 @@ export type PostingRole =
      and no revenue is made inside one legal entity; the project carries the cost */
   | 'equipment-hire-cost' | 'equipment-hire-recovery'
   /* contracts (F-11b §4.4, output method): work done not billed yet (an asset) or billed ahead of the work (a liability) */
-  | 'contract-asset' | 'contract-liability';
+  | 'contract-asset' | 'contract-liability'
+  /* deposits (C-08): a subcontractor's deposit set against a debt of theirs to us (its other receivable), a deposit
+     forfeited (kept by us, or lost to the client: other operating income and expense), and the insurance deposit paid
+     to social security for the subcontractor (note to article 38) */
+  | 'deposit-offset' | 'deposit-forfeit' | 'ssa-payable';
 
 /* the default account of each role by the book's standard (a company changes them in its posting rules) */
 export const DEFAULT_ROLE_ACCOUNTS: Record<'ir' | 'fr', Record<PostingRole, string>> = {
@@ -26,6 +30,7 @@ export const DEFAULT_ROLE_ACCOUNTS: Record<'ir' | 'fr', Record<PostingRole, stri
     'inventory': '111401', 'goods-in-transit': '111402', 'grni-clearing': '211101', 'inventory-consumption': '511102', 'inventory-adjustment': '411202',
     'equipment-hire-cost': '511111', 'equipment-hire-recovery': '511112',
     'contract-asset': '111208', 'contract-liability': '211203',
+    'deposit-offset': '111301', 'deposit-forfeit': '411204', 'ssa-payable': '211103',
   },
   /* France: the accounts of the present chart; retenue, avances and autoliquidation get their own accounts with the French
      posting rules (F-14) */
@@ -40,6 +45,8 @@ export const DEFAULT_ROLE_ACCOUNTS: Record<'ir' | 'fr', Record<PostingRole, stri
     'equipment-hire-cost': '613510', 'equipment-hire-recovery': '613590',
     /* factures à établir; produits constatés d'avance */
     'contract-asset': '418100', 'contract-liability': '487000',
+    /* no forfeited deposit or social-security deposit in French practice: a waiting account until F-14 */
+    'deposit-offset': '467000', 'deposit-forfeit': '467000', 'ssa-payable': '467000',
   },
 };
 

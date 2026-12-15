@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clearanceOverdue, finalHeld, advanceCap, advanceInvoice, advanceRoles, heldByKind, depositReleaseIssue, releaseRoles, certificate, certificateInvoice, certificateRoles, contractCeiling, deductionToDate, type CertificateResult, type ContractItem, type DeductionRule } from '../src/contracts';
+import { clearanceOverdue, finalHeld, advanceCap, advanceInvoice, advanceRoles, heldByKind, depositReleaseIssue, releaseRoles, releaseMethodIssue, certificate, certificateInvoice, certificateRoles, contractCeiling, deductionToDate, type CertificateResult, type ContractItem, type DeductionRule } from '../src/contracts';
 import Decimal from 'decimal.js';
 
 /* the research's scenario A (F-11, docs/research/rnd/F-11-contracting.md §6.2): a contract of 10,000 with the client, an
@@ -165,6 +165,24 @@ describe('deposits held and released (C-08)', () => {
   it('its voucher moves the deposit back to the party, no revenue or cost', () => {
     expect(releaseRoles('subcontract', 'retention', '50').map((x) => `${x.role}:${x.debit}:${x.credit}`)).toEqual(['retention-payable:50:0', 'contract-payable:0:50']);
     expect(releaseRoles('client', 'insurance', '50').map((x) => `${x.role}:${x.debit}:${x.credit}`)).toEqual(['contract-receivable:50:0', 'insurance-receivable:0:50']);
+  });
+  it('offset, forfeit and payment to social security: each leaves the deposit to its own account', () => {
+    const r = (...a: Parameters<typeof releaseRoles>) => releaseRoles(...a).map((x) => `${x.role}:${x.debit}:${x.credit}`);
+    expect(r('subcontract', 'retention', '50', 'offset')).toEqual(['retention-payable:50:0', 'deposit-offset:0:50']);
+    expect(r('subcontract', 'retention', '50', 'forfeit')).toEqual(['retention-payable:50:0', 'deposit-forfeit:0:50']);
+    expect(r('subcontract', 'insurance', '50', 'ssa')).toEqual(['insurance-payable:50:0', 'ssa-payable:0:50']);
+    expect(r('client', 'retention', '50', 'forfeit')).toEqual(['deposit-forfeit:50:0', 'retention-receivable:0:50']);
+    expect(r('subcontract', 'retention', '50', 'release')).toEqual(r('subcontract', 'retention', '50'));
+  });
+  it('offset and social security are a subcontractor\'s; social security only for insurance and only without a clearance', () => {
+    expect(releaseMethodIssue('subcontract', 'retention', 'offset', false)).toBeNull();
+    expect(releaseMethodIssue('client', 'retention', 'offset', false)).toBe('method-direction');
+    expect(releaseMethodIssue('client', 'insurance', 'ssa', false)).toBe('method-direction');
+    expect(releaseMethodIssue('subcontract', 'retention', 'ssa', false)).toBe('method-kind');
+    expect(releaseMethodIssue('subcontract', 'insurance', 'ssa', true)).toBe('ssa-cleared');
+    expect(releaseMethodIssue('subcontract', 'insurance', 'ssa', false)).toBeNull();
+    expect(releaseMethodIssue('client', 'insurance', 'forfeit', true)).toBeNull();
+    expect(releaseMethodIssue('client', 'insurance', 'x' as never, false)).toBe('method');
   });
 });
 

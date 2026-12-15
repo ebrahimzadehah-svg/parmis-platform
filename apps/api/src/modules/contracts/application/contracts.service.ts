@@ -9,7 +9,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { billable, cellKey, expectedLoss, localDay, positionRoles, reconcileContract, retentionHeld, type ExpectedLoss, workCredit, type ContractReconciled, certifyIssue, type PayRule, clearanceOverdue, finalHeld, advanceCap, advanceInvoice, advanceRoles, heldByKind, depositReleaseIssue, releaseRoles, type ReleaseKind, certificate, certificateInvoice, certificateRoles, contractCeiling, projectDetailCode, ruleIssue, type CertificateLine, type CertificateResult, type ContractDirection, type ContractItem, type ContractKind, type DeductionKind, type DeductionRule, type RoleLine } from '@pax/domain';
+import { billable, cellKey, expectedLoss, localDay, positionRoles, reconcileContract, retentionHeld, type ExpectedLoss, workCredit, type ContractReconciled, certifyIssue, type PayRule, clearanceOverdue, finalHeld, advanceCap, advanceInvoice, advanceRoles, heldByKind, depositReleaseIssue, releaseRoles, releaseMethodIssue, type ReleaseKind, type ReleaseMethod, certificate, certificateInvoice, certificateRoles, contractCeiling, projectDetailCode, ruleIssue, type CertificateLine, type CertificateResult, type ContractDirection, type ContractItem, type ContractKind, type DeductionKind, type DeductionRule, type RoleLine } from '@pax/domain';
 import { hasEntitlement, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -537,12 +537,14 @@ export class ContractsService {
     return { held: heldByKind(bk.deductions, rules), released: { retention: released.retention.toString(), insurance: released.insurance.toString() } };
   }
   /* asked by who keeps the contract, with its condition and evidence; never above what is still held */
-  async requestRelease(ctx: RequestContext, id: string, b: { kind: ReleaseKind; amount: string; date: string; condition: 'provisional-acceptance' | 'final-acceptance' | 'clearance' | 'other'; evidence: string }): Promise<{ id: string; number: number }> {
+  async requestRelease(ctx: RequestContext, id: string, b: { kind: ReleaseKind; method?: ReleaseMethod; amount: string; date: string; condition: 'provisional-acceptance' | 'final-acceptance' | 'clearance' | 'other'; evidence: string }): Promise<{ id: string; number: number }> {
     const { c, r } = await this.contractRights(ctx, id);
     if (!r.manage) throw denied('Keeping contracts needs its right');
     if (!['retention', 'insurance'].includes(b.kind)) throw invalid('kind', 'kind', 'Retention or insurance');
     if (!num.test(b.amount)) throw invalid('amount', 'amount', 'An amount above 0');
     if (!b.evidence?.trim()) throw invalid('evidence', 'required', 'The evidence: the acceptance minutes, the clearance letter');
+    const method = b.method ?? 'release';
+    this.methodCheck(c, b.kind, method, await this.clearanceApproved(r.db, c.id));
     const d = await this.deposits(r.db, c);
     const issue = depositReleaseIssue(d.held[b.kind], d.released[b.kind], b.amount);
     if (issue) throw issue === 'amount' ? invalid('amount', 'amount', 'An amount above 0') : new ProblemException(409, 'over-held', 'More than is still held');
@@ -551,11 +553,18 @@ export class ContractsService {
       await trx.selectFrom('con_contracts').select('id').where('id', '=', c.id).forUpdate().executeTakeFirst();
       const last = await trx.selectFrom('con_releases').select((eb) => eb.fn.max<number>('number').as('n')).where('contract_id', '=', c.id).executeTakeFirst() as Row | undefined;
       const number = Number(last?.n ?? 0) + 1;
-      await trx.insertInto('con_releases').values({ id: toBin(rid), contract_id: c.id, number, kind: b.kind, amount: b.amount, date: b.date, condition_kind: b.condition, evidence: b.evidence.trim().slice(0, 300), state: 'requested', created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
-      await this.audit.record(trx, ctx, { action: 'contracts.release.requested', objectModule: 'contracts', objectType: 'contract', objectId: id, changes: { number, kind: b.kind, amount: b.amount, condition: b.condition } });
+      await trx.insertInto('con_releases').values({ id: toBin(rid), contract_id: c.id, number, kind: b.kind, method, amount: b.amount, date: b.date, condition_kind: b.condition, evidence: b.evidence.trim().slice(0, 300), state: 'requested', created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await this.audit.record(trx, ctx, { action: 'contracts.release.requested', objectModule: 'contracts', objectType: 'contract', objectId: id, changes: { number, kind: b.kind, method, amount: b.amount, condition: b.condition } });
       return number;
     });
     return { id: rid, number: n };
+  }
+  /* offset and the payment to social security are a subcontractor's, that payment only of insurance and only with no
+     approved clearance (asked, and checked again when decided) */
+  private methodCheck(c: Row, kind: ReleaseKind, method: ReleaseMethod, cleared: boolean) {
+    const m = releaseMethodIssue(c.direction as ContractDirection, kind, method, cleared);
+    if (m === 'ssa-cleared') throw new ProblemException(409, 'ssa-cleared', 'A clearance is approved: the insurance deposit goes back to the subcontractor');
+    if (m) throw invalid('method', m, m === 'method-kind' ? 'Only the insurance deposit is paid to social security' : m === 'method-direction' ? 'Only with a subcontractor' : 'Release, offset, forfeit or social security');
   }
   /* decided by someone with the right to approve who did not ask for it; approved, it is checked again against what is
      held (in the same transaction, the contract locked) and, with the books, booked with its invoice in finance */
@@ -579,6 +588,8 @@ export class ContractsService {
         return { voucherId: null, invoice: null };
       }
       const kind = x.kind as ReleaseKind;
+      const method = (x.method ?? 'release') as ReleaseMethod;
+      this.methodCheck(c, kind, method, await this.clearanceApproved(trx, c.id));
       const amount = new Decimal(x.amount).toString();
       const d = await this.deposits(trx, c);
       if (depositReleaseIssue(d.held[kind], d.released[kind], amount)) throw new ProblemException(409, 'over-held', 'More than is still held');
@@ -586,10 +597,12 @@ export class ContractsService {
       if (books) {
         await this.checkCurrency(trx, le, c.currency);
         const date = day(x.date)!;
-        const label = `${c.code} · ${kind === 'retention' ? 'آزادسازی حسن انجام کار' : 'آزادسازی سپرده‌ی بیمه'} ${x.number}`;
-        const lines = await this.voucherLinesOf(trx, c, le, r.me, releaseRoles(c.direction as ContractDirection, kind, amount));
+        const what = { release: 'آزادسازی', offset: 'تهاتر', forfeit: 'ضبط', ssa: 'پرداخت به تأمین اجتماعی' }[method];
+        const label = `${c.code} · ${what} ${kind === 'retention' ? 'حسن انجام کار' : 'سپرده‌ی بیمه'} ${x.number}`;
+        const lines = await this.voucherLinesOf(trx, c, le, r.me, releaseRoles(c.direction as ContractDirection, kind, amount, method));
         voucherId = await this.finance.requestPosting(trx, ctx, le, r.me, { sourceModule: 'contracts', sourceType: 'release', sourceKey: fromBin(x.id), date, description: label, reference: `${c.code}/R${x.number}`, qualifiers: { direction: c.direction, contractKind: c.kind }, lines });
-        if (voucherId) {
+        /* only a release is owed to or claimed from the party: offset, forfeit and social security leave no invoice */
+        if (voucherId && method === 'release') {
           const client = c.direction === 'client';
           const account = await this.finance.roleAccount(trx, le, client ? (kind === 'retention' ? 'retention-receivable' : 'insurance-receivable') : (kind === 'retention' ? 'retention-payable' : 'insurance-payable'), { direction: c.direction, contractKind: c.kind });
           invoice = await this.invoices.linkedIn(trx, ctx, le, r.me, { source: { module: 'contracts', type: 'release', key: fromBin(x.id) }, partyCode: c.party_code, partyName: c.party_name ?? null, partyRole: client ? 'contract-receivable' : 'contract-payable',
@@ -597,7 +610,7 @@ export class ContractsService {
         }
       }
       await trx.updateTable('con_releases').set((eb) => ({ state: 'approved', decision_note: b.note?.trim().slice(0, 500) || null, decided_by: toBin(r.me), decided_at: new Date(), voucher_id: voucherId ? toBin(voucherId) : null, updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', x.id).execute();
-      await this.audit.record(trx, ctx, { action: 'contracts.release.approved', objectModule: 'contracts', objectType: 'contract', objectId: fromBin(c.id), changes: { number: Number(x.number), kind, amount, voucherId, invoice: invoice?.label ?? null } });
+      await this.audit.record(trx, ctx, { action: 'contracts.release.approved', objectModule: 'contracts', objectType: 'contract', objectId: fromBin(c.id), changes: { number: Number(x.number), kind, method, amount, voucherId, invoice: invoice?.label ?? null } });
       return { voucherId, invoice };
     });
   }
@@ -622,7 +635,7 @@ export class ContractsService {
       }
     }
     const party = [c.party_code as string];
-    const partySide = new Set(['contract-receivable', 'contract-payable', 'retention-receivable', 'retention-payable', 'insurance-receivable', 'insurance-payable', 'advance-received', 'advance-paid', 'other-deduction-receivable', 'other-deduction-payable']);
+    const partySide = new Set(['contract-receivable', 'contract-payable', 'retention-receivable', 'retention-payable', 'insurance-receivable', 'insurance-payable', 'advance-received', 'advance-paid', 'other-deduction-receivable', 'other-deduction-payable', 'deposit-offset', 'ssa-payable']);
     return roles.map((l) => ({ ...l, dims: { party: partySide.has(l.role) ? party[0] : null, project: projectDim, contract: c.code as string } }));
   }
   /* R-6: the certificate's voucher seen as an invoice in finance (payment requests, allocation and aging work on it);
@@ -859,7 +872,7 @@ export class ContractsService {
       /* C-09: the clearances; a final installment is held until one is approved; a year after the end without one, a reminder */
       clearances: clrs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), date: day(x.date), letterRef: x.letter_ref as string, branch: x.branch ?? null, note: x.note ?? null, state: x.state as 'recorded' | 'approved' | 'rejected', decisionNote: x.decision_note ?? null, recordedByMe: fromBin(x.created_by) === r.me })),
       cleared, clearanceOverdue: c.direction === 'subcontract' && clearanceOverdue(day(c.ends_on), new Date().toISOString().slice(0, 10), cleared),
-      deposits: dep, releases: rels.map((x) => ({ id: fromBin(x.id), number: Number(x.number), kind: x.kind as ReleaseKind, amount: D(x.amount), date: day(x.date), condition: x.condition_kind as string, evidence: x.evidence as string, state: x.state as 'requested' | 'approved' | 'rejected', note: x.decision_note ?? null, invoice: linked.get(`release:${fromBin(x.id)}`) ?? null, requestedByMe: fromBin(x.created_by) === r.me })),
+      deposits: dep, releases: rels.map((x) => ({ id: fromBin(x.id), number: Number(x.number), kind: x.kind as ReleaseKind, method: (x.method ?? 'release') as ReleaseMethod, amount: D(x.amount), date: day(x.date), condition: x.condition_kind as string, evidence: x.evidence as string, state: x.state as 'requested' | 'approved' | 'rejected', note: x.decision_note ?? null, invoice: linked.get(`release:${fromBin(x.id)}`) ?? null, requestedByMe: fromBin(x.created_by) === r.me })),
       certificates: certs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), periodEnd: day(x.period_end), state: x.state, claimRef: x.claim_ref ?? null, clientLines: x.client_lines ? json<{ code: string; certified: string; reason: string | null }[]>(x.client_lines, []) : null, clientRef: x.client_ref ?? null, clientVoucherId: x.client_voucher_id ? fromBin(x.client_voucher_id) : null, finalInstallment: !!x.final_installment, held: finalHeld(c.direction as ContractDirection, !!x.final_installment, cleared), invoice: linked.get(`certificate:${fromBin(x.id)}`) ?? null, clientInvoice: linked.get(`certificate-client:${fromBin(x.id)}`) ?? null, siteSnapshot: x.site_snapshot ? json<{ asOf: string; at: string; hash: string; lines: { code: string; rule: string | null; quantity: string | null; waitingAcceptance: number; issues: string[] }[] }>(x.site_snapshot, null as never) : null, lines: json<CertificateLine[]>(x.lines, []),
         grossToDate: x.gross_to_date === null || hidePrices ? null : D(x.gross_to_date), net: x.net === null || hidePrices ? null : D(x.net), voucherId: x.voucher_id ? fromBin(x.voucher_id) : null, version: Number(x.version),
         preparedByMe: this.editorsOf(x).includes(r.me), decisionNote: x.decision_note ?? null })),

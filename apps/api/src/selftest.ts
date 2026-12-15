@@ -4870,6 +4870,41 @@ async function contractsSelftest(database: Database, mig: Kysely<any>, emails: s
           && rcR.retention === '0',
         JSON.stringify({ tooMuch, noEvidence, byOwn, byEng, noNote, twice, second, lines: lineSet(vr), inv: ok1.invoice, deposits: gr.deposits, retention: rcR.retention }));
     }
+    /* C-08 «روش»: a subcontract of 1,000 holds 100 retention and 50 insurance. With the client an offset is refused; with
+       the subcontractor retention is not paid to social security. Offset 40 against their debt (Dr 211106 / Cr 111301),
+       forfeit 20 (Dr 211106 / Cr 411204, other income) and pay 30 of insurance to social security (Dr 211109 / Cr 211103),
+       none with an invoice; once a clearance is approved, social security is refused (asked or decided) */
+    {
+      await fin.saveDetail(ctxOf(acc), le, { code: 'SUB-REL', name: 'Release subcontractor', type: 'party' });
+      const { id: sr } = await con.create(ctxOf(eng), { legalEntityId: le, projectId: pA, direction: 'subcontract', kind: 'unit-price', code: 'S-REL', title: 'Deposits', partyCode: 'SUB-REL', currency: 'IRR', initialAmount: '1000' });
+      const srv = async () => (await con.get(ctxOf(eng), sr)).version;
+      await con.setItems(ctxOf(eng), sr, { items: [{ code: 'A', description: 'Work', unit: 'm3', quantity: '1000', unitPrice: '1' }], expectedVersion: await srv() });
+      await con.setRules(ctxOf(eng), sr, { rules: [{ code: 'RET', kind: 'retention', ratePct: '10' }, { code: 'INS', kind: 'insurance', ratePct: '5' }], expectedVersion: await srv() });
+      await con.sign(ctxOf(eng), sr, { signedOn: '2026-05-01', expectedVersion: await srv() });
+      const k = await con.createCertificate(ctxOf(eng), sr, { periodEnd: '2026-09-30', lines: [{ code: 'A', done: '1000' }] });
+      const kv = async () => (await con.get(ctxOf(eng), sr)).certificates.find((x) => x.id === k.id)!.version;
+      await con.submit(ctxOf(eng), k.id, { expectedVersion: await kv() });
+      await con.decideCertificate(ctxOf(mgr), k.id, { approve: true, expectedVersion: await kv() });
+      const ask = (kind: 'retention' | 'insurance', method: 'release' | 'offset' | 'forfeit' | 'ssa', amount: string, id = sr) => con.requestRelease(ctxOf(eng), id, { kind, method, amount, date: '2026-10-20', condition: 'other', evidence: 'Back-charge S-55 / minutes PV-40' });
+      const onClient = await slug(ask('retention', 'offset', '1', ca));
+      const retSsa = await slug(ask('retention', 'ssa', '1'));
+      const done = async (r: { id: string }) => { const d = await con.decideRelease(ctxOf(mgr), r.id, { approve: true }); return { inv: d.invoice, lines: lineSet(d.voucherId ? await fin.voucher(ctxOf(acc), d.voucherId) : null) }; };
+      const off = await done(await ask('retention', 'offset', '40'));
+      const forf = await done(await ask('retention', 'forfeit', '20'));
+      const ssa = await done(await ask('insurance', 'ssa', '30'));
+      const late = await ask('insurance', 'ssa', '10');
+      const cl = await con.recordClearance(ctxOf(eng), sr, { date: '2026-10-25', letterRef: 'SSO-1405-901' });
+      await con.decideClearance(ctxOf(mgr), cl.id, { approve: true });
+      const lateDecided = await slug(con.decideRelease(ctxOf(mgr), late.id, { approve: true }));
+      const cleared = await slug(ask('insurance', 'ssa', '10'));
+      const g = await con.get(ctxOf(mgr), sr);
+      record('contracts C-08 methods: offset against the subcontractor\'s debt (Dr 211106 / Cr 111301), forfeit (Dr 211106 / Cr 411204) and the insurance deposit paid to social security (Dr 211109 / Cr 211103), none invoiced; an offset with the client and retention to social security are refused; once a clearance is approved social security is refused, asked or decided',
+        onClient === 'validation' && retSsa === 'validation' && lateDecided === 'ssa-cleared' && cleared === 'ssa-cleared'
+          && off.lines === '111301:0:40,211106:40:0' && forf.lines === '211106:20:0,411204:0:20' && ssa.lines === '211103:0:30,211109:30:0' && !off.inv && !forf.inv && !ssa.inv
+          && g.deposits?.held.retention === '100' && g.deposits?.released.retention === '60' && g.deposits?.released.insurance === '30'
+          && g.releases.map((x) => x.method).join() === 'offset,forfeit,ssa,ssa',
+        JSON.stringify({ onClient, retSsa, lateDecided, cleared, off, forf, ssa, deposits: g.deposits, methods: g.releases.map((x) => x.method) }));
+    }
     const settled = await slug(con.settleDispute(ctxOf(mgr), gk.disputes[0]!.id, { state: 'withdrawn', resolution: 'Accepted the joint survey' }));
     record('contracts F-11b: a dispute is settled once, with how it was settled', settled === 'ok' && (await con.get(ctxOf(mgr), ca)).disputes[0]?.state === 'withdrawn' && (await slug(con.settleDispute(ctxOf(mgr), gk.disputes[0]!.id, { state: 'resolved', resolution: 'again' }))) === 'invalid-state');
 

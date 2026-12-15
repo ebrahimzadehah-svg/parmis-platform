@@ -244,6 +244,50 @@ test('C-08: deposits: held, released and still held; a release asked, another\'s
   await expect(p.locator('[data-release-approve="3"]')).toHaveCount(0);
 });
 
+/* C-08 «روش»: how a deposit leaves. With the client only release or forfeit; with a subcontractor also offset against
+   their debt (its debt named), and the insurance deposit paid to social security while no clearance is approved. Only a
+   release is invoiced; the others are booked with no invoice */
+test('C-08 methods: offered by direction, kind and clearance; offset names the debt; only a release is invoiced', async ({ page, request }) => {
+  await request.post(`${MOCK}/v1/__e2e/con-adv`, { data: { manage: true, paid: null, list: [] } });
+  const opts = async () => page.locator('[data-release-method-select] select option').evaluateAll((o) => o.map((x) => (x as HTMLOptionElement).value));
+  await page.goto(`/?lang=en#/contracts/${CA}`);
+  await page.getByRole('radio', { name: 'Deductions' }).click();
+  const p = page.locator('[data-deposits]');
+  await p.locator('[data-ask-release="insurance"]').click();
+  expect(await opts()).toEqual(['release', 'forfeit']);
+  await page.keyboard.press('Escape');
+  /* a subcontractor: retention may be offset, not paid to social security; insurance may be */
+  await request.post(`${MOCK}/v1/__e2e/con-direction`, { data: { direction: 'subcontract' } });
+  await request.post(`${MOCK}/v1/__e2e/con-rel`, { data: [
+    { id: 'rel-1', number: 1, kind: 'retention', method: 'offset', amount: '40', date: '2026-08-01', condition: 'other', evidence: 'Back-charge S-55', state: 'requested', note: null, invoice: null, requestedByMe: false }] });
+  await page.reload();
+  await page.getByRole('radio', { name: 'Deductions' }).click();
+  await expect(p.locator('[data-release="1"] [data-release-method]')).toHaveText('Offset against the subcontractor’s debt');
+  await p.locator('[data-release-approve="1"]').click();
+  await expect(page.getByText('Approved and booked in finance')).toBeVisible();
+  await expect(p.locator('[data-release="1"] [data-release-state]')).toHaveAttribute('data-release-state', 'approved');
+  await expect(p.locator('[data-release="1"] [data-release-invoice]')).toHaveCount(0);
+  await expect(p.locator('[data-left="retention"]')).toHaveText('110');
+  await p.locator('[data-ask-release="retention"]').click();
+  expect(await opts()).toEqual(['release', 'offset', 'forfeit']);
+  await page.locator('[data-release-method-select] select').selectOption('offset');
+  await expect(page.locator('[data-release-method-hint="offset"]')).toBeVisible();
+  await page.getByLabel('Amount (IRR)').fill('60');
+  await page.getByLabel('The subcontractor’s debt offset (voucher or invoice number)').fill('Back-charge S-56');
+  await page.getByRole('button', { name: 'Send the request' }).click();
+  await expect.poll(async () => (await (await request.get(`${MOCK}/v1/__mock/con-rel`)).json()).asked).toMatchObject({ kind: 'retention', method: 'offset', amount: '60', evidence: 'Back-charge S-56' });
+  await p.locator('[data-ask-release="insurance"]').click();
+  expect(await opts()).toEqual(['release', 'offset', 'forfeit', 'ssa']);
+  await page.keyboard.press('Escape');
+  /* a clearance approved: the insurance deposit goes back to the subcontractor, no longer to social security */
+  await request.post(`${MOCK}/v1/__e2e/con-clr`, { data: { final: false, overdue: false, list: [
+    { id: 'clr-1', number: 1, date: '2026-11-01', letterRef: 'SSO-1405-778', branch: null, note: null, state: 'approved', decisionNote: null, recordedByMe: false }] } });
+  await page.reload();
+  await page.getByRole('radio', { name: 'Deductions' }).click();
+  await p.locator('[data-ask-release="insurance"]').click();
+  expect(await opts()).toEqual(['release', 'offset', 'forfeit']);
+});
+
 /* C-09: a subcontract's final installment is held until its clearance: the certificate says so; a clearance recorded by
    someone else is approved here (mine is not), a refusal needs its reason; once approved the hold goes; a year after the
    end with none, a red reminder; the draft certificate is marked as the final installment */

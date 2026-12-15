@@ -204,11 +204,28 @@ export function depositReleaseIssue(held: string, released: string, amount: stri
   if (!a.isFinite() || a.lte(0)) return 'amount';
   return a.gt(D(held).minus(released)) ? 'over-held' : null;
 }
-export function releaseRoles(direction: ContractDirection, kind: ReleaseKind, amount: string): RoleLine[] {
+/* how a deposit leaves (§3.2 «روش»): released to the party (paid back to the subcontractor, or claimed from the client);
+   set against a debt of the subcontractor to us; forfeited (kept by us, or lost to the client); or, the subcontractor's
+   insurance deposit with no clearance, paid to social security for them (note to article 38). Offset and the payment to
+   social security are a subcontractor's; that payment is of the insurance deposit only and not once a clearance is
+   approved (the deposit then goes back to the subcontractor). */
+export type ReleaseMethod = 'release' | 'offset' | 'forfeit' | 'ssa';
+export const RELEASE_METHODS: readonly ReleaseMethod[] = ['release', 'offset', 'forfeit', 'ssa'];
+export function releaseMethodIssue(direction: ContractDirection, kind: ReleaseKind, method: ReleaseMethod, clearanceApproved: boolean): 'method' | 'method-direction' | 'method-kind' | 'ssa-cleared' | null {
+  if (!RELEASE_METHODS.includes(method)) return 'method';
+  if ((method === 'offset' || method === 'ssa') && direction !== 'subcontract') return 'method-direction';
+  if (method === 'ssa' && kind !== 'insurance') return 'method-kind';
+  if (method === 'ssa' && clearanceApproved) return 'ssa-cleared';
+  return null;
+}
+export function releaseRoles(direction: ContractDirection, kind: ReleaseKind, amount: string, method: ReleaseMethod = 'release'): RoleLine[] {
   const a = D(amount).abs().toString();
-  return direction === 'client'
-    ? [{ role: 'contract-receivable', debit: a, credit: '0' }, { role: ROLE_OF.client[kind], debit: '0', credit: a }]
-    : [{ role: ROLE_OF.subcontract[kind], debit: a, credit: '0' }, { role: 'contract-payable', debit: '0', credit: a }];
+  if (direction === 'client') {
+    const dr: PostingRole = method === 'forfeit' ? 'deposit-forfeit' : 'contract-receivable';
+    return [{ role: dr, debit: a, credit: '0' }, { role: ROLE_OF.client[kind], debit: '0', credit: a }];
+  }
+  const cr: PostingRole = method === 'offset' ? 'deposit-offset' : method === 'forfeit' ? 'deposit-forfeit' : method === 'ssa' ? 'ssa-payable' : 'contract-payable';
+  return [{ role: ROLE_OF.subcontract[kind], debit: a, credit: '0' }, { role: cr, debit: '0', credit: a }];
 }
 
 /* C-09 (F-11bc-refinements.md §3.3): a subcontractor's final installment is not paid without a valid clearance of the
