@@ -2904,7 +2904,8 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         JSON.stringify(rc));
       /* F-11b §4.4: the output method books the period's contract position: an asset of 50 the first time (only the change goes
          on the voucher), once per period; the method is the client contracts' and stays once a position is booked */
-      const todayIso = new Date().toISOString().slice(0, 10);
+      /* DEF-217: the company's own day (Tehran), as the service and the site date their records; UTC lagged it after 20:30 UTC */
+      const todayIso = (await import('@pax/domain')).localDay('IR');
       /* the choice and the booking need the right to approve: the planner (contracts engineer) is refused */
       const byPlanner = await slug(con.setRevenueMethod(ctxOf(planner), cq, { method: 'output', expectedVersion: await cqv() }));
       await company.assignRole(sys, { membershipId: mid(sup), roleKey: 'contracts-manager', scope: { type: 'project', id: pA }, reason: 'selftest' } as never, admin);
