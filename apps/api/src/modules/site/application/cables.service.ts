@@ -7,7 +7,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { checkCut, checkSchedule, cutLength, diffSchedule, insulationVerdict, localDay, planCutting, shortage, stepsBefore, testGate, testRecordGate, DEFAULT_CUT_RULES, type CutRules, type InsulationRule, type ScheduleRow } from '@pax/domain';
+import { checkCut, checkSchedule, cutLength, diffSchedule, insulationVerdict, localDay, planCutting, shortage, shortageVerdict, stepsBefore, testGate, testRecordGate, DEFAULT_CUT_RULES, type CutRules, type InsulationRule, type ScheduleRow } from '@pax/domain';
 import { hasEntitlement, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -16,6 +16,7 @@ import { AuthzService, CompanyService } from '../../company-core/public-api';
 import { InventoryService, UnitsService } from '../../inventory/public-api';
 import { PlatformService } from '../../platform/public-api';
 import { SiteService } from './site.service';
+import { WorkFrontsService } from './work-fronts.service';
 
 type Row = Record<string, any>;
 const n = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
@@ -37,8 +38,10 @@ export class CablesService {
     @Inject(SiteService) private readonly site: SiteService,
     @Inject(UnitsService) private readonly units: UnitsService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
+    @Inject(WorkFrontsService) wf: WorkFrontsService,
   ) {
     site.cableGate = (db, projectId, reportId) => this.gate(db, projectId, reportId);
+    wf.materials = { applies: (db, packageId) => this.carriesCables(db, packageId), verdict: (db, projectId, packageId) => this.materialsOf(db, projectId, packageId) };
   }
   private db(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
   private me(ctx: RequestContext): string { if (ctx.actor.kind !== 'user') throw denied('Cables are planned by people'); return ctx.actor.userId; }
@@ -363,10 +366,14 @@ export class CablesService {
      requisition is proposed (procurement keeps it) */
   async shortage(ctx: RequestContext, projectId: string, workItemId: string) {
     const { p } = await this.rightAt(ctx, projectId, 'view');
-    const db = this.db(ctx);
     if (!(await this.withInventory(ctx))) return { items: [] };
+    return this.shortageIn(this.db(ctx), projectId, p.legalEntityId, workItemId);
+  }
+  /* the shortage without a person's right: for the readiness engine (the system, or someone who planned) */
+  private async shortageIn(db: Kysely<any>, projectId: string, legalEntityId: string, workItemId: string) {
+    const p = { legalEntityId };
     const cables = await db.selectFrom('site_cables').select(['tag_id', 'item_id', 'size', 'cut_length']).where('project_id', '=', toBin(projectId)).where('work_item_id', '=', toBin(workItemId)).where('active', '=', true).where('state', '=', 'planned').where('item_id', 'is not', null).execute() as Row[];
-    if (!cables.length) return { items: [] };
+    if (!cables.length) return { items: [] as never[] };
     const byTag = new Map(cables.map((c) => [fromBin(c.tag_id), c]));
     const cells = await db.selectFrom('site_package_cells as x').innerJoin('site_work_packages as w', 'w.id', 'x.package_id').select(['w.id', 'w.code', 'w.week_start', 'x.cell_key'])
       .where('w.project_id', '=', toBin(projectId)).where('w.status', 'not in', ['closed', 'cancelled', 'draft']).where('w.week_start', 'is not', null).where('x.cell_key', 'like', `${workItemId}|%`).execute() as Row[];
@@ -382,7 +389,7 @@ export class CablesService {
       const m = need.get(item) ?? new Map(); const cur = m.get(pid) ?? { id: pid, code: x.code as string, start: String(x.week_start).slice(0, 10), length: 0 };
       cur.length += n(c.cut_length); m.set(pid, cur); need.set(item, m);
     }
-    if (!need.size) return { items: [] };
+    if (!need.size) return { items: [] as never[] };
     const items = [...need.keys()];
     const facts = await this.units.itemFacts(db, items);
     const units = await this.units.projectUnits(db, projectId, items);
@@ -403,5 +410,27 @@ export class CablesService {
       return { itemId: item, code: f?.code ?? null, name: f?.name ?? null, unit: f?.unit ?? 'm', leadDays: f?.leadDays ?? null, need: pks.reduce((t, x) => t + x.length, 0), free, drumLength, ...s,
         packages: pks.map((x) => ({ ...x, red: s.red.includes(x.id) })), request };
     }) };
+  }
+
+  /* WF-3e: the package's "materials" constraint (§9.3): does its scope carry cables kept by drum, and is it served */
+  private async cableWorks(db: Kysely<any>, packageId: string): Promise<string[]> {
+    const cells = await db.selectFrom('site_package_cells').select(['cell_key', 'work_item_id']).where('package_id', '=', toBin(packageId)).execute() as Row[];
+    const tagIds = [...new Set(cells.map((c) => String(c.cell_key).split('|').slice(2).join('|')))].filter((x) => /^[0-9a-f-]{36}$/i.test(x));
+    if (!tagIds.length) return [];
+    const rows = await db.selectFrom('site_cables').select('work_item_id').distinct().where('tag_id', 'in', tagIds.map(toBin)).where('active', '=', true).where('item_id', 'is not', null).execute() as Row[];
+    return rows.map((r) => fromBin(r.work_item_id));
+  }
+  private async carriesCables(db: Kysely<any>, packageId: string) { return (await this.cableWorks(db, packageId)).length > 0; }
+  private async materialsOf(db: Kysely<any>, projectId: string, packageId: string) {
+    const pr = await db.selectFrom('core_projects').select('legal_entity_id').where('id', '=', toBin(projectId)).executeTakeFirst() as Row | undefined;
+    const sizes: { key: string; red: boolean; needBy: string | null; late: boolean }[] = [];
+    for (const w of await this.cableWorks(db, packageId)) {
+      for (const x of (await this.shortageIn(db, projectId, fromBin(pr!.legal_entity_id), w)).items) {
+        const mine = x.packages.find((k) => k.id === packageId);
+        if (mine) sizes.push({ key: x.code ?? x.itemId, red: mine.red, needBy: x.needBy, late: x.late });
+      }
+    }
+    /* a package whose cables are all cut, or not yet in a week, needs nothing more from the stores */
+    return shortageVerdict(sizes);
   }
 }

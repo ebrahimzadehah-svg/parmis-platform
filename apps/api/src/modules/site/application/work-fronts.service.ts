@@ -77,11 +77,13 @@ export class WorkFrontsService {
       .where('released_at', 'is not', null).where('status', '!=', 'cancelled').where('week_start', 'is not', null).where('week_start', '>=', from).limit(5000).execute() as Row[];
     return packagePlans(rows.map((r) => ({ id: fromBin(r.id), weekStart: day(r.week_start)!, closedOn: r.closed_at ? day(r.closed_at) : null, complete: Boolean(r.closed_complete), missReason: (RNC_REASONS as readonly string[]).includes(r.miss_reason) ? r.miss_reason as RncReason : null })), T);
   }
+  /* WF-3e: the cables fill this: does a package carry cables kept by drum, and the verdict of its materials (§9.3) */
+  materials: { applies: (db: Kysely<any>, packageId: string) => Promise<boolean>; verdict: (db: Kysely<any>, projectId: string, packageId: string) => Promise<WfSourceVerdict> } | null = null;
   /* WF-1b: which sources the company has (each module stays optional: without it the constraint is manual) */
-  private async sources(ctx: RequestContext): Promise<{ eng: boolean; sched: boolean; qc: boolean }> {
+  private async sources(ctx: RequestContext): Promise<{ eng: boolean; sched: boolean; qc: boolean; inv: boolean }> {
     const snap = ctx.tenantId ? await this.platform.snapshot(ctx.tenantId) : null;
     /* quality's accepted cells come through project controls' registry, which quality fills (quality injects site) */
-    return { eng: !!snap && hasEntitlement(snap, 'engineering'), sched: !!snap && hasEntitlement(snap, 'project-controls'), qc: !!snap && hasEntitlement(snap, 'quality') && !!this.cellsReg.quality };
+    return { eng: !!snap && hasEntitlement(snap, 'engineering'), sched: !!snap && hasEntitlement(snap, 'project-controls'), qc: !!snap && hasEntitlement(snap, 'quality') && !!this.cellsReg.quality, inv: !!snap && hasEntitlement(snap, 'inventory') && !!this.materials };
   }
   /* WF-1 quality: the package's cells against the hold points of the earlier parts of their works */
   private async holdVerdict(db: Kysely<any>, projectId: string, p: Row): Promise<WfSourceVerdict> {
@@ -297,6 +299,7 @@ export class WorkFrontsService {
   /* WF-1b automation: works linked to schedule activities give the package its prior-work constraint by themselves, once */
   private async autoPredecessor(ctx: RequestContext, db: Kysely<any>, p: Row, me: string) {
     await this.autoHold(ctx, db, p, me);
+    await this.autoMaterials(ctx, db, p, me);
     if (!(await this.sources(ctx)).sched) return;
     const linked = await db.selectFrom('site_package_cells as c').innerJoin('site_work_items as w', 'w.id', 'c.work_item_id').select('c.id').where('c.package_id', '=', p.id).where('w.activity_id', 'is not', null).limit(1).execute();
     const has = await db.selectFrom('site_package_constraints').select('id').where('package_id', '=', p.id).where('source', '=', 'sched').limit(1).execute();
@@ -306,6 +309,15 @@ export class WorkFrontsService {
     await this.evaluate(ctx, fromBin(p.project_id), [fromBin(p.id)]);
   }
 
+  /* WF-3e automation (inventory): a scope with cables kept by drum gets "materials" read from the shortage, once */
+  private async autoMaterials(ctx: RequestContext, db: Kysely<any>, p: Row, me: string) {
+    if (!(await this.sources(ctx)).inv || !(await this.materials!.applies(db, fromBin(p.id)))) return;
+    const has = await db.selectFrom('site_package_constraints').select('id').where('package_id', '=', p.id).where('source', '=', 'inv').limit(1).execute();
+    if (has.length) return;
+    await db.insertInto('site_package_constraints').values({ id: toBin(uuidv7()), package_id: p.id, kind: 'materials', title: 'Cable on drums for the package', source: 'inv', source_ref: null, mandatory: true, always_blocking: false, state: 'red', confirmed: false, lead_days: null, valid_until: null, owner_user_id: null, cells: null, created_by: toBin(me), updated_by: toBin(me) }).execute();
+    await this.audit.record(db, ctx, { action: 'site.workfront.constraint-added', objectModule: 'site', objectType: 'work-package', objectId: fromBin(p.id), changes: { kind: 'materials', source: 'inv', auto: true } });
+    await this.evaluate(ctx, fromBin(p.project_id), [fromBin(p.id)]);
+  }
   /* WF-1 automation (quality): a scope with a part after a hold point of its work gets "hold points accepted", once */
   private async autoHold(ctx: RequestContext, db: Kysely<any>, p: Row, me: string) {
     if (!(await this.sources(ctx)).qc) return;
@@ -391,7 +403,7 @@ export class WorkFrontsService {
   }
   /* WF-1b: the state of a sourced constraint now; the facts are read once per project (no permission check: the
      public readers of engineering and the schedule leave it to the caller, who planned or is the system) */
-  private async sourceVerdict(ctx: RequestContext, db: Kysely<any>, projectId: string, p: Row, c: Row, memo: { eng?: Promise<{ number: string; usable: boolean; reason: string | null }[]>; acts?: Promise<{ id: string; code: string; ready: boolean; blockedBy: string[] }[]>; has?: Promise<{ eng: boolean; sched: boolean; qc: boolean }> }): Promise<WfSourceVerdict> {
+  private async sourceVerdict(ctx: RequestContext, db: Kysely<any>, projectId: string, p: Row, c: Row, memo: { eng?: Promise<{ number: string; usable: boolean; reason: string | null }[]>; acts?: Promise<{ id: string; code: string; ready: boolean; blockedBy: string[] }[]>; has?: Promise<{ eng: boolean; sched: boolean; qc: boolean; inv: boolean }> }): Promise<WfSourceVerdict> {
     memo.has ??= this.sources(ctx);
     const has = await memo.has;
     if (c.source === 'eng') {
@@ -402,6 +414,10 @@ export class WorkFrontsService {
     if (c.source === 'qc') {
       if (!has.qc) return { state: 'red', detail: [{ key: '-', ok: false, reason: 'source-off' }] };
       return this.holdVerdict(db, projectId, p);
+    }
+    if (c.source === 'inv') {
+      if (!has.inv) return { state: 'red', detail: [{ key: '-', ok: false, reason: 'source-off' }] };
+      return this.materials!.verdict(db, projectId, fromBin(p.id));
     }
     if (!has.sched) return { state: 'red', detail: [{ key: '-', ok: false, reason: 'source-off' }] };
     memo.acts ??= this.schedule.siteActivities(ctx, projectId);

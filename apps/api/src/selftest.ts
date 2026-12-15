@@ -6809,6 +6809,15 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
         && s6.packages.length === 1 && s6.packages[0]!.red && s6.request?.neededOn === s6.needBy && s6.request?.lines[0]?.itemId === cab2 && s6.request?.lines[0]?.qty === 100
         && sh5.length === 1 && sh5[0]!.missing === 0 && sh5[0]!.request === null && sh5[0]!.need === 423 + 333 + 263,
       JSON.stringify({ sh6, sh5 }));
+
+    /* WF-3e: the package with cables kept by drum gets "materials" read from the shortage by itself: red for the feeders
+       (short, with the date needed by), green for the power cables served by their drums */
+    const m16 = (await wf.card(ctxOf(to), p16.id)).constraints.find((x) => x.source === 'inv');
+    const m14 = (await wf.card(ctxOf(to), p14.id)).constraints.find((x) => x.source === 'inv');
+    const r16 = await slug(wf.release(ctxOf(to), p16.id, await ver(p16.id)));
+    record('work fronts (WF-3e, 9.3): a package carrying cables kept by drum gets the materials constraint from the stores by itself: the feeders\' is red (short, needed by 21 days before the start) and the package is not released; the power cables\' is green',
+      !!m16 && m16.kind === 'materials' && m16.state === 'red' && JSON.stringify(m16.evidence).includes(`short:${addD(start16, -21)}`) && r16 === 'not-ready' && !!m14 && m14.state === 'green',
+      JSON.stringify({ m16, m14: m14 && { state: m14.state, ev: m14.evidence }, r16 }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

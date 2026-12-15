@@ -81,3 +81,14 @@ describe('cable cutting WF-3 (WORK-FRONTS.md §6, §9.2-9.4)', () => {
     expect(shortage([{ id: 'A', start: '2027-01-01', length: 1000 }, { id: 'B', start: '2027-01-02', length: 2000 }, { id: 'C', start: '2027-01-03', length: 400 }], 2500, 1000, 21, '2026-12-01').red).toEqual(['B', 'C']);
   });
 });
+
+describe('the materials constraint from the shortage (WF-3e, §9.3)', () => {
+  it('red when a size does not reach the package, with the date it is needed by (late when passed); green when served or empty', async () => {
+    const { shortageVerdict } = await import('../src/cable-cutting');
+    expect(shortageVerdict([{ key: 'CAB4X16', red: true, needBy: '2026-12-15', late: false }, { key: 'CAB3X25', red: false, needBy: null, late: false }]))
+      .toEqual({ state: 'red', detail: [{ key: 'CAB4X16', ok: false, reason: 'short:2026-12-15' }, { key: 'CAB3X25', ok: true, reason: null }] });
+    expect(shortageVerdict([{ key: 'A', red: true, needBy: '2026-12-01', late: true }]).detail[0]!.reason).toBe('late:2026-12-01');
+    expect(shortageVerdict([{ key: 'A', red: false, needBy: null, late: false }]).state).toBe('green');
+    expect(shortageVerdict([]).state).toBe('green');
+  });
+});

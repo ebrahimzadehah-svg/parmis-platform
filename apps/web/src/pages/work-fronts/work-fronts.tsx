@@ -356,11 +356,12 @@ function ScopeDialog({ card, onClose }: { card: Card; onClose: () => void }) {
   );
 }
 /* the reason a sourced item is not ready, in words (WF-1b) */
-const sourceLabel = (W: ReturnType<typeof useT>['t']['wf'], s: string) => (s === 'eng' ? W.fromEngineering : s === 'qc' ? W.fromQuality : W.fromSchedule);
+const sourceLabel = (W: ReturnType<typeof useT>['t']['wf'], s: string) => (s === 'eng' ? W.fromEngineering : s === 'qc' ? W.fromQuality : s === 'inv' ? W.fromInventory : W.fromSchedule);
 function reasonText(W: ReturnType<typeof useT>['t']['wf'], r: string | null): string {
   if (!r) return '';
   if (r.startsWith('blocked-by:')) return fill(W.reasons.blockedBy, { a: r.slice(11) });
   if (r.startsWith('hold:')) return fill(W.reasons.hold, { p: r.slice(5) });
+  if (r.startsWith('short:') || r.startsWith('late:')) { const [k, d] = r.split(':') as ['short' | 'late', string]; return fill(W.reasons[k], { d: d || '—' }); }
   return (W.reasons as Record<string, string>)[r] ?? r;
 }
 function ConstraintDialog({ packageId, projectId, sources, onClose }: { packageId: string; projectId: string; sources: { eng: boolean; sched: boolean; qc?: boolean }; onClose: () => void }) {

@@ -147,3 +147,10 @@ export function shortage(packages: readonly NeedPackage[], free: number, drumLen
   const needBy = first ? new Date(Date.parse(`${first.start}T00:00:00Z`) - leadDays * 86_400_000).toISOString().slice(0, 10) : null;
   return { missing, drums: missing > 0 ? Math.ceil(missing / drumLength) : 0, needBy, late: needBy !== null && needBy < today, red };
 }
+
+/** §9.3: the "materials" constraint of a package from the shortage of its cable sizes: red when the free stock does not
+    reach it (earlier packages are served first); each size's line says the date it is needed by, "late" when passed */
+export function shortageVerdict(sizes: readonly { key: string; red: boolean; needBy: string | null; late: boolean }[]): { state: 'green' | 'red'; detail: { key: string; ok: boolean; reason: string | null }[] } {
+  const detail = sizes.map((x) => ({ key: x.key, ok: !x.red, reason: x.red ? `${x.late ? 'late' : 'short'}:${x.needBy ?? ''}` : null }));
+  return { state: detail.some((d) => !d.ok) ? 'red' : 'green', detail };
+}
