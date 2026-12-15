@@ -185,5 +185,13 @@ export class UnitsService {
     const rows = await db.selectFrom('inv_reservations').select(['id', 'unit_id', 'qty']).where('owner_module', '=', owner.module).where('owner_type', '=', owner.type).where('owner_id', '=', toBin(owner.id)).where('state', '=', 'active').execute() as Row[];
     return rows.map((r) => ({ id: fromBin(r.id), unitId: fromBin(r.unit_id), qty: n(r.qty) }));
   }
+  /* WF-3e: what the cables' shortage needs of an item: its code, name, unit and the lead time kept on it (none when unset) */
+  async itemFacts(db: Kysely<any>, ids: string[]): Promise<Map<string, { code: string; name: string; unit: string; leadDays: number | null }>> {
+    const out = new Map<string, { code: string; name: string; unit: string; leadDays: number | null }>();
+    if (!ids.length) return out;
+    const rows = await db.selectFrom('inv_items').select(['id', 'code', 'name', 'unit', 'reorder_lead_days']).where('id', 'in', ids.map(toBin)).execute() as Row[];
+    for (const r of rows) out.set(fromBin(r.id), { code: r.code as string, name: r.name as string, unit: r.unit as string, leadDays: r.reorder_lead_days === null ? null : Number(r.reorder_lead_days) });
+    return out;
+  }
   async unitRow(db: Kysely<any>, id: string): Promise<Row | undefined> { return db.selectFrom('inv_units').selectAll().where('id', '=', toBin(id)).executeTakeFirst() as Promise<Row | undefined>; }
 }

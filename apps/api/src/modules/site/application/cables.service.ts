@@ -7,7 +7,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { checkCut, checkSchedule, cutLength, diffSchedule, insulationVerdict, localDay, planCutting, stepsBefore, testGate, testRecordGate, DEFAULT_CUT_RULES, type CutRules, type InsulationRule, type ScheduleRow } from '@pax/domain';
+import { checkCut, checkSchedule, cutLength, diffSchedule, insulationVerdict, localDay, planCutting, shortage, stepsBefore, testGate, testRecordGate, DEFAULT_CUT_RULES, type CutRules, type InsulationRule, type ScheduleRow } from '@pax/domain';
 import { hasEntitlement, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -354,5 +354,54 @@ export class CablesService {
       }
     }
     return out;
+  }
+
+  /* ---------------------------------------------------------------- §9.3 the shortage of a size (E13, WF-3e) */
+  /* for each size of a cable work: the uncut length of the open packages with a week, against the free stock of the
+     project's stores (plus what those packages already reserve); the free stock goes to the earlier packages first; the
+     missing length in whole drums, needed by the first short package's start less the item's lead time; a draft
+     requisition is proposed (procurement keeps it) */
+  async shortage(ctx: RequestContext, projectId: string, workItemId: string) {
+    const { p } = await this.rightAt(ctx, projectId, 'view');
+    const db = this.db(ctx);
+    if (!(await this.withInventory(ctx))) return { items: [] };
+    const cables = await db.selectFrom('site_cables').select(['tag_id', 'item_id', 'size', 'cut_length']).where('project_id', '=', toBin(projectId)).where('work_item_id', '=', toBin(workItemId)).where('active', '=', true).where('state', '=', 'planned').where('item_id', 'is not', null).execute() as Row[];
+    if (!cables.length) return { items: [] };
+    const byTag = new Map(cables.map((c) => [fromBin(c.tag_id), c]));
+    const cells = await db.selectFrom('site_package_cells as x').innerJoin('site_work_packages as w', 'w.id', 'x.package_id').select(['w.id', 'w.code', 'w.week_start', 'x.cell_key'])
+      .where('w.project_id', '=', toBin(projectId)).where('w.status', 'not in', ['closed', 'cancelled', 'draft']).where('w.week_start', 'is not', null).where('x.cell_key', 'like', `${workItemId}|%`).execute() as Row[];
+    /* size → package → length, each cable once */
+    const need = new Map<string, Map<string, { id: string; code: string; start: string; length: number }>>();
+    const seen = new Set<string>();
+    for (const x of cells) {
+      const tagId = String(x.cell_key).split('|').slice(2).join('|');
+      const c = byTag.get(tagId);
+      if (!c || seen.has(tagId)) continue;
+      seen.add(tagId);
+      const item = fromBin(c.item_id); const pid = fromBin(x.id);
+      const m = need.get(item) ?? new Map(); const cur = m.get(pid) ?? { id: pid, code: x.code as string, start: String(x.week_start).slice(0, 10), length: 0 };
+      cur.length += n(c.cut_length); m.set(pid, cur); need.set(item, m);
+    }
+    if (!need.size) return { items: [] };
+    const items = [...need.keys()];
+    const facts = await this.units.itemFacts(db, items);
+    const units = await this.units.projectUnits(db, projectId, items);
+    const mine = new Map<string, number>();
+    for (const pkId of new Set([...need.values()].flatMap((m) => [...m.keys()]))) for (const r of await this.units.reservationsOf(db, { module: 'site', type: 'work-package', id: pkId })) mine.set(r.unitId, (mine.get(r.unitId) ?? 0) + r.qty);
+    const rules = await this.rulesOf(db, projectId, workItemId);
+    const le = await db.selectFrom('core_legal_entities').select('country').where('id', '=', toBin(p.legalEntityId)).executeTakeFirst() as Row | undefined;
+    const today = localDay((le?.country ?? null) as string | null);
+    return { items: items.map((item) => {
+      const f = facts.get(item);
+      const pks = [...need.get(item)!.values()].sort((a, b) => a.start.localeCompare(b.start) || a.code.localeCompare(b.code));
+      const mineU = units.filter((u) => u.itemId === item);
+      const free = mineU.reduce((t, u) => t + u.free + (mine.get(u.id) ?? 0), 0);
+      const drumLength = mineU.length ? Math.max(...mineU.map((u) => u.nominal)) : rules.longestDrum;
+      const s = shortage(pks, free, drumLength, f?.leadDays ?? 0, today);
+      const request = s.missing > 0 ? { legalEntityId: p.legalEntityId, projectId, neededOn: s.needBy, note: `Cable shortage: ${pks.filter((x) => s.red.includes(x.id)).map((x) => x.code).join(', ')}`,
+        lines: [{ itemId: item, description: f ? `${f.code} · ${f.name}` : item, unit: f?.unit ?? 'm', qty: s.drums * drumLength }] } : null;
+      return { itemId: item, code: f?.code ?? null, name: f?.name ?? null, unit: f?.unit ?? 'm', leadDays: f?.leadDays ?? null, need: pks.reduce((t, x) => t + x.length, 0), free, drumLength, ...s,
+        packages: pks.map((x) => ({ ...x, red: s.red.includes(x.id) })), request };
+    }) };
   }
 }

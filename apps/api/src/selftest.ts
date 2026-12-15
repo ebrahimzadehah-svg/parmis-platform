@@ -6742,6 +6742,37 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
         && failed === 'cable-steps' && pass.result === 'pass' && pass.ncr === null && sent === 'ok'
         && [cPul, cTrm, cIns].every((x) => prog.done.includes(x)) && prog.test?.result === 'pass' && hist.length === 2 && hist[1]!.result === 'fail',
       JSON.stringify({ noRule, notCut, noSteps, early, lowV, fail, failed, pass, sent, prog, hist: hist.map((h) => [h.result, h.lowest]) }));
+
+    /* WF-3e (§9.3, E13): a second size kept on one drum of 100 m with a lead time of 21 days; two cables (cut 86 and 65 m)
+       in a package starting four weeks on: 151 needed against 100 free is 51 short, one drum of 100 m, needed 21 days
+       before the start; the draft requisition names the item and the date. The power cables (K1, K2, K4 of 423, 333,
+       263 m) are covered by the drums they reserve */
+    const addD = (d: string, k: number) => new Date(Date.parse(`${d}T00:00:00Z`) + k * 86_400_000).toISOString().slice(0, 10);
+    const { id: cab2 } = await invS.saveItem(ctxOf(admin), null, { code: 'CAB-3X25', name: 'Cable 3x25', unit: 'm', unitTracked: true, reorder: { dailyUse: 1, leadDays: 21, safetyDays: 0 } } as never);
+    const rc2 = await invS.createDocument(ctxOf(admin), { warehouseId: whP, kind: 'receipt', docDate: T, reason: 'Cable drum', lines: [{ itemId: cab2, qty: 100, unitCost: 5, units: { in: [{ serial: 'DRUM-C', qty: 100 }] } }] });
+    await invS.post(ctxOf(admin), rc2.id, (await invS.document(ctxOf(admin), rc2.id)).document.version);
+    const w6 = uuidv7();
+    await site.saveItems(ctxOf(sm), pA, { items: [
+      { id: w1, number: 'C-100', title: 'Cable pulling, unit 100', unit: 'm', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w2, number: 'C-200', title: 'Cable pulling, unit 200', unit: 'm', quantity: null, activityId: aWork, weight: 1, unitId: null, active: true },
+      { id: w3, number: 'C-300', title: 'Cable pulling by tag', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w4, number: 'C-400', title: 'Tray and pulling by tag', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w5, number: 'C-500', title: 'Power cables', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w6, number: 'C-600', title: 'Feeder cables', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+    ] } as never);
+    await site.saveComponents(ctxOf(sm), pA, w6, { trackedBy: 'tag', components: [] });
+    await cabS.importSchedule(ctxOf(to), pA, { workItemId: w6, rows: [{ tag: 'L1', size: 'CAB-3X25', design: 80 }, { tag: 'L2', size: 'CAB-3X25', design: 60 }] });
+    const start16 = addD(T, 28);
+    const p16 = await wf.createPackage(ctxOf(to), pA, { title: 'Feeders', crewId: crew.id, weekStart: start16 });
+    await wf.setScope(ctxOf(to), p16.id, { cells: ['L1', 'L2'].map((k) => ({ workItemId: w6, componentId: null, placeKey: k })), expectedVersion: 1 });
+    const sh6 = (await cabS.shortage(ctxOf(to), pA, w6)).items;
+    const sh5 = (await cabS.shortage(ctxOf(to), pA, w5)).items;
+    const s6 = sh6[0];
+    record('work fronts (WF-3e, 9.3, E13): feeders L1, L2 (cut 86 + 65 = 151 m) against one free drum of 100 m are 51 m short, one drum of 100 m, needed by 21 days (the item\'s lead time) before the package starts, not late; the package is red and a draft requisition names the item, 100 m and that date; the power cables are covered by their reserved drums',
+      sh6.length === 1 && !!s6 && s6.need === 151 && s6.free === 100 && s6.missing === 51 && s6.drums === 1 && s6.drumLength === 100 && s6.leadDays === 21 && s6.needBy === addD(start16, -21) && s6.late === false
+        && s6.packages.length === 1 && s6.packages[0]!.red && s6.request?.neededOn === s6.needBy && s6.request?.lines[0]?.itemId === cab2 && s6.request?.lines[0]?.qty === 100
+        && sh5.length === 1 && sh5[0]!.missing === 0 && sh5[0]!.request === null && sh5[0]!.need === 423 + 333 + 263,
+      JSON.stringify({ sh6, sh5 }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

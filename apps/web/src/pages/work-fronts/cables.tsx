@@ -4,7 +4,7 @@
    free drums of the project's stores, each drum a bar of its cuts and what is left, prepared by one person and approved
    by another, which reserves the length on each drum. The server decides every rule (@pax/domain cable-cutting.ts). */
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Cable, CheckCircle2, ClipboardPaste, Gauge, Scissors } from 'lucide-react';
+import { AlertTriangle, Cable, CalendarClock, CheckCircle2, ClipboardPaste, Gauge, Scissors } from 'lucide-react';
 import { Badge, Button, cn, EmptyState, Panel } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
@@ -73,6 +73,7 @@ export function CablesPage({ projectId }: { projectId: string }) {
               <p className="text-sm" data-diff>{c.revisions[0].docRef ? <bdi dir="ltr">{c.revisions[0].docRef} · </bdi> : null}{fill(W.diffSummary, { a: fmt.num(c.revisions[0].diff?.added.length ?? 0), r: fmt.num(c.revisions[0].diff?.removed.length ?? 0), c: fmt.num(c.revisions[0].diff?.changed.length ?? 0) })}</p>
               {c.revisions[0].warnings.length > 0 && <p className="mt-1 text-xs text-warning" data-warnings>{fill(W.warningsN, { n: fmt.num(c.revisions[0].warnings.length) })}: {c.revisions[0].warnings.slice(0, 6).map((x) => `${x.tag} ${(W.scheduleCodes as Record<string, string>)[x.code] ?? x.code}`).join('، ')}</p>}
             </Panel>}
+            <ShortagePanel projectId={projectId} workItemId={w} />
             {(c.steps?.length ?? 0) > 0 && <TestSettings projectId={projectId} workItemId={w} c={c} />}
             <Panel flush title={fill(W.cablesN, { n: fmt.num(c.items.filter((x) => x.active).length) })} className="mt-4">
               {c.items.length === 0 ? <EmptyState icon={<Cable className="size-5" />} title={W.noCables} /> : (
@@ -248,5 +249,35 @@ function NcrDialog({ projectId, proposal, onClose }: { projectId: string; propos
       onSubmit={async () => { await api('POST', `/quality/projects/${projectId}/ncrs`, { body: { ...proposal, title: title.trim() } }); toast(W.ncrRaised, 'success'); invalidate('quality'); invalidate('workfronts'); }}>
       <TextField label={W.ncrSubject} value={title} onChange={setTitle} maxLength={300} />
     </FormDialog>
+  );
+}
+
+interface ShortageItem { itemId: string; code: string | null; unit: string; leadDays: number | null; need: number; free: number; drumLength: number; missing: number; drums: number; needBy: string | null; late: boolean; packages: { id: string; code: string; start: string; length: number; red: boolean }[]; request: { legalEntityId: string; projectId: string; neededOn: string | null; note: string; lines: { itemId: string; description: string; unit: string; qty: number }[] } | null }
+/* §9.3 (E13): the shortage of each size against the free stock, the date it is needed by and a draft requisition */
+function ShortagePanel({ projectId, workItemId }: { projectId: string; workItemId: string }) {
+  const { t, fmt } = useT();
+  const W = t.wf;
+  const toast = useToast();
+  const r = useResource((signal) => api<{ items: ShortageItem[] }>('GET', `/site/projects/${projectId}/cables/shortage?workItemId=${workItemId}`, { signal, quiet: true }).catch(() => null), [projectId, workItemId], ['workfronts']);
+  const items = r.data?.items ?? [];
+  if (!items.length) return null;
+  const short = items.filter((x) => x.missing > 0);
+  return (
+    <Panel title={W.shortage} className="mt-4">
+      <div className="grid gap-2" data-shortage>
+        <p className="text-2xs text-fg-2">{W.shortageHelp}</p>
+        {short.length === 0 && <p className="text-sm text-success" data-no-shortage>{W.noShortage}</p>}
+        {short.map((x) => (
+          <div key={x.itemId} className="grid gap-1 rounded-lg border border-danger/40 p-2" data-short={x.code ?? x.itemId}>
+            <p className="text-sm font-medium">{fill(W.shortageLine, { s: x.code ?? '—', need: fmt.qty(x.need), free: fmt.qty(x.free), m: fmt.qty(x.missing), d: fmt.num(x.drums), l: fmt.qty(x.drumLength) })}</p>
+            {x.needBy && <p className={cn('flex items-center gap-1 text-xs', x.late ? 'text-danger' : 'text-fg-2')} data-need-by={x.needBy} data-late={x.late ? '1' : '0'}><CalendarClock className="size-3.5" />{fill(x.late ? W.needByLate : W.needBy, { d: fmt.date(x.needBy) })}{x.leadDays === null ? ` · ${W.noLead}` : ''}</p>}
+            <p className="flex flex-wrap gap-1 text-xs">{x.packages.map((p) => <span key={p.id} data-pkg={p.code} data-red={p.red ? '1' : '0'}><Badge tone={p.red ? 'danger' : 'success'}>{p.code} · {fmt.qty(p.length)}</Badge></span>)}</p>
+            {x.request && <div><Button size="sm" variant="secondary" onClick={async () => {
+              try { await api('POST', '/procurement/requisitions', { body: { ...x.request, note: `${W.shortage}: ${x.packages.filter((p) => p.red).map((p) => p.code).join(', ')}` } }); toast(W.requestDrafted, 'success'); invalidate('procurement'); }
+              catch (e) { toast(errorText(t, e), 'danger'); }
+            }} data-draft-request>{W.draftRequest}</Button></div>}
+          </div>))}
+      </div>
+    </Panel>
   );
 }

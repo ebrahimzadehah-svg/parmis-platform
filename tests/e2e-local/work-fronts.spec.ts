@@ -357,3 +357,24 @@ test('WF-3d §6.7, §9.5 (E9, E10): the project sets the insulation acceptance; 
   await expect(page.getByText('Passed: lowest 100 MΩ')).toBeVisible();
   await expect(page.locator('[data-cable="K1"] [data-test-result="pass"]')).toBeVisible();
 });
+
+test('WF-3e §9.3 (E13): 4,450 m needed against 3,900 m free shows 550 m short (one drum), needed 21 days before the fourth package starts; the three earlier packages are served; a draft requisition is made', async ({ page, request, baseURL }) => {
+  await page.goto(`/?lang=en#/p/${P1}?tab=fronts`);
+  await page.locator('[data-cables-link]').click();
+  await page.locator('[data-paste]').fill('K1\tMCC-1\tP-101\tCAB4X16\tT1\t410');
+  await page.locator('[data-import-go]').click();
+  const sh = page.locator('[data-short="CAB4X16"]');
+  await expect(sh).toContainText('CAB4X16: 4,450 needed, 3,900 free — 550 short (1 drums of 1,000)');
+  const d = new Date(); d.setDate(d.getDate() + 30 - 21);
+  const needBy = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  await expect(sh.locator('[data-need-by]')).toHaveAttribute('data-need-by', needBy);
+  await expect(sh.locator('[data-need-by]')).toHaveAttribute('data-late', '0');
+  await expect(sh.locator('[data-red="1"]')).toHaveCount(1);
+  await expect(sh.locator('[data-pkg="WF-0014"]')).toHaveAttribute('data-red', '1');
+  await sh.locator('[data-draft-request]').click();
+  await expect(page.getByText('Requisition drafted: complete it in procurement')).toBeVisible();
+  /* kept by procurement as a draft of the one who asked */
+  const reqs = (await (await request.get(api(baseURL, '/procurement/requisitions'))).json()).items.filter((r: { note: string | null }) => r.note?.includes('WF-0014'));
+  expect(reqs).toHaveLength(1);
+  expect(reqs[0]).toMatchObject({ neededOn: needBy, state: 'draft', lines: [{ itemId: 'it-cab', qty: 1000, unit: 'm' }] });
+});

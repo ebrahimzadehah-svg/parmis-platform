@@ -37,6 +37,8 @@ export class WorkFrontsController {
   async cableSettings(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ workItemId: uuid, testComponentId: uuid.nullable(), insulationMin: z.number().positive().max(1e7).nullable(), testVoltage: z.number().int().positive().max(100_000).nullable(), source: text(200).nullable().optional() }))) b: Parameters<CablesService['saveSettings']>[2]) { await this.cab.saveSettings(ctx, id, b); }
   @Post('cables/:id/tests') @Authenticated() @HttpCode(201)
   recordTest(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ voltage: z.number().positive().max(100_000), readings: z.array(z.number().min(0).max(1e9)).min(1).max(60), instrument: text(120).nullable().optional(), note: text(500).nullable().optional() }))) b: Parameters<CablesService['recordTest']>[2]) { return this.cab.recordTest(ctx, id, b); }
+  @Get('projects/:id/cables/shortage') @Authenticated()
+  cableShortage(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Query(new ZodPipe(z.strictObject({ workItemId: uuid }))) q: { workItemId: string }) { return this.cab.shortage(ctx, id, q.workItemId); }
   @Get('cables/:id/tests') @Authenticated()
   cableTests(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.cab.tests(ctx, id); }
   @Get('work-packages/:id/cut-plan') @Authenticated()

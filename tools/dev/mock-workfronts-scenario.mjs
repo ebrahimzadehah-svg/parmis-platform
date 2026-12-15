@@ -138,6 +138,11 @@ export function workFrontsRoutes() {
       if (v.issue) return problem(422, v.issue === 'voltage' ? 'test-voltage' : 'test-readings', v.issue);
       const result = v.pass ? 'pass' : 'fail'; S.cableTests[c.tag] = { result, lowest: v.lowest, limit: st.rule.minMOhm, voltage: b.voltage, on: today() };
       return [201, { id: nid('ct'), result, lowest: v.lowest, limit: st.rule.minMOhm, ncr: v.pass ? null : { workItemId: 'wi-3', componentId: st.testComponentId, tags: [c.tag], source: 'site', severity: 'major', title: `Insulation test failed: ${c.tag}`, requirement: st.source } }]; }],
+    /* WF-3e (§9.3): four packages of 4×16 need 4,450 m against 3,900 m free; drums of 1,000 m; the item's lead time 21 days */
+    ['GET', /^\/site\/projects\/[^/]+\/cables\/shortage\?/, () => { const pks = [['WF-0011', 9, 1200], ['WF-0012', 16, 1100], ['WF-0013', 23, 1050], ['WF-0014', 30, 1100]].map(([code, d, length]) => ({ id: `pk-${code}`, code, start: addDays(today(), d), length }));
+      const sh = dom.shortage(pks, 3900, 1000, 21, today());
+      return [200, { items: [{ itemId: 'it-cab', code: 'CAB4X16', name: 'Cable 4x16', unit: 'm', leadDays: 21, need: 4450, free: 3900, drumLength: 1000, ...sh, packages: pks.map((x) => ({ ...x, red: sh.red.includes(x.id) })),
+        request: sh.missing > 0 ? { legalEntityId: 'le-1', projectId: P1, neededOn: sh.needBy, note: 'shortage', lines: [{ itemId: 'it-cab', description: 'CAB4X16 · Cable 4x16', unit: 'm', qty: sh.drums * 1000 }] } : null }] }]; }],
     ['POST', /^\/quality\/projects\/[^/]+\/ncrs$/, (u, raw) => { const b = body(raw); S.ncrs.push(b); return [201, { id: nid('ncr') }]; }],
     ['GET', /^\/__e2e\/wf\/ncrs$/, () => [200, S.ncrs]],
     /* test fixture: a cable cut with some steps done (as approved daily reports would give them) */
