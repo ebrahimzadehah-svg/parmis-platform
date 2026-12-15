@@ -344,10 +344,10 @@ test('WF-3d §6.7, §9.5 (E9, E10): the project sets the insulation acceptance; 
   await expect(dlg).toContainText('Failed test of K1: raise a nonconformity?');
   await dlg.getByRole('button', { name: 'Raise the nonconformity' }).click();
   await expect(page.getByText('Nonconformity raised')).toBeVisible();
-  const ncrs = await (await request.get(api(baseURL, '/__e2e/wf/ncrs'))).json();
-  expect(ncrs).toHaveLength(1);
-  expect(ncrs[0]).toMatchObject({ componentId: 'st-ins', tags: ['K1'], severity: 'major', source: 'site', requirement: 'Project spec E-001 §7' });
-  expect(ncrs[0].title).toContain('Insulation test K1: Failed: lowest 80 MΩ');
+  /* the quality mock keeps the nonconformity raised */
+  const ncr = await (await request.get(api(baseURL, '/__mock/q-last-ncr'))).json();
+  expect(ncr).toMatchObject({ componentId: 'st-ins', tags: ['K1'], severity: 'major', source: 'site', requirement: 'Project spec E-001 §7' });
+  expect(ncr.title).toContain('Insulation test K1: Failed: lowest 80 MΩ');
   await expect(page.locator('[data-cable="K1"] [data-test-result="fail"]')).toBeVisible();
   /* after the repair, at the limit it passes */
   await page.locator('[data-test="K1"]').click();

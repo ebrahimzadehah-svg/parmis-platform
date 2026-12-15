@@ -66,7 +66,9 @@ test('a drawing from registration to usable for construction, through review, tr
   await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
   await expect(page.locator('[data-eng-transmittal="draft"]')).toBeVisible();
   await page.locator('[data-send]').click();
-  await page.getByRole('dialog').getByLabel('Sent on').fill('2026-12-01');
+  /* sent yesterday, so the 14 days to answer have not run out whatever day the test runs (a fixed date aged into overdue) */
+  const y = new Date(Date.now() - 86_400_000);
+  await page.getByRole('dialog').getByLabel('Sent on').fill(`${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, '0')}-${String(y.getDate()).padStart(2, '0')}`);
   await page.getByRole('dialog').getByRole('button', { name: 'Send' }).click();
   await expect(page.locator('[data-eng-transmittal="A-TR-0002"]')).toBeVisible();
   await expect(page.locator('[data-tr-state="sent"]')).toBeVisible();

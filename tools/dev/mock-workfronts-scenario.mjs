@@ -24,7 +24,7 @@ function fresh() {
       { id: 'wp-2', projectId: P1, code: 'WF-0002', title: 'سینی‌کشی ردیف ۳', discipline: 'electrical', crewId: 'cr-1', weekStart: today(), status: 'released', suspended: false, suspendedReason: null, atRisk: false, estMh: 60, rev: 2, version: 3, riskRequestedBy: null, riskReason: null, cells: [cell('T3')] },
     ],
     /* WF-1c (§9.7): five packages released for the week before last; four closed complete in it, one with "materials" */
-    norms: [], cables: [], revisions: [], cutPlans: [], cutDone: [], cableSettings: null, cableDone: {}, cableTests: {}, ncrs: [],
+    norms: [], cables: [], revisions: [], cutPlans: [], cutDone: [], cableSettings: null, cableDone: {}, cableTests: {},
     past: ['a', 'b', 'c', 'd', 'e'].map((x, i) => ({ id: `wp-past-${x}`, weekStart: addDays(today(), -14), closedOn: addDays(today(), -12), complete: i < 4, missReason: i < 4 ? null : 'materials' })),
     constraints: [{ id: 'k-1', packageId: 'wp-1', kind: 'scaffold', title: 'داربست مسیر ۵', source: 'manual', mandatory: true, alwaysBlocking: false, state: 'manual-unconfirmed', evidence: null, validUntil: null, cells: [`${W1}|-|C7`, `${W1}|-|C15`], version: 1 }],
   };
@@ -143,8 +143,6 @@ export function workFrontsRoutes() {
       const sh = dom.shortage(pks, 3900, 1000, 21, today());
       return [200, { items: [{ itemId: 'it-cab', code: 'CAB4X16', name: 'Cable 4x16', unit: 'm', leadDays: 21, need: 4450, free: 3900, drumLength: 1000, ...sh, packages: pks.map((x) => ({ ...x, red: sh.red.includes(x.id) })),
         request: sh.missing > 0 ? { legalEntityId: 'le-1', projectId: P1, neededOn: sh.needBy, note: 'shortage', lines: [{ itemId: 'it-cab', description: 'CAB4X16 · Cable 4x16', unit: 'm', qty: sh.drums * 1000 }] } : null }] }]; }],
-    ['POST', /^\/quality\/projects\/[^/]+\/ncrs$/, (u, raw) => { const b = body(raw); S.ncrs.push(b); return [201, { id: nid('ncr') }]; }],
-    ['GET', /^\/__e2e\/wf\/ncrs$/, () => [200, S.ncrs]],
     /* test fixture: a cable cut with some steps done (as approved daily reports would give them) */
     ['POST', /^\/__e2e\/wf\/cable-steps$/, (u, raw) => { const b = body(raw); const c = S.cables.find((x) => x.tag === b.tag); c.state = 'cut'; S.cableDone[b.tag] = b.done; return [204, null]; }],
     ['GET', /^\/site\/work-packages\/wp-2\/cut-plan$/, () => { const cuts = [413, 333, 293, 263, 183].map((cut, i) => ({ tag: `K${i + 1}`, size: 'CAB4X16', cut }));
