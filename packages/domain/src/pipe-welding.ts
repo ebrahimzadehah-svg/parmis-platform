@@ -103,14 +103,19 @@ export function ndtSelect(lot: string, pct: number, eligible: readonly string[],
   const random = records.filter((r) => r.reason === 'random').length;
   if (records.some((r) => r.reason === 'tracer' && r.result === 'reject') && rule.escalateAll) {
     for (const t of free()) take(t, 'full');
-    return { quota, picks, escalated: true };
+    return { quota, picks, escalated: true, shortfall: [] as { for: string; missing: number }[] };
   }
   for (const t of free().slice(0, Math.max(0, quota - random))) take(t, 'random');
+  /* AUD-RD #17: a lot too small for the follow-up the rule wants is an exception for review, never silent compliance */
+  const shortfall: { for: string; missing: number }[] = [];
   for (const r of records.filter((x) => x.reason === 'random' && x.result === 'reject')) {
     const have = records.filter((x) => x.reason === 'tracer' && x.for === r.tag).length;
-    for (const t of free().slice(0, Math.max(0, rule.extra - have))) take(t, 'tracer', r.tag);
+    const want = Math.max(0, rule.extra - have);
+    const got = free().slice(0, want);
+    for (const t of got) take(t, 'tracer', r.tag);
+    if (got.length < want) shortfall.push({ for: r.tag, missing: want - got.length });
   }
-  return { quota, picks, escalated: false };
+  return { quota, picks, escalated: false, shortfall };
 }
 
 /** §4.2: a welder's repair rate: welds rejected ÷ welds examined (by count); above the project's limit a warning */
@@ -167,4 +172,20 @@ export function firstPassYield(results: readonly { tag: string; result: 'accept'
   for (const r of results) if (!first.has(r.tag)) first.set(r.tag, r.result);
   if (!first.size) return null;
   return Math.round(([...first.values()].filter((x) => x === 'accept').length / first.size) * 10_000) / 100;
+}
+
+/** AUD-RD #17: the coverage of a lot, three figures never mixed: the welds examined of the population, the required
+    examinations done, and those accepted at their first examination (unique welds; a re-examination adds nothing) */
+export function ndtCoverage(population: number, records: readonly { tag: string; reason: NdtReason | 'repair'; result: 'accept' | 'reject' | null }[]) {
+  const req = records.filter((r) => r.reason !== 'repair');
+  const examined = new Set(req.filter((r) => r.result).map((r) => r.tag));
+  const firstResult = new Map<string, 'accept' | 'reject'>();
+  for (const r of req) if (r.result && !firstResult.has(r.tag)) firstResult.set(r.tag, r.result);
+  const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 10_000) / 100 : null);
+  return {
+    coverage: pct(examined.size, population),
+    completion: pct(req.filter((r) => r.result).length, req.length),
+    firstAcceptance: pct([...firstResult.values()].filter((x) => x === 'accept').length, firstResult.size),
+    required: req.length, examined: examined.size,
+  };
 }

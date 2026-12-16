@@ -499,6 +499,8 @@ test('WF-4b (WORK-FRONTS-WF4.md §4, §7.3; E19, E20): 4 welds of W-07 at 10 % �
   await dlg.getByLabel('Report number').fill('RT-003');
   await dlg.getByRole('button', { name: 'Result' }).click();
   await expect(page.getByText('Rejected: 1 more welds called')).toBeVisible();
+  /* AUD-RD #17: 2 of 4 welds examined (50 %), 2 of 4 required examinations done (50 %), none accepted at the first (0 %) */
+  await expect(lot.locator('[data-cover]')).toHaveAttribute('data-cover', '50|50|0');
   await expect(lot.locator('[data-ndt-reason="full"]')).toHaveCount(1);
   /* the repair is re-examined and accepted: the weld is welded again */
   await page.locator(`[data-repaired="${picked}"]`).click();

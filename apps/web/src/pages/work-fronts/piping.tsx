@@ -242,7 +242,7 @@ function RecordDialog({ weld, s, onClose }: { weld: Weld; s: Setup; onClose: () 
 }
 
 interface NdtRec { id: string; tag: string; reason: string; for: string | null; result: string | null; reportRef: string | null; testedOn: string | null; replacedFrom: string | null; replaceReason: string | null }
-interface Ndt { lots: { lot: string; cls: string; stamp: string; kind: string; pct: number; eligible: number; quota: number; records: NdtRec[] }[]; repair: { stamp: string; tested: number; rejected: number; rate: number; warn: boolean }[]; repairLimit: number; firstPassYield?: number | null; can: { plan: boolean; report: boolean } }
+interface Ndt { lots: { lot: string; cls: string; stamp: string; kind: string; pct: number; eligible: number; quota: number; records: NdtRec[]; cover?: { coverage: number | null; completion: number | null; firstAcceptance: number | null }; shortfall?: { for: string; missing: number }[] }[]; repair: { stamp: string; tested: number; rejected: number; rate: number; warn: boolean }[]; repairLimit: number; firstPassYield?: number | null; can: { plan: boolean; report: boolean } }
 /* §4 (E19, E20): the welds chosen for examination in each lot (class, root welder, kind), their results; a reject calls
    its follow-up by itself; a repaired weld asks for its re-examination; a choice is replaced only with a reason */
 function NdtPanel({ projectId, workItemId, welds }: { projectId: string; workItemId: string; welds: Weld[] }) {
@@ -262,6 +262,8 @@ function NdtPanel({ projectId, workItemId, welds }: { projectId: string; workIte
         {n.lots.map((l) => (
           <div key={l.lot} className="grid gap-1" data-lot={l.lot}>
             <p className="text-sm font-medium"><bdi dir="ltr">{l.cls} · {l.stamp} · {l.kind}</bdi> · {fill(PW.lotLine, { e: fmt.num(l.eligible), p: fmt.qty(l.pct), q: fmt.num(l.quota) })}</p>
+            {l.cover && <p className="text-2xs text-fg-2" data-cover={`${l.cover.coverage ?? ''}|${l.cover.completion ?? ''}|${l.cover.firstAcceptance ?? ''}`}>{fill(PW.coverLine, { c: l.cover.coverage === null ? '—' : fmt.qty(l.cover.coverage), d: l.cover.completion === null ? '—' : fmt.qty(l.cover.completion), f: l.cover.firstAcceptance === null ? '—' : fmt.qty(l.cover.firstAcceptance) })}</p>}
+            {(l.shortfall?.length ?? 0) > 0 && <p className="text-xs text-danger" role="alert" data-shortfall>{l.shortfall!.map((x) => fill(PW.shortfall, { t: x.for, n: fmt.num(x.missing) })).join('، ')}</p>}
             <div className="flex flex-wrap gap-1">{l.records.map((x) => (
               <span key={x.id} className="inline-flex items-center gap-1 rounded-md border border-line px-1.5 py-0.5 text-xs" data-ndt-rec={x.tag} data-ndt-reason={x.reason} data-ndt-result={x.result ?? 'open'}>
                 <bdi dir="ltr">{x.tag}</bdi><span className="text-fg-2">{(PW.reasons as Record<string, string>)[x.reason] ?? x.reason}{x.reason === 'repair' && x.for ? ` ${x.for}` : ''}</span>

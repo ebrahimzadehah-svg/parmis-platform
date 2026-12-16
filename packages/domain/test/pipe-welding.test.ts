@@ -139,3 +139,20 @@ describe('AUD-RD #13 arc energy and first-pass yield', async () => {
     expect(firstPassYield([])).toBeNull();
   });
 });
+
+describe('AUD-RD #17 coverage and shortfall', async () => {
+  const { ndtCoverage, ndtSelect } = await import('../src/pipe-welding');
+  it('population 100, 20 required, 18 examined (16 accepted, 2 rejected): coverage 18 %, completion 90 %, first acceptance 88.89 %; two more obligations: 81.82 %; a retest adds no coverage', () => {
+    const rec = [...Array.from({ length: 16 }, (_, i) => ({ tag: `A${i}`, reason: 'random' as const, result: 'accept' as const })), { tag: 'R1', reason: 'random' as const, result: 'reject' as const }, { tag: 'R2', reason: 'random' as const, result: 'reject' as const }, { tag: 'P1', reason: 'random' as const, result: null }, { tag: 'P2', reason: 'random' as const, result: null }];
+    expect(ndtCoverage(100, rec)).toMatchObject({ coverage: 18, completion: 90, firstAcceptance: 88.89, required: 20, examined: 18 });
+    const more = [...rec, { tag: 'T1', reason: 'tracer' as const, result: null }, { tag: 'T2', reason: 'tracer' as const, result: null }];
+    expect(ndtCoverage(100, more).completion).toBe(81.82);
+    expect(ndtCoverage(100, [...rec, { tag: 'R1', reason: 'repair', result: 'accept' }]).coverage).toBe(18);
+    expect(ndtCoverage(0, []).coverage).toBeNull();
+  });
+  it('a lot too small for the two tracers a reject calls is an exception, never silent', () => {
+    const r = ndtSelect('L', 10, ['W1', 'W2'], [{ tag: 'W1', reason: 'random', result: 'reject' }]);
+    expect(r.picks.map((p) => p.tag)).toEqual(['W2']);
+    expect(r.shortfall).toEqual([{ for: 'W1', missing: 1 }]);
+  });
+});

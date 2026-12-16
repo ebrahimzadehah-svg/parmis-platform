@@ -8,7 +8,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { checkWeldList, diameterInches, diffWelds, localDay, ndtSelect, arcEnergy, firstPassYield, packReadiness, pressureVerdict, qualCheck, repairRate, type NdtRecord, type WelderFacts, type WeldRow } from '@pax/domain';
+import { checkWeldList, diameterInches, diffWelds, localDay, ndtSelect, ndtCoverage, arcEnergy, firstPassYield, packReadiness, pressureVerdict, qualCheck, repairRate, type NdtRecord, type WelderFacts, type WeldRow } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -330,6 +330,9 @@ export class WeldingService {
     return {
       lots: [...lots.values()].sort((a, b) => a.lot.localeCompare(b.lot)).map((l) => ({ lot: l.lot, cls: l.cls, stamp: l.stamp, kind: l.kind, pct: l.pct, eligible: l.welds.length,
         quota: l.pct > 0 && l.welds.length ? Math.max(1, Math.ceil(l.welds.length * l.pct / 100 - 1e-9)) : 0,
+        /* AUD-RD #17: three coverage figures, and the follow-up a too-small lot cannot give (an exception for review) */
+        cover: ndtCoverage(l.welds.length, recs.filter((r) => r.lot === l.lot).map((r) => ({ tag: r.tag as string, reason: r.reason as 'random', result: (r.result ?? null) as 'accept' | 'reject' | null }))),
+        shortfall: ndtSelect(l.lot, l.pct, l.welds.map((w) => w.tag as string), recs.filter((r) => r.lot === l.lot && r.reason !== 'repair').map((r) => ({ tag: r.tag as string, reason: r.reason as 'random', for: (r.for_tag ?? null) as string | null, result: (r.result ?? null) as 'accept' | 'reject' | null })), st.ndt).shortfall,
         records: recs.filter((r) => r.lot === l.lot).map((r) => ({ id: fromBin(r.id), tag: r.tag as string, reason: r.reason as string, for: (r.for_tag ?? null) as string | null, result: (r.result ?? null) as string | null, reportRef: (r.report_ref ?? null) as string | null, testedOn: day(r.tested_on), replacedFrom: (r.replaced_from ?? null) as string | null, replaceReason: (r.replace_reason ?? null) as string | null })) })),
       repair: repairRate(results, st.repairLimit), rule: st.ndt, repairLimit: st.repairLimit,
       /* AUD-RD #13: first-pass yield by unique welds (their first examination) */

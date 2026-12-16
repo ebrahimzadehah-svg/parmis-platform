@@ -6964,7 +6964,8 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
       sel1.added.filter((x) => x.lot === 'A1|W-07|BW').length === 3 && shortWhy === 'required' && otherLot === 'not-in-lot' && sub.tag === spare && lot7.records.some((r) => r.replacedFrom && r.tag === spare)
         && rej.added.map((x) => x.reason).join() === 'tracer,tracer' && rej.added.every((x) => x.for === n2!.tag) && againN === 'ndt-done'
         && esc.added.length === 19 && esc.added.every((x) => x.reason === 'full') && rep.repair === 1 && repTwice === 'ndt-pending' && after2.state === 'welded'
-        && rr.tested === 3 && rr.rejected === 2 && rr.rate === 66.67 && rr.warn && view.firstPassYield !== null,
+        && rr.tested === 3 && rr.rejected === 2 && rr.rate === 66.67 && rr.warn && view.firstPassYield !== null
+        && (() => { const c = view.lots.find((l) => l.lot === 'A1|W-07|BW')!; return c.cover.required === 24 && c.cover.examined === 3 && c.shortfall.length === 0; })(),
       JSON.stringify({ sel1: sel1.added.length, shortWhy, otherLot, sub, rej: rej.added, againN, esc: esc.added.length, rep, repTwice, after2: after2.state, rr }));
 
     /* WF-4c (WORK-FRONTS-WF4.md §5, §7.4; E21, E22): a second piping work on line A1-1003 (class A1, 15 bar); a pack of
