@@ -1,7 +1,8 @@
 /* A letter on STAGING (ADR-094 COR-1; ADR-051 gate 3), on the real server, by three synthetic people of demo-epc
    (set up by "api-staging.sh demo ecosystem-correspondence"):
      - the operations manager writes it in the composer and sends it for signature;
-     - the administrator, a signatory allowed to bind the company, signs it: number on the register and the frozen PDF;
+     - the synthetic managing director, a signatory allowed to bind the company (not the administrator: that role needs
+       two-step sign-in), signs it: number on the register and the frozen PDF;
      - quality control, who keeps the secretariat, records its dispatch by registered post.
    The writer cannot sign; the signed PDF is real text with embedded fonts, the signature and the stamp, and comes back
    with the same fingerprint. Each run leaves one sent "E2E …" letter. */
@@ -13,7 +14,7 @@ test.describe.configure({ mode: 'serial' });
 test.setTimeout(600_000);
 
 const OPS = 'demo-epc.ops@example.invalid';
-const ADMIN = 'demo-epc.admin@example.invalid';
+const MD = 'demo-epc.md@example.invalid';
 const QC = 'demo-epc.qc@example.invalid';
 
 test('a letter on the real server: written in the composer, signed by the signatory (number and frozen PDF), dispatched by the secretariat', async ({ browser }) => {
@@ -44,7 +45,7 @@ test('a letter on the real server: written in the composer, signed by the signat
   await expect(ops.locator('[data-pdf-page="1"]')).toBeVisible({ timeout: 60_000 });
 
   /* the signatory signs: number on the shared outgoing register, frozen PDF */
-  const admin = await signedIn(browser, ADMIN);
+  const admin = await signedIn(browser, MD);
   await admin.goto(`/app/?lang=en#/correspondence/${id}`);
   await expect(admin.locator('[data-sign]')).toBeVisible({ timeout: 60_000 });
   await admin.locator('[data-sign]').click();

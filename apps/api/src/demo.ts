@@ -131,7 +131,7 @@ const PEOPLE = [
     }
     if (cmd === 'ecosystem-correspondence') {
       const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('demo app error', id, e), release: 'demo' });
-      try { await topUpEcosystemCorrespondence(app, database, mig); } finally { await app.close(); }
+      try { await topUpEcosystemCorrespondence(app, database, mig, ECOSYSTEM_CREDENTIALS); } finally { await app.close(); }
       return;
     }
     if (cmd === 'ecosystem-roles') {
