@@ -22,7 +22,7 @@ interface Progress { done: string[]; test: { result: 'pass' | 'fail'; lowest: nu
 interface Cables { items: CableRow[]; revisions: Revision[]; can: { plan: boolean; report?: boolean }; settings?: Settings; steps?: Step[]; progress?: Record<string, Progress> }
 type NcrProposal = { workItemId: string; componentId: string; tags: string[]; source: 'site'; severity: 'major'; title: string; requirement: string | null }
 interface DrumPlan { drumId: string; serial: string; tags: string[]; used: number; left: number; waste: boolean }
-interface Proposal { plan: { drums: DrumPlan[]; unplaced: string[]; opened: number; waste: number }; lengths: Record<string, number>; ids?: Record<string, string>; noSize: string[]; cut: string[] }
+interface Proposal { bound?: Record<string, number>; plan: { drums: DrumPlan[]; unplaced: string[]; opened: number; waste: number }; lengths: Record<string, number>; ids?: Record<string, string>; noSize: string[]; cut: string[] }
 interface Plans { items: { id: string; revision: number; state: string; plan: (Proposal['plan'] & { noSize?: string[] }) | null; preparedBy: string; approvedBy: string | null; version: number }[]; can: { plan: boolean }; me: string | null }
 
 /* a pasted row: tag, from, to, size, route, design length (tab or comma separated; a header row is skipped) */
@@ -118,7 +118,7 @@ export function CutPlanPanel({ packageId }: { packageId: string }) {
         onClick={() => act(() => api('POST', `/site/cut-plans/${latest.id}/approve`, { body: { expectedVersion: latest.version } }), W.planApproved)} data-approve-plan><CheckCircle2 className="size-3.5" />{fill(W.approvePlanN, { n: fmt.num(latest.revision) })}</Button>}
     </div> : undefined}>
       <div className="grid gap-2" data-cut-plan>
-        <p className="text-xs text-fg-2">{fill(W.planSummary, { d: fmt.num(p.plan.drums.length), o: fmt.num(p.plan.opened), w: fmt.qty(p.plan.waste) })}{approved ? ` · ${fill(W.approvedRev, { n: fmt.num(approved.revision) })}` : ''}</p>
+        <p className="text-xs text-fg-2">{fill(W.planSummary, { d: fmt.num(p.plan.drums.length), o: fmt.num(p.plan.opened), w: fmt.qty(p.plan.waste) })}{approved ? ` · ${fill(W.approvedRev, { n: fmt.num(approved.revision) })}` : ''}{p.bound && Object.keys(p.bound).length ? <span data-bound={Object.values(p.bound).reduce((t, x) => t + x, 0)}> · {fill(W.boundIs, { n: fmt.num(Object.values(p.bound).reduce((t, x) => t + x, 0)) })}</span> : null}</p>
         {p.plan.drums.map((d) => { const total = d.used + d.left; return (
           <div key={d.drumId} className="grid gap-1" data-drum={d.serial}>
             <div className="flex justify-between text-xs"><span className="flex items-center gap-2"><bdi dir="ltr" className="font-medium">{d.serial}</bdi>

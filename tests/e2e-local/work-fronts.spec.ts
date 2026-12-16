@@ -264,6 +264,9 @@ test('WF-3 §9.2: the package shows its cutting plan on two drums with no waste;
   const plan = page.locator('[data-cut-plan]');
   await expect(plan.locator('[data-drum]')).toHaveCount(2);
   await expect(plan).toContainText('2 drums, 2 new, 0 m waste');
+  /* AUD-RD #16: 1,485 m of cuts cannot go on fewer than both drums (1,000 + 600) */
+  await expect(plan.locator('[data-bound]')).toHaveAttribute('data-bound', '2');
+  await expect(plan).toContainText('at least 2 drums by any plan');
   await expect(plan.locator('[data-unplaced]')).toHaveCount(0);
   await page.locator('[data-save-plan]').click();
   await expect(page.locator('[data-approve-plan]')).toBeDisabled();

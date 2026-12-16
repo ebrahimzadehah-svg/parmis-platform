@@ -243,7 +243,8 @@ export function workFrontsRoutes() {
     ['POST', /^\/__e2e\/wf\/cable-steps$/, (u, raw) => { const b = body(raw); const c = S.cables.find((x) => x.tag === b.tag); c.state = 'cut'; S.cableDone[b.tag] = b.done; return [204, null]; }],
     ['GET', /^\/site\/work-packages\/wp-2\/cut-plan$/, () => { const cuts = [413, 333, 293, 263, 183].map((cut, i) => ({ tag: `K${i + 1}`, size: 'CAB4X16', cut }));
       const plan = dom.planCutting(cuts, [{ id: 'u-a', size: 'CAB4X16', left: 1000, opened: false }, { id: 'u-b', size: 'CAB4X16', left: 600, opened: false }]);
-      return [200, { plan: { ...plan, drums: plan.drums.map((d) => ({ ...d, serial: d.drumId === 'u-a' ? 'DR-A' : 'DR-B' })) }, lengths: Object.fromEntries(cuts.map((c) => [c.tag, c.cut])), ids: Object.fromEntries(cuts.map((c) => [c.tag, `cab-${c.tag.toLowerCase()}`])), noSize: [], cut: [] }]; }],
+      const bound = dom.drumsBound(cuts, [{ id: 'u-a', size: 'CAB4X16', left: 1000, opened: false }, { id: 'u-b', size: 'CAB4X16', left: 600, opened: false }]);
+      return [200, { bound, plan: { ...plan, drums: plan.drums.map((d) => ({ ...d, serial: d.drumId === 'u-a' ? 'DR-A' : 'DR-B' })) }, lengths: Object.fromEntries(cuts.map((c) => [c.tag, c.cut])), ids: Object.fromEntries(cuts.map((c) => [c.tag, `cab-${c.tag.toLowerCase()}`])), noSize: [], cut: [] }]; }],
     ['GET', /^\/site\/work-packages\/[^/]+\/cut-plan$/, () => [200, { plan: { drums: [], unplaced: [], opened: 0, waste: 0 }, lengths: {}, noSize: [], cut: [] }]],
     ['GET', /^\/site\/work-packages\/[^/]+\/cut-plans$/, () => [200, { items: S.cutPlans, can: { plan: true }, me: me() }]],
     ['POST', /^\/site\/work-packages\/[^/]+\/cut-plans$/, () => { const p = { id: nid('cp'), revision: S.cutPlans.length + 1, state: 'draft', plan: null, preparedBy: me(), approvedBy: null, version: 1 }; S.cutPlans.unshift(p); return [201, { id: p.id, revision: p.revision }]; }],

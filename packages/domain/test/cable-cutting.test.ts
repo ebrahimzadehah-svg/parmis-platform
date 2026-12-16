@@ -92,3 +92,35 @@ describe('the materials constraint from the shortage (WF-3e, §9.3)', () => {
     expect(shortageVerdict([]).state).toBe('green');
   });
 });
+
+describe('AUD-RD #16 golden cases (trim per cut, verifier, bound)', async () => {
+  const { planCutting, verifyPlan, drumsBound } = await import('../src/cable-cutting');
+  const cab = (tag: string, cut: number) => ({ tag, size: 'X', cut });
+  const two = [{ id: 'A', size: 'X', left: 100, opened: false }, { id: 'B', size: 'X', left: 100, opened: false }];
+  it('60, 50, 30, 20, 20 m with 1 m trim on two 100 m drums: A 60+30 (residual 8), B 50+20+20 (residual 7); 200 = 180 + 5 + 15', () => {
+    const cs = [cab('C01', 60), cab('C02', 50), cab('C03', 30), cab('C04', 20), cab('C05', 20)];
+    const p = planCutting(cs, two, 10, 1);
+    expect(p.drums.map((d) => [d.drumId, d.tags.join(), d.used, d.left])).toEqual([['A', 'C01,C03', 92, 8], ['B', 'C02,C04,C05', 93, 7]]);
+    expect(p.waste).toBe(15);
+    expect(verifyPlan(p, cs, two, 1)).toEqual([]);
+    expect(drumsBound(cs, two, 1)).toEqual({ X: 2 });
+  });
+  it('51, 51, 49, 49 on two 100 m drums: two drums, 51 + 49 each, no remnant', () => {
+    const cs = [cab('a', 51), cab('b', 51), cab('c', 49), cab('d', 49)];
+    const p = planCutting(cs, two, 10);
+    expect(p.unplaced).toEqual([]);
+    expect(p.drums.map((d) => d.left)).toEqual([0, 0]);
+  });
+  it('two 40 m remnants never make a 70 m cable', () => {
+    const p = planCutting([cab('L', 70)], [{ id: 'R1', size: 'X', left: 40, opened: true }, { id: 'R2', size: 'X', left: 40, opened: true }], 10);
+    expect(p.unplaced).toEqual(['L']);
+  });
+  it('the verifier finds a plan that overfills a drum, places a cable twice, crosses sizes or loses one', () => {
+    const cs = [cab('a', 60), cab('b', 50)];
+    const bad = { drums: [{ drumId: 'A', tags: ['a', 'b'], used: 110, left: -10, waste: false }, { drumId: 'B', tags: ['a'], used: 60, left: 40, waste: false }], unplaced: [], opened: 2, waste: 0 };
+    expect(verifyPlan(bad, cs, two)).toEqual(['over:A', 'twice:a']);
+    expect(verifyPlan({ drums: [], unplaced: [], opened: 0, waste: 0 }, cs, two)).toEqual(['lost:a', 'lost:b']);
+    expect(verifyPlan({ drums: [{ drumId: 'A', tags: ['a'], used: 60, left: 40, waste: false }], unplaced: ['b'], opened: 1, waste: 0 }, [cab('a', 60), { tag: 'b', size: 'Y', cut: 50 }], two)).toEqual([]);
+    expect(verifyPlan({ drums: [{ drumId: 'A', tags: ['b'], used: 50, left: 50, waste: false }], unplaced: [], opened: 1, waste: 0 }, [{ tag: 'b', size: 'Y', cut: 50 }], two)).toEqual(['size:b']);
+  });
+});

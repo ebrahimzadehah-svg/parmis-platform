@@ -6849,6 +6849,22 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
       !!m16 && m16.kind === 'materials' && m16.state === 'red' && JSON.stringify(m16.evidence).includes(`short:${addD(start16, -21)}`) && r16 === 'not-ready' && !!m14 && m14.state === 'green',
       JSON.stringify({ m16, m14: m14 && { state: m14.state, ev: m14.evidence }, r16 }));
 
+    /* AUD-RD #16: a plan is checked again when approved: a second drum of 200 m takes the feeders (86 + 65 m); then the
+       schedule lengthens L1 to 189 m: the prepared plan no longer holds (254 > 200) and is refused; prepared again it
+       places what fits and shows the least number of drums any plan needs */
+    const rc3 = await invS.createDocument(ctxOf(admin), { warehouseId: whP, kind: 'receipt', docDate: T, reason: 'Cable drum', lines: [{ itemId: cab2, qty: 200, unitCost: 5, units: { in: [{ serial: 'DRUM-D', qty: 200 }] } }] });
+    await invS.post(ctxOf(admin), rc3.id, (await invS.document(ctxOf(admin), rc3.id)).document.version);
+    const prop16 = await cabS.proposePlan(ctxOf(to), p16.id);
+    const sv16 = await cabS.savePlan(ctxOf(to), p16.id);
+    await cabS.importSchedule(ctxOf(to), pA, { workItemId: w6, rows: [{ tag: 'L1', size: 'CAB-3X25', design: 180 }, { tag: 'L2', size: 'CAB-3X25', design: 60 }] });
+    const v16 = (await cabS.plans(ctxOf(to), p16.id)).items[0]!.version;
+    const stale16 = await cabS.approvePlan(ctxOf(admin), sv16.id, { expectedVersion: v16 }).then(() => 'approved', (e) => `${(e as { slug?: string }).slug ?? ''}:${((e as { errors?: { message: string }[] }).errors ?? []).map((x) => x.message).join(',')}`);
+    const prop16b = await cabS.proposePlan(ctxOf(to), p16.id);
+    record('work fronts (AUD-RD #16): the feeders fit the new 200 m drum (86 + 65 m, at least 1 drum); after the schedule lengthens L1 the prepared plan is checked again at approval and refused (the drum would be overfilled); prepared again it shows L1 (189 m) and L2 still need at least 2 drums',
+      prop16.plan.unplaced.length === 0 && Object.values(prop16.bound).every((x) => x === 1) && stale16.startsWith('plan-no-longer-holds:') && stale16.includes('over:')
+        && Object.values(prop16b.bound).every((x) => x === 2),
+      JSON.stringify({ prop16: { bound: prop16.bound, unplaced: prop16.plan.unplaced }, stale16, prop16b: { bound: prop16b.bound, unplaced: prop16b.plan.unplaced } }));
+
     /* WF-4a (WORK-FRONTS-WF4.md §2, §3, §7.1, §7.5; E16-E18, E23, E24): piping. Class A1 (GTAW+SMAW, P1); lines of an
        unknown class refused; a weld list naming an unknown line refused; welders W-07 (GTAW P1 2-24", tested 60 days
        ago), W-12 (P8 only), W-09 (tested 200 days ago, never welded since: continuity lapsed) */

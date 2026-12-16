@@ -7,7 +7,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { checkCut, checkSchedule, cutLength, diffSchedule, insulationVerdict, localDay, planCutting, shortage, shortageVerdict, stepsBefore, testGate, testRecordGate, DEFAULT_CUT_RULES, type CutRules, type InsulationRule, type ScheduleRow } from '@pax/domain';
+import { checkCut, checkSchedule, cutLength, diffSchedule, insulationVerdict, localDay, planCutting, shortage, shortageVerdict, verifyPlan, drumsBound, stepsBefore, testGate, testRecordGate, DEFAULT_CUT_RULES, type CutRules, type InsulationRule, type ScheduleRow } from '@pax/domain';
 import { hasEntitlement, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -143,9 +143,13 @@ export class CablesService {
     const mine = await this.units.reservationsOf(db, { module: 'site', type: 'work-package', id: packageId });
     const freeFor = (u: { id: string; free: number }) => u.free + mine.filter((r) => r.unitId === u.id).reduce((t, r) => t + r.qty, 0);
     const rules = cables.length ? await this.rulesOf(db, projectId, fromBin(cables[0]!.work_item_id)) : { ...DEFAULT_CUT_RULES, longestDrum: 1000 };
-    const plan = planCutting(todo.map((c) => ({ tag: c.tag as string, size: fromBin(c.item_id), cut: n(c.cut_length) })), units.map((u) => ({ id: u.id, size: u.itemId, left: freeFor(u), opened: u.left < u.nominal - 1e-6 })), rules.minRemnant);
+    const pcs = todo.map((c) => ({ tag: c.tag as string, size: fromBin(c.item_id), cut: n(c.cut_length) }));
+    const pds = units.map((u) => ({ id: u.id, size: u.itemId, left: freeFor(u), opened: u.left < u.nominal - 1e-6 }));
+    const plan = planCutting(pcs, pds, rules.minRemnant, rules.trim ?? 0);
+    /* AUD-RD #16: the fewest drums any plan could open per size, beside the plan's own count (a heuristic, never called optimal) */
+    const bound = drumsBound(pcs, pds, rules.trim ?? 0);
     const serial = new Map(units.map((u) => [u.id, u.serial]));
-    return { plan: { ...plan, drums: plan.drums.map((d) => ({ ...d, serial: serial.get(d.drumId) ?? d.drumId })) }, lengths: Object.fromEntries(todo.map((c) => [c.tag as string, n(c.cut_length)])), ids: Object.fromEntries(todo.map((c) => [c.tag as string, fromBin(c.id)])), noSize: cables.filter((c) => !c.item_id).map((c) => c.tag as string), cut: cables.filter((c) => c.state !== 'planned').map((c) => c.tag as string) };
+    return { bound, trim: rules.trim ?? 0, plan: { ...plan, drums: plan.drums.map((d) => ({ ...d, serial: serial.get(d.drumId) ?? d.drumId })) }, lengths: Object.fromEntries(todo.map((c) => [c.tag as string, n(c.cut_length)])), ids: Object.fromEntries(todo.map((c) => [c.tag as string, fromBin(c.id)])), noSize: cables.filter((c) => !c.item_id).map((c) => c.tag as string), cut: cables.filter((c) => c.state !== 'planned').map((c) => c.tag as string) };
   }
   async savePlan(ctx: RequestContext, packageId: string) {
     const db = this.db(ctx);
@@ -177,6 +181,16 @@ export class CablesService {
       if (pl.state !== 'draft') throw new ProblemException(409, 'invalid-state', 'Only a prepared plan is approved', {}, [{ path: 'plan', message: 'invalid-state' }]);
       const plan = json<{ drums: { drumId: string; used: number }[]; unplaced: string[] }>(pl.plan, { drums: [], unplaced: [] });
       if (plan.unplaced.length) throw new ProblemException(409, 'unplaced', `${plan.unplaced.length} cable(s) have no drum`, {}, plan.unplaced.slice(0, 50).map((t) => ({ path: 'plan', message: t })));
+      /* AUD-RD #16: checked again against the cables and drums as they are now (the schedule or the stock may have moved
+         since it was prepared); a plan that no longer holds is prepared again, never approved */
+      const { cables: now } = await this.packageCables(trx, fromBin(pk.id));
+      const rulesNow = now.length ? await this.rulesOf(trx, fromBin(pl.project_id), fromBin(now[0]!.work_item_id)) : { ...DEFAULT_CUT_RULES, longestDrum: 1000 };
+      const todoNow = now.filter((c) => c.state === 'planned' && c.item_id);
+      const unitsNow = await this.units.projectUnits(trx, fromBin(pl.project_id), [...new Set(todoNow.map((c) => fromBin(c.item_id)))]);
+      const mineNow = await this.units.reservationsOf(trx, { module: 'site', type: 'work-package', id: fromBin(pk.id) });
+      const faults = verifyPlan(json(pl.plan, { drums: [], unplaced: [], opened: 0, waste: 0 }), todoNow.map((c) => ({ tag: c.tag as string, size: fromBin(c.item_id), cut: n(c.cut_length) })),
+        unitsNow.map((u) => ({ id: u.id, size: u.itemId, left: u.free + mineNow.filter((r) => r.unitId === u.id).reduce((t, r) => t + r.qty, 0), opened: u.left < u.nominal - 1e-6 })), rulesNow.trim ?? 0);
+      if (faults.length) throw new ProblemException(409, 'plan-no-longer-holds', 'The cables or drums changed since the plan was prepared: prepare it again', {}, faults.slice(0, 50).map((f) => ({ path: 'plan', message: f })));
       const owner = { module: 'site', type: 'work-package', id: fromBin(pk.id), ref: pk.code as string };
       for (const r of await this.units.reservationsOf(trx, owner)) await this.units.release(trx, r.id, me);
       const reservations: string[] = [];

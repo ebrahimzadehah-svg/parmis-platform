@@ -3,7 +3,7 @@
    recorded on site, and the shortage of a size against the free stock. The defaults (slack 3%, 1.5 m a tail, 30 m the
    shortest usable remnant, no joints) are project data passed in, never constants of the code. Pure rules: no I/O. */
 
-export interface CutRules { slack: number; tailFrom: number; tailTo: number; minRemnant: number }
+export interface CutRules { slack: number; tailFrom: number; tailTo: number; minRemnant: number; /* AUD-RD #16: lost at the saw per cut (m) */ trim?: number }
 export const DEFAULT_CUT_RULES: CutRules = { slack: 0.03, tailFrom: 1.5, tailTo: 1.5, minRemnant: 30 };
 
 /* §6.3: cut length = ⌈ design × (1 + slack) + tail at the origin + tail at the destination ⌉ (whole metres) */
@@ -75,7 +75,8 @@ function score(cables: readonly PlanCable[], drums: readonly PlanDrum[], as: Ass
 }
 const better = (a: readonly number[], b: readonly number[]) => { for (let i = 0; i < a.length; i++) { if (a[i]! < b[i]! - 1e-9) return true; if (a[i]! > b[i]! + 1e-9) return false; } return false; };
 
-export function planCutting(cables: readonly PlanCable[], drums: readonly PlanDrum[], minRemnant = DEFAULT_CUT_RULES.minRemnant): CuttingPlan {
+export function planCutting(cables0: readonly PlanCable[], drums: readonly PlanDrum[], minRemnant = DEFAULT_CUT_RULES.minRemnant, /* AUD-RD #16: the length each cut loses at the saw (project data, default none) */ trim = 0): CuttingPlan {
+  const cables = trim > 0 ? cables0.map((c) => ({ ...c, cut: c.cut + trim })) : cables0;
   const as: Assign = new Map();
   for (const size of [...new Set(cables.map((c) => c.size))].sort()) {
     const cs = cables.filter((c) => c.size === size).sort((a, b) => b.cut - a.cut || a.tag.localeCompare(b.tag));
@@ -153,4 +154,42 @@ export function shortage(packages: readonly NeedPackage[], free: number, drumLen
 export function shortageVerdict(sizes: readonly { key: string; red: boolean; needBy: string | null; late: boolean }[]): { state: 'green' | 'red'; detail: { key: string; ok: boolean; reason: string | null }[] } {
   const detail = sizes.map((x) => ({ key: x.key, ok: !x.red, reason: x.red ? `${x.late ? 'late' : 'short'}:${x.needBy ?? ''}` : null }));
   return { state: detail.some((d) => !d.ok) ? 'red' : 'green', detail };
+}
+
+/** AUD-RD #16: an independent check of a plan before it is approved (never trust the planner alone): every cable on at
+    most one drum of its size, each drum's cuts (with the trim) within what it has, the unplaced exactly those with no
+    drum. Returns the faults found (none: the plan holds) */
+export function verifyPlan(plan: CuttingPlan, cables: readonly PlanCable[], drums: readonly PlanDrum[], trim = 0): string[] {
+  const faults: string[] = [];
+  const seen = new Set<string>();
+  const byTag = new Map(cables.map((c) => [c.tag, c]));
+  for (const d of plan.drums) {
+    const drum = drums.find((x) => x.id === d.drumId);
+    if (!drum) { faults.push(`drum:${d.drumId}`); continue; }
+    let used = 0;
+    for (const t of d.tags) {
+      const c = byTag.get(t);
+      if (!c) { faults.push(`tag:${t}`); continue; }
+      if (seen.has(t)) faults.push(`twice:${t}`); seen.add(t);
+      if (c.size !== drum.size) faults.push(`size:${t}`);
+      used += c.cut + trim;
+    }
+    if (used > drum.left + 1e-9) faults.push(`over:${d.drumId}`);
+  }
+  for (const c of cables) if (!seen.has(c.tag) && !plan.unplaced.includes(c.tag)) faults.push(`lost:${c.tag}`);
+  for (const t of plan.unplaced) if (seen.has(t)) faults.push(`both:${t}`);
+  return faults;
+}
+
+/** AUD-RD #16: the fewest drums any plan could use for a size (the demand with trim against the largest drums first): the
+    plan's own count is shown against it, so nobody is told a heuristic is optimal */
+export function drumsBound(cables: readonly PlanCable[], drums: readonly PlanDrum[], trim = 0): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const size of [...new Set(cables.map((c) => c.size))]) {
+    let need = cables.filter((c) => c.size === size).reduce((t, c) => t + c.cut + trim, 0);
+    let n = 0;
+    for (const d of drums.filter((x) => x.size === size).sort((a, b) => b.left - a.left)) { if (need <= 1e-9) break; need -= d.left; n++; }
+    out[size] = n;
+  }
+  return out;
 }
