@@ -386,7 +386,7 @@ test('WF-4a (WORK-FRONTS-WF4.md §2, §3, §7.1, §7.5): class and lines, welder
   await page.locator('[data-piping-link]').click();
   await expect(page).toHaveURL(/#\/piping\//);
   const cls = page.locator('[data-classes]');
-  await cls.getByLabel('Class').fill('A1');
+  await cls.getByLabel('Class', { exact: true }).fill('A1');
   await cls.getByLabel('Processes (GTAW SMAW)').fill('GTAW SMAW');
   await cls.getByLabel('Material group').fill('P1');
   await cls.getByLabel('NDT % (butt welds)').fill('10');
