@@ -35,7 +35,10 @@ test('a letter on the real server: written in the composer, signed by the signat
   await ops.keyboard.type('Please find the updated delivery schedule of the reinforcement steel (staging browser test, synthetic).');
   const signer = ops.getByRole('combobox', { name: 'Signer' });
   await expect(signer.locator('option')).not.toHaveCount(1, { timeout: 30_000 });
-  await signer.selectOption({ index: 1 });
+  /* DEF-219: by name, the managing director (an earlier run left the administrator a signatory too) */
+  const mdOption = await signer.locator('option').evaluateAll((o) => (o as HTMLOptionElement[]).find((x) => (x.textContent ?? '').trim().startsWith('Managing director') && !(x.textContent ?? '').includes('Admin'))?.value ?? '');
+  expect(mdOption, 'the managing director is offered as signer').not.toBe('');
+  await signer.selectOption(mdOption);
   await ops.locator('[data-save-submit]').click();
   await expect(ops).toHaveURL(/#\/correspondence\/[0-9a-f-]{36}$/, { timeout: 60_000 });
   const id = ops.url().split('/').pop()!;
