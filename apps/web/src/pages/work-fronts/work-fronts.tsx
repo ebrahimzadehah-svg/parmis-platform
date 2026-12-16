@@ -142,13 +142,13 @@ function ProposeDialog({ projectId, crews, weeks, onClose }: { projectId: string
         <SelectField label={W.firstWeek} value={week} onChange={setWeek} options={[{ value: '', label: W.bank }, ...weeks.map((w) => ({ value: w, label: fill(W.weekOf, { d: fmt.date(w) }) }))]} />
       </div>
       {work && (!parts.length || part) && (norm
-        ? <p className="text-xs text-fg-2" data-norm>{fill(W.normIs, { n: fmt.num(norm.mhPerCell), f: fmt.num(norm.factor) })}{norm.sample && <Badge tone="warning" className="ms-1">{W.sample}</Badge>}</p>
+        ? <p className="text-xs text-fg-2" data-norm>{fill(W.normIs, { n: fmt.qty(norm.mhPerCell), f: fmt.num(norm.factor) })}{norm.sample && <Badge tone="warning" className="ms-1">{W.sample}</Badge>}</p>
         : <div className="flex flex-col gap-2 rounded-lg border border-warning/50 p-2" data-norm-missing>
             <p className="text-xs">{W.noNorm}</p>
             <div className="grid gap-2 sm:grid-cols-2"><TextField label={W.mhPerCell} value={mh} onChange={setMh} inputMode="numeric" dir="ltr" /><TextField label={W.factor} value={factor} onChange={setFactor} inputMode="numeric" dir="ltr" /></div>
             <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={sample} onChange={(e) => setSample(e.target.checked)} data-norm-sample /><span>{W.sampleHint}</span></label>
           </div>)}
-      {work && norm?.learned && <p className="text-xs" data-learned={norm.learned.norm ?? ''}>{norm.learned.norm !== null ? <>{fill(W.learnedIs, { n: fmt.num(norm.learned.norm), p: fmt.num(norm.learned.used), d: fmt.num(norm.learned.dropped.length) })} <Button size="sm" variant="ghost" onClick={async () => { await api('PUT', `/site/projects/${projectId}/norms`, { body: { workItemId: work, componentId: part || null, mhPerCell: norm.learned!.norm!, factor: 1, sample: false, note: 'learned from closed packages' } }); invalidate('workfronts'); }} data-adopt-learned>{W.adoptLearned}</Button></> : fill(W.learnedFew, { p: fmt.num(norm.learned.packages) })}</p>}
+      {work && norm?.learned && <p className="text-xs" data-learned={norm.learned.norm ?? ''}>{norm.learned.norm !== null ? <>{fill(W.learnedIs, { n: fmt.qty(norm.learned.norm), p: fmt.num(norm.learned.used), d: fmt.num(norm.learned.dropped.length) })} <Button size="sm" variant="ghost" onClick={async () => { await api('PUT', `/site/projects/${projectId}/norms`, { body: { workItemId: work, componentId: part || null, mhPerCell: norm.learned!.norm!, factor: 1, sample: false, note: 'learned from closed packages' } }); invalidate('workfronts'); }} data-adopt-learned>{W.adoptLearned}</Button></> : fill(W.learnedFew, { p: fmt.num(norm.learned.packages) })}</p>}
     </FormDialog>
   );
 }

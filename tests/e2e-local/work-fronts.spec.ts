@@ -574,7 +574,7 @@ test('WF-4d (WORK-FRONTS-WF4.md §10): the stock is set (6 m bars, 3 mm saw, 500
   await expect(plan.locator('[data-steel-buy]')).toContainText('PL10 S275 × 2');
   /* RD-1: weights from the shared reference: IPE200 22.36 kg/m, plates 78.5 kg/m² */
   await expect(plan.locator('[data-group="IPE200 S275"] [data-weight]')).toHaveAttribute('data-weight', '272.8');
-  await expect(plan.locator('[data-group="IPE200 S275"] [data-weight]')).toContainText('IPE 200: 22.360 kg/m · parts 272.8 kg · to buy 402.5 kg');
+  await expect(plan.locator('[data-group="IPE200 S275"] [data-weight]')).toContainText('IPE 200: 22.36 kg/m · parts 272.8 kg · to buy 402.5 kg');
   await expect(plan.locator('[data-group="PL10 S275"] [data-weight]')).toHaveAttribute('data-weight', '471');
   await expect(plan.locator('[data-kg-buy]')).toHaveAttribute('data-kg-buy', '1109');
   await page.locator('[data-steel-save]').click();
