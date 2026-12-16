@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clearanceOverdue, finalHeld, advanceCap, advanceInvoice, advanceRoles, heldByKind, depositReleaseIssue, releaseRoles, releaseMethodIssue, advanceGuaranteeAdvice, advanceGuaranteeIssue, certificate, certificateInvoice, certificateRoles, contractCeiling, deductionToDate, type CertificateResult, type ContractItem, type DeductionRule } from '../src/contracts';
+import { clearanceScopeIssue, clearanceOverdue, finalHeld, advanceCap, advanceInvoice, advanceRoles, heldByKind, depositReleaseIssue, releaseRoles, releaseMethodIssue, advanceGuaranteeAdvice, advanceGuaranteeIssue, certificate, certificateInvoice, certificateRoles, contractCeiling, deductionToDate, type CertificateResult, type ContractItem, type DeductionRule } from '../src/contracts';
 import Decimal from 'decimal.js';
 
 /* the research's scenario A (F-11, docs/research/rnd/F-11-contracting.md §6.2): a contract of 10,000 with the client, an
@@ -212,6 +212,18 @@ describe('the advance guarantee (R-3)', () => {
     expect(advanceGuaranteeIssue('client', { ...ok, direction: 'given' }, 'SUB-1')).toBeNull();
     expect(advanceGuaranteeIssue('subcontract', { ...ok, state: 'released' }, 'SUB-1')).toBe('state');
     expect(advanceGuaranteeIssue('subcontract', ok, 'SUB-2')).toBe('party');
+  });
+});
+
+describe('one clearance for several contracts (C-09)', () => {
+  const m = { id: 'a', legalEntityId: 'le1', partyCode: 'SUB-1', direction: 'subcontract' as const };
+  it('covers other subcontracts of the same company and party, never itself', () => {
+    expect(clearanceScopeIssue(m, { ...m, id: 'b' })).toBeNull();
+    expect(clearanceScopeIssue(m, m)).toBe('same');
+    expect(clearanceScopeIssue(m, { ...m, id: 'b', direction: 'client' })).toBe('direction');
+    expect(clearanceScopeIssue({ ...m, direction: 'client' }, { ...m, id: 'b' })).toBe('direction');
+    expect(clearanceScopeIssue(m, { ...m, id: 'b', legalEntityId: 'le2' })).toBe('entity');
+    expect(clearanceScopeIssue(m, { ...m, id: 'b', partyCode: 'SUB-2' })).toBe('party');
   });
 });
 

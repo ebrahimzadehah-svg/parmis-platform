@@ -26,7 +26,8 @@ interface Rule { code: string; kind: DeductionKind; ratePct: string; cap: string
 interface Revision { id: string; number: number; kind: string; amountChange: string; daysChange: number; reason: string; state: string; items: number; mine: boolean; decisionNote: string | null }
 interface SiteLine { code: string; rule: string | null; quantity: string | null; waitingAcceptance: number; issues: string[]; partsDone?: { code: string; places: number }[]; factor?: string }
 interface Dispute { reclaimedIn?: number | null; id: string; certificateId: string; itemCode: string; claimed: string; certified: string; amount: string | null; reason: string; state: 'open' | 'resolved' | 'withdrawn'; resolution: string | null }
-interface Clearance { id: string; number: number; date: string; letterRef: string; branch: string | null; note: string | null; state: 'recorded' | 'approved' | 'rejected'; decisionNote: string | null; recordedByMe: boolean }
+interface Clearance { id: string; number: number; date: string; letterRef: string; branch: string | null; note: string | null; state: 'recorded' | 'approved' | 'rejected'; decisionNote: string | null; recordedByMe: boolean; alsoCovers?: string[] }
+interface ClearanceCovering { id: string; number: number; date: string; letterRef: string; state: 'recorded' | 'approved' | 'rejected'; contractId: string; contractCode: string }
 type RelCond = 'provisional-acceptance' | 'final-acceptance' | 'clearance' | 'other';
 type RelMethod = 'release' | 'offset' | 'forfeit' | 'ssa';
 interface Release { id: string; number: number; kind: 'retention' | 'insurance'; method: RelMethod; amount: string; date: string; condition: RelCond; evidence: string; state: 'requested' | 'approved' | 'rejected'; note: string | null; invoice: LinkedInv | null; requestedByMe: boolean }
@@ -42,7 +43,7 @@ interface Contract {
   items: Item[]; rules: Rule[]; revisions: Revision[]; certificates: Cert[]; disputes?: Dispute[];
   expectedLoss?: null | { state: 'no-forecast' } | { state: 'no-rate'; currency: string } | { state: 'ok'; currency: string; eac: string; revenue: string; loss: string; dataDate: string | null };
   advances?: Advance[]; advancePaid?: string | null; advanceGuarantee?: AdvAdvice | null;
-  clearances?: Clearance[]; cleared?: boolean; clearanceOverdue?: boolean;
+  clearances?: Clearance[]; clearancesCovering?: ClearanceCovering[]; cleared?: boolean; clearanceOverdue?: boolean;
   deposits?: { held: Record<'retention' | 'insurance', string>; released: Record<'retention' | 'insurance', string> } | null; releases?: Release[];
   revenueMethod?: 'billing' | 'output'; positions?: { periodEnd: string; asset: string; liability: string; voucherId: string | null }[];
   can: { manage: boolean; revise: boolean; approveRevision: boolean; prepare: boolean; approve: boolean; rules: boolean };
@@ -614,26 +615,35 @@ function DepositsPanel({ c }: { c: Contract }) {
    (with its reason) by someone else; the final installment is held in finance until one is approved; a year after the
    contract's end without one, a reminder */
 function ClearancesPanel({ c }: { c: Contract }) {
-  const { t, fmt } = useT();
+  const { t, fmt, lang } = useT();
   const K = t.con.clr;
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [date, setDate] = useState(today()); const [ref, setRef] = useState(''); const [branch, setBranch] = useState('');
   const [refuse, setRefuse] = useState<string | null>(null); const [note, setNote] = useState('');
+  /* one letter, several contracts: the other subcontracts of the same subcontractor it also covers */
+  const [also, setAlso] = useState<string[]>([]);
+  const others = useResource((signal) => (open ? api<{ items: { id: string; code: string; title: string }[] }>('GET', `/contracts/${c.id}/clearance-scope`, { signal }) : Promise.resolve({ items: [] })), [open ? 'open' : 'closed'], []);
   const act = async (fn: () => Promise<unknown>, ok?: string) => { try { await fn(); invalidate('contracts'); if (ok) toast(ok); return true; } catch (z) { const m = errorText(t, z); if (m) toast(m, 'danger'); return false; } };
   const list = c.clearances ?? [];
+  const covering = c.clearancesCovering ?? [];
   return (
     <div className="mt-4" data-clearances>
-      <Panel flush title={K.title} actions={c.can.manage ? <Button size="sm" variant="ghost" onClick={() => { setDate(today()); setRef(''); setBranch(''); setOpen(true); }} data-add-clearance><Plus className="size-4" />{K.record}</Button> : undefined}>
+      <Panel flush title={K.title} actions={c.can.manage ? <Button size="sm" variant="ghost" onClick={() => { setDate(today()); setRef(''); setBranch(''); setAlso([]); setOpen(true); }} data-add-clearance><Plus className="size-4" />{K.record}</Button> : undefined}>
         <p className={cn('px-4 pt-3 text-xs', c.cleared ? 'text-success' : 'text-fg-2')} data-cleared={c.cleared ? 'yes' : 'no'}>{c.cleared ? K.cleared : K.notCleared}</p>
         {c.clearanceOverdue && <p className="px-4 pt-1 text-xs font-medium text-danger" data-clearance-overdue>{K.overdue}</p>}
-        {list.length === 0 ? <p className="p-4 text-sm text-fg-2">{K.none}</p> : (
+        {covering.length > 0 && <ul className="px-4 pt-2 text-xs" data-clearances-covering>{covering.map((x) => (
+          <li key={x.id} className="flex flex-wrap items-center gap-2 py-0.5" data-clearance-covering={x.contractCode}>
+            <span>{fill(K.coveredBy, { l: x.letterRef, c: x.contractCode })}</span><span className="num text-fg-2">{fmt.date(x.date)}</span>
+            <Badge tone={x.state === 'approved' ? 'success' : x.state === 'rejected' ? 'danger' : 'warning'}>{K.states[x.state]}</Badge>
+            <a className="text-accent hover:underline" href={`#/contracts/${x.contractId}`}>{t.con.open}</a></li>))}</ul>}
+        {list.length === 0 ? (covering.length ? null : <p className="p-4 text-sm text-fg-2">{K.none}</p>) : (
           <div className="overflow-x-auto"><table className="mt-2 w-full text-sm">
             <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>#</th><th>{K.date}</th><th>{K.letter}</th><th>{K.state}</th></tr></thead>
             <tbody>{list.map((x) => (
               <tr key={x.id} className="border-t border-line align-top [&>td]:px-3 [&>td]:py-2" data-clearance={x.number}>
                 <td className="num">{fmt.num(x.number)}</td><td className="num">{fmt.date(x.date)}</td>
-                <td>{x.letterRef}{x.branch && <div className="text-2xs text-fg-2">{x.branch}</div>}</td>
+                <td>{x.letterRef}{x.branch && <div className="text-2xs text-fg-2">{x.branch}</div>}{!!x.alsoCovers?.length && <div className="text-2xs text-fg-2" data-clearance-also={x.alsoCovers.join(',')}>{fill(K.alsoCovers, { c: x.alsoCovers.join(lang === 'fa' ? '، ' : ', ') })}</div>}</td>
                 <td><span data-clearance-state={x.state}><Badge tone={x.state === 'approved' ? 'success' : x.state === 'rejected' ? 'danger' : 'warning'}>{K.states[x.state]}</Badge></span>
                   {x.decisionNote && <div className="text-2xs text-fg-2">{x.decisionNote}</div>}
                   {x.state === 'recorded' && c.can.approve && !x.recordedByMe && <div className="mt-1 flex gap-1">
@@ -645,10 +655,16 @@ function ClearancesPanel({ c }: { c: Contract }) {
           </table></div>)}
       </Panel>
       {open && <FormDialog open onOpenChange={(o) => { if (!o) setOpen(false); }} title={K.record} submitLabel={t.common.save} canSubmit={ref.trim().length > 0 && !!date}
-        onSubmit={async () => { if (await act(() => api('POST', `/contracts/${c.id}/clearances`, { body: { date, letterRef: ref.trim(), branch: branch.trim() || null } }))) setOpen(false); }}>
+        onSubmit={async () => { if (await act(() => api('POST', `/contracts/${c.id}/clearances`, { body: { date, letterRef: ref.trim(), branch: branch.trim() || null, ...(also.length ? { alsoCovers: also } : {}) } }))) setOpen(false); }}>
         <TextField label={K.date} type="date" value={date} onChange={setDate} />
         <TextField label={K.letter} value={ref} onChange={setRef} maxLength={80} />
         <TextField label={K.branch} value={branch} onChange={setBranch} maxLength={120} optional />
+        {(others.data?.items ?? []).length > 0 && <fieldset className="space-y-1" data-clearance-scope>
+          <legend className="text-xs font-medium">{K.alsoLabel}</legend>
+          {(others.data?.items ?? []).map((o) => (
+            <label key={o.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={also.includes(o.id)} onChange={(e) => setAlso((a) => (e.target.checked ? [...a, o.id] : a.filter((x) => x !== o.id)))} data-clearance-scope-option={o.code} />
+              <span className="num">{o.code}</span><span className="truncate text-fg-2">{o.title}</span></label>))}
+          <p className="text-2xs text-fg-2">{K.alsoHint}</p></fieldset>}
       </FormDialog>}
       {refuse && <FormDialog open onOpenChange={(o) => { if (!o) setRefuse(null); }} title={K.refuse} submitLabel={K.refuse} canSubmit={note.trim().length >= 3}
         onSubmit={async () => { if (await act(() => api('POST', `/contracts/clearances/${refuse}/decision`, { body: { approve: false, note: note.trim() } }))) setRefuse(null); }}>

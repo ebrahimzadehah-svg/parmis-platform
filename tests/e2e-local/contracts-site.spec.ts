@@ -378,6 +378,34 @@ test('C-09: final installment held until the clearance; another\'s clearance app
   await expect.poll(async () => (await (await request.get(`${MOCK}/v1/__mock/con-clr`)).json()).certPut).toMatchObject({ finalInstallment: true });
 });
 
+/* C-09 one letter, several contracts: a clearance of another contract that covers this one shows here and lifts the hold
+   once approved; a new letter may also cover the subcontractor's other contracts (only those offered), sent with them */
+test('C-09 scope: covered by another contract\'s letter; a new letter also covers the subcontractor\'s other contracts', async ({ page, request }) => {
+  await request.post(`${MOCK}/v1/__e2e/con-direction`, { data: { direction: 'subcontract' } });
+  await request.post(`${MOCK}/v1/__e2e/con-adv`, { data: { manage: true, paid: null, list: [] } });
+  await request.post(`${MOCK}/v1/__e2e/con-clr`, { data: { final: true, list: [], covering: [{ id: 'clr-9', number: 1, date: '2026-11-25', letterRef: 'SSO-1405-778', state: 'recorded', contractId: 'c-2', contractCode: 'S-CLR' }],
+    others: [{ id: 'c-3', code: 'S-CLR2', title: 'Piping' }, { id: 'c-4', code: 'S-CLR3', title: 'Painting' }] } });
+  await page.goto(`/?lang=en#/contracts/${CA}`);
+  const p = page.locator('[data-clearances]');
+  await expect(p.locator('[data-clearance-covering="S-CLR"]')).toContainText('Letter SSO-1405-778 of contract S-CLR also covers this contract');
+  await expect(p.locator('[data-clearance-covering="S-CLR"] a')).toHaveAttribute('href', '#/contracts/c-2');
+  await expect(p.locator('[data-cleared]')).toHaveAttribute('data-cleared', 'no');
+  /* a new letter for this contract and one other of the same subcontractor */
+  await p.locator('[data-add-clearance]').click();
+  await expect(page.locator('[data-clearance-scope-option]')).toHaveCount(2);
+  await page.getByLabel('Letter number').fill('SSO-1405-901');
+  await page.locator('[data-clearance-scope-option="S-CLR3"]').check();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(async () => (await (await request.get(`${MOCK}/v1/__mock/con-clr`)).json()).recorded).toMatchObject({ letterRef: 'SSO-1405-901', alsoCovers: ['c-4'] });
+  await expect(p.locator('[data-clearance="1"] [data-clearance-also]')).toHaveText('This letter also covers S-CLR3');
+  /* the covering letter approved: this contract is cleared */
+  await request.post(`${MOCK}/v1/__e2e/con-clr`, { data: { final: true, list: [], covering: [{ id: 'clr-9', number: 1, date: '2026-11-25', letterRef: 'SSO-1405-778', state: 'approved', contractId: 'c-2', contractCode: 'S-CLR' }] } });
+  await page.reload();
+  await expect(p.locator('[data-cleared]')).toHaveAttribute('data-cleared', 'yes');
+  await expect(p.locator('[data-clearance="1"]')).toHaveCount(0);
+  await expect(p.getByText('No clearance yet.')).toHaveCount(0);
+});
+
 /* C-09: in finance, a held invoice says so (a final installment until its clearance) */
 test('C-09: finance marks an invoice held by its contract', async ({ page }) => {
   await page.goto('/?lang=en#/finance?le=le1&v=invoices');

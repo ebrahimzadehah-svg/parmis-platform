@@ -9,7 +9,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { billable, cellKey, expectedLoss, localDay, positionRoles, reconcileContract, retentionHeld, type ExpectedLoss, workCredit, type ContractReconciled, certifyIssue, type PayRule, clearanceOverdue, finalHeld, advanceCap, advanceInvoice, advanceRoles, heldByKind, depositReleaseIssue, releaseRoles, releaseMethodIssue, advanceGuaranteeAdvice, advanceGuaranteeIssue, type ReleaseKind, type ReleaseMethod, certificate, certificateInvoice, certificateRoles, contractCeiling, projectDetailCode, ruleIssue, type CertificateLine, type CertificateResult, type ContractDirection, type ContractItem, type ContractKind, type DeductionKind, type DeductionRule, type RoleLine } from '@pax/domain';
+import { billable, cellKey, expectedLoss, localDay, positionRoles, reconcileContract, retentionHeld, type ExpectedLoss, workCredit, type ContractReconciled, certifyIssue, type PayRule, clearanceOverdue, finalHeld, advanceCap, advanceInvoice, advanceRoles, heldByKind, depositReleaseIssue, releaseRoles, releaseMethodIssue, advanceGuaranteeAdvice, advanceGuaranteeIssue, clearanceScopeIssue, type ReleaseKind, type ReleaseMethod, certificate, certificateInvoice, certificateRoles, contractCeiling, projectDetailCode, ruleIssue, type CertificateLine, type CertificateResult, type ContractDirection, type ContractItem, type ContractKind, type DeductionKind, type DeductionRule, type RoleLine } from '@pax/domain';
 import { hasEntitlement, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -505,8 +505,19 @@ export class ContractsService {
   }
 
   /* ---------------------------------------------------------------- clearances (C-09) */
+  /* approved for this contract itself, or by a clearance of another contract that covers it (one letter, several contracts) */
   private async clearanceApproved(db: Kysely<any>, contractId: Buffer): Promise<boolean> {
-    return !!(await db.selectFrom('con_clearances').select('id').where('contract_id', '=', contractId).where('state', '=', 'approved').executeTakeFirst());
+    if (await db.selectFrom('con_clearances').select('id').where('contract_id', '=', contractId).where('state', '=', 'approved').executeTakeFirst()) return true;
+    return !!(await db.selectFrom('con_clearance_scope as s').innerJoin('con_clearances as k', 'k.id', 's.clearance_id').select('k.id').where('s.contract_id', '=', contractId).where('k.state', '=', 'approved').executeTakeFirst());
+  }
+  /* the other subcontracts with the same company and subcontractor that one letter may also cover (those the user keeps) */
+  async clearanceScopeCandidates(ctx: RequestContext, id: string) {
+    const { c, r } = await this.contractRights(ctx, id);
+    if (!r.manage) throw denied('Keeping contracts needs its right');
+    const rows = await r.db.selectFrom('con_contracts').select(['id', 'code', 'title']).where('legal_entity_id', '=', c.legal_entity_id).where('party_code', '=', c.party_code).where('direction', '=', 'subcontract').where('id', '!=', c.id).orderBy('code').limit(100).execute() as Row[];
+    const items: { id: string; code: string; title: string }[] = [];
+    for (const x of rows) { const o = await this.contractRights(ctx, fromBin(x.id)).catch(() => null); if (o?.r.manage) items.push({ id: fromBin(x.id), code: x.code, title: x.title }); }
+    return { items };
   }
   /* the hold source finance asks: a final-installment certificate of a subcontract with no approved clearance */
   private async heldInvoices(db: Kysely<any>, items: { type: string; key: string }[]): Promise<Map<string, string>> {
@@ -521,17 +532,28 @@ export class ContractsService {
     return out;
   }
   /* recorded by who keeps the contract (date, letter, branch); approved by someone else with the right to approve */
-  async recordClearance(ctx: RequestContext, id: string, b: { date: string; letterRef: string; branch?: string | null; note?: string | null }): Promise<{ id: string; number: number }> {
+  async recordClearance(ctx: RequestContext, id: string, b: { date: string; letterRef: string; branch?: string | null; note?: string | null; alsoCovers?: string[] }): Promise<{ id: string; number: number }> {
     const { c, r } = await this.contractRights(ctx, id);
     if (!r.manage) throw denied('Keeping contracts needs its right');
     if (!b.letterRef?.trim()) throw invalid('letterRef', 'required', 'The clearance letter\'s number');
+    /* the other contracts the same letter covers: subcontracts of the same company and subcontractor, each kept by the user */
+    const also = [...new Set(b.alsoCovers ?? [])];
+    const me = { id, legalEntityId: fromBin(c.legal_entity_id), partyCode: c.party_code as string, direction: c.direction as ContractDirection };
+    for (const oid of also) {
+      const o = await this.contractRights(ctx, oid).catch(() => null);
+      if (!o) throw invalid('alsoCovers', 'unknown', 'A contract of this company');
+      if (!o.r.manage) throw denied('Keeping each contract the letter covers needs its right');
+      const issue = clearanceScopeIssue(me, { id: oid, legalEntityId: fromBin(o.c.legal_entity_id), partyCode: o.c.party_code as string, direction: o.c.direction as ContractDirection });
+      if (issue) throw invalid('alsoCovers', issue, issue === 'party' ? 'A contract with the same subcontractor' : issue === 'entity' ? 'A contract of the same company' : issue === 'direction' ? 'Subcontracts only' : 'Another contract');
+    }
     const cid = uuidv7();
     const n = await r.db.transaction().execute(async (trx) => {
       await trx.selectFrom('con_contracts').select('id').where('id', '=', c.id).forUpdate().executeTakeFirst();
       const last = await trx.selectFrom('con_clearances').select((eb) => eb.fn.max<number>('number').as('n')).where('contract_id', '=', c.id).executeTakeFirst() as Row | undefined;
       const number = Number(last?.n ?? 0) + 1;
       await trx.insertInto('con_clearances').values({ id: toBin(cid), contract_id: c.id, number, date: b.date, letter_ref: b.letterRef.trim().slice(0, 80), branch: b.branch?.trim().slice(0, 120) || null, note: b.note?.trim().slice(0, 300) || null, state: 'recorded', created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
-      await this.audit.record(trx, ctx, { action: 'contracts.clearance.recorded', objectModule: 'contracts', objectType: 'contract', objectId: id, changes: { number, date: b.date, letter: b.letterRef.trim() } });
+      for (const oid of also) await trx.insertInto('con_clearance_scope').values({ id: toBin(uuidv7()), clearance_id: toBin(cid), contract_id: toBin(oid), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
+      await this.audit.record(trx, ctx, { action: 'contracts.clearance.recorded', objectModule: 'contracts', objectType: 'contract', objectId: id, changes: { number, date: b.date, letter: b.letterRef.trim(), alsoCovers: also } });
       return number;
     });
     return { id: cid, number: n };
@@ -860,7 +882,11 @@ export class ContractsService {
     const certs = await r.db.selectFrom('con_certificates').selectAll().where('contract_id', '=', c.id).orderBy('number').execute() as Row[];
     /* R-6: each approved certificate's invoice in finance (and the client correction's), with what is still open */
     const clrs = await r.db.selectFrom('con_clearances').selectAll().where('contract_id', '=', c.id).orderBy('number').execute() as Row[];
-    const cleared = clrs.some((x) => x.state === 'approved');
+    /* one letter, several contracts: what each of ours also covers, and the others' clearances that cover this one */
+    const scopeOut = clrs.length ? await r.db.selectFrom('con_clearance_scope as s').innerJoin('con_contracts as o', 'o.id', 's.contract_id').select(['s.clearance_id', 'o.code']).where('s.clearance_id', 'in', clrs.map((x) => x.id)).orderBy('o.code').execute() as Row[] : [];
+    const coveredBy = await r.db.selectFrom('con_clearance_scope as s').innerJoin('con_clearances as k', 'k.id', 's.clearance_id').innerJoin('con_contracts as o', 'o.id', 'k.contract_id')
+      .select(['k.id', 'k.number', 'k.date', 'k.letter_ref', 'k.state', 'o.id as oid', 'o.code']).where('s.contract_id', '=', c.id).orderBy('k.date').execute() as Row[];
+    const cleared = clrs.some((x) => x.state === 'approved') || coveredBy.some((x) => x.state === 'approved');
     const rels = hidePrices ? [] : await r.db.selectFrom('con_releases').selectAll().where('contract_id', '=', c.id).orderBy('number').execute() as Row[];
     const advs = hidePrices ? [] : await r.db.selectFrom('con_advances').selectAll().where('contract_id', '=', c.id).orderBy('number').execute() as Row[];
     const linked = hidePrices ? new Map() : await this.invoices.linkedOf(r.db, fromBin(c.legal_entity_id), 'contracts', [...certs.filter((x) => x.voucher_id || x.client_voucher_id).map((x) => fromBin(x.id)), ...advs.filter((x) => x.state === 'invoiced').map((x) => fromBin(x.id)), ...rels.filter((x) => x.voucher_id).map((x) => fromBin(x.id))]);
@@ -902,7 +928,9 @@ export class ContractsService {
         [...gs.values()].map((g) => ({ current: g.current, expiresOn: g.expiresOn, state: g.state })), todayLocal),
       /* C-08: the deposits held and released, and each release with its decision and invoice */
       /* C-09: the clearances; a final installment is held until one is approved; a year after the end without one, a reminder */
-      clearances: clrs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), date: day(x.date), letterRef: x.letter_ref as string, branch: x.branch ?? null, note: x.note ?? null, state: x.state as 'recorded' | 'approved' | 'rejected', decisionNote: x.decision_note ?? null, recordedByMe: fromBin(x.created_by) === r.me })),
+      clearances: clrs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), date: day(x.date), letterRef: x.letter_ref as string, branch: x.branch ?? null, note: x.note ?? null, state: x.state as 'recorded' | 'approved' | 'rejected', decisionNote: x.decision_note ?? null, recordedByMe: fromBin(x.created_by) === r.me,
+        alsoCovers: scopeOut.filter((s) => Buffer.compare(s.clearance_id, x.id) === 0).map((s) => s.code as string) })),
+      clearancesCovering: coveredBy.map((x) => ({ id: fromBin(x.id), number: Number(x.number), date: day(x.date), letterRef: x.letter_ref as string, state: x.state as 'recorded' | 'approved' | 'rejected', contractId: fromBin(x.oid), contractCode: x.code as string })),
       cleared, clearanceOverdue: c.direction === 'subcontract' && clearanceOverdue(day(c.ends_on), todayLocal, cleared),
       deposits: dep, releases: rels.map((x) => ({ id: fromBin(x.id), number: Number(x.number), kind: x.kind as ReleaseKind, method: (x.method ?? 'release') as ReleaseMethod, amount: D(x.amount), date: day(x.date), condition: x.condition_kind as string, evidence: x.evidence as string, state: x.state as 'requested' | 'approved' | 'rejected', note: x.decision_note ?? null, invoice: linked.get(`release:${fromBin(x.id)}`) ?? null, requestedByMe: fromBin(x.created_by) === r.me })),
       certificates: certs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), periodEnd: day(x.period_end), state: x.state, claimRef: x.claim_ref ?? null, clientLines: x.client_lines ? json<{ code: string; certified: string; reason: string | null }[]>(x.client_lines, []) : null, clientRef: x.client_ref ?? null, clientVoucherId: x.client_voucher_id ? fromBin(x.client_voucher_id) : null, finalInstallment: !!x.final_installment, held: finalHeld(c.direction as ContractDirection, !!x.final_installment, cleared), invoice: linked.get(`certificate:${fromBin(x.id)}`) ?? null, clientInvoice: linked.get(`certificate-client:${fromBin(x.id)}`) ?? null, siteSnapshot: x.site_snapshot ? json<{ asOf: string; at: string; hash: string; lines: { code: string; rule: string | null; quantity: string | null; waitingAcceptance: number; issues: string[] }[] }>(x.site_snapshot, null as never) : null, lines: json<CertificateLine[]>(x.lines, []),

@@ -13,11 +13,12 @@ import { contractsReleases } from './migrations/0183_contracts_releases';
 import { contractsClearances } from './migrations/0187_contracts_clearances';
 import { contractsReleaseMethods } from './migrations/0190_contracts_release_methods';
 import { contractsAdvanceGuarantee } from './migrations/0191_contracts_advance_guarantee';
+import { contractsClearanceScope } from './migrations/0193_contracts_clearance_scope';
 
 /* Contracts and progress certificates, a module of its own (ADR-090) */
 export const contractsModule: PaxModule = {
   manifest,
   controllers: [ContractsController],
   providers: [ContractsService],
-  migrations: { '0142_contracts_core': contractsCore, '0143_contracts_editors': contractsEditors, '0168_contracts_billing': contractsBilling, '0170_contracts_site_snapshot': contractsSiteSnapshot, '0173_contracts_client_decision': contractsClientDecision, '0177_contracts_positions': contractsPositions, '0183_contracts_releases': contractsReleases, '0184_contracts_advances': contractsAdvances, '0187_contracts_clearances': contractsClearances, '0190_contracts_release_methods': contractsReleaseMethods, '0191_contracts_advance_guarantee': contractsAdvanceGuarantee },
+  migrations: { '0142_contracts_core': contractsCore, '0143_contracts_editors': contractsEditors, '0168_contracts_billing': contractsBilling, '0170_contracts_site_snapshot': contractsSiteSnapshot, '0173_contracts_client_decision': contractsClientDecision, '0177_contracts_positions': contractsPositions, '0183_contracts_releases': contractsReleases, '0184_contracts_advances': contractsAdvances, '0187_contracts_clearances': contractsClearances, '0190_contracts_release_methods': contractsReleaseMethods, '0191_contracts_advance_guarantee': contractsAdvanceGuarantee, '0193_contracts_clearance_scope': contractsClearanceScope },
 };

@@ -66,7 +66,9 @@ export class ContractsController {
   invoiceAdvance(@Ctx() ctx: RequestContext, @Param('aid', new ZodPipe(uuid)) aid: string) { return this.contracts.invoiceAdvance(ctx, aid); }
   /* C-09: clearances: recorded, decided by another person */
   @Post(':id/clearances') @Authenticated()
-  recordClearance(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ date, letterRef: z.string().min(1).max(80), branch: z.string().max(120).nullish(), note: z.string().max(300).nullish() }))) b: { date: string; letterRef: string; branch?: string | null; note?: string | null }) { return this.contracts.recordClearance(ctx, id, b); }
+  recordClearance(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ date, letterRef: z.string().min(1).max(80), branch: z.string().max(120).nullish(), note: z.string().max(300).nullish(), alsoCovers: z.array(uuid).max(50).optional() }))) b: { date: string; letterRef: string; branch?: string | null; note?: string | null; alsoCovers?: string[] }) { return this.contracts.recordClearance(ctx, id, b); }
+  @Get(':id/clearance-scope') @Authenticated()
+  clearanceScopeCandidates(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.contracts.clearanceScopeCandidates(ctx, id); }
   @Post('clearances/:cid/decision') @Authenticated() @HttpCode(204)
   async decideClearance(@Ctx() ctx: RequestContext, @Param('cid', new ZodPipe(uuid)) cid: string, @Body(new ZodPipe(z.strictObject({ approve: z.boolean(), note: z.string().max(500).nullish() }))) b: { approve: boolean; note?: string | null }) { await this.contracts.decideClearance(ctx, cid, b); }
   /* R-3: the guarantee that backs an installment (null takes it away), and the guarantees that may */

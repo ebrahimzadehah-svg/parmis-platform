@@ -4833,11 +4833,29 @@ async function contractsSelftest(database: Database, mig: Kysely<any>, emails: s
       const bank = await tr.saveAccount(ctxOf(acc), le, { code: 'B-CLR', name: 'Clearance bank', kind: 'bank', ledgerAccount: '111001' });
       const py = await tr.record(ctxOf(acc), le, { kind: 'payment', date: '2026-11-20', treasuryId: bank.id, counterAccount: fi.partyAccount, counterDetails: ['SUB-CLR'], amount: '100', method: 'transfer' });
       const allocHeld = await slug(invs.allocate(ctxOf(acc), le, py.id, [{ invoiceId: ki.invoice!.id, amount: '100' }]));
-      const cl = await con.recordClearance(ctxOf(eng), sc, { date: '2026-11-25', letterRef: 'SSO-1405-778', branch: 'Branch 12' });
+      /* one letter, several contracts: a second subcontract of the same subcontractor, its final installment held too */
+      const { id: sc2 } = await con.create(ctxOf(eng), { legalEntityId: le, projectId: pA, direction: 'subcontract', kind: 'unit-price', code: 'S-CLR2', title: 'Final 2', partyCode: 'SUB-CLR', currency: 'IRR', initialAmount: '50' });
+      const sc2v = async () => (await con.get(ctxOf(eng), sc2)).version;
+      await con.setItems(ctxOf(eng), sc2, { items: [{ code: 'A', description: 'Work', unit: 'm3', quantity: '50', unitPrice: '1' }], expectedVersion: await sc2v() });
+      await con.sign(ctxOf(eng), sc2, { signedOn: '2026-05-01', expectedVersion: await sc2v() });
+      const k2 = await con.createCertificate(ctxOf(eng), sc2, { periodEnd: '2026-10-31', lines: [{ code: 'A', done: '50' }], finalInstallment: true });
+      const k2v = async () => (await con.get(ctxOf(eng), sc2)).certificates.find((x) => x.id === k2.id)!.version;
+      await con.submit(ctxOf(eng), k2.id, { expectedVersion: await k2v() });
+      await con.decideCertificate(ctxOf(mgr), k2.id, { approve: true, expectedVersion: await k2v() });
+      const held2 = (await con.get(ctxOf(mgr), sc2)).certificates.find((x) => x.id === k2.id)!.held;
+      const scopeClient = await slug(con.recordClearance(ctxOf(eng), sc, { date: '2026-11-25', letterRef: 'SSO-X', alsoCovers: [ca] }));
+      const scopeSelf = await slug(con.recordClearance(ctxOf(eng), sc, { date: '2026-11-25', letterRef: 'SSO-X', alsoCovers: [sc] }));
+      const candidates = (await con.clearanceScopeCandidates(ctxOf(eng), sc)).items.map((x) => x.code);
+      const cl = await con.recordClearance(ctxOf(eng), sc, { date: '2026-11-25', letterRef: 'SSO-1405-778', branch: 'Branch 12', alsoCovers: [sc2] });
       const byEng = await slug(con.decideClearance(ctxOf(eng), cl.id, { approve: true }));
       await con.decideClearance(ctxOf(mgr), cl.id, { approve: true });
       const allocOk = await slug(invs.allocate(ctxOf(acc), le, py.id, [{ invoiceId: ki.invoice!.id, amount: '100' }]));
       const g2 = await con.get(ctxOf(mgr), sc);
+      const g3 = await con.get(ctxOf(mgr), sc2);
+      record('contracts C-09 (one letter, several contracts): a clearance of one subcontract also covers another of the same subcontractor (a client contract or the contract itself is refused; only same-party subcontracts are offered); once approved, the other\'s final installment is no longer held and it shows the covering letter',
+        held2 === true && scopeClient === 'validation' && scopeSelf === 'validation' && candidates.join() === 'S-CLR2' && g2.clearances.find((x) => x.id === cl.id)?.alsoCovers.join() === 'S-CLR2'
+          && g3.cleared === true && g3.certificates.find((x) => x.id === k2.id)?.held === false && g3.clearancesCovering[0]?.letterRef === 'SSO-1405-778' && g3.clearancesCovering[0]?.contractCode === 'S-CLR',
+        JSON.stringify({ held2, scopeClient, scopeSelf, candidates, also: g2.clearances.find((x) => x.id === cl.id)?.alsoCovers, cleared3: g3.cleared, covering: g3.clearancesCovering }));
       record('contracts C-09: a subcontractor\'s final installment is invoiced but held until its clearance: a payment request and an allocation naming it are refused, finance shows why; the clearance is recorded by one and approved by another; then it is paid. The final installment is a subcontract\'s only',
         onClient === 'validation' && ki.held === true && ki.finalInstallment === true && listed?.held === 'clearance' && reqHeld === 'invoice-held' && allocHeld === 'invoice-held' && byEng === 'permission-denied' && allocOk === 'ok'
           && g2.cleared === true && g2.certificates.find((x) => x.id === k.id)?.held === false && g2.certificates.find((x) => x.id === k.id)?.invoice?.open === '0',

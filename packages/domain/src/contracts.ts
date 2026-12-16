@@ -264,6 +264,15 @@ export function releaseRoles(direction: ContractDirection, kind: ReleaseKind, am
 export function finalHeld(direction: ContractDirection, finalInstallment: boolean, clearanceApproved: boolean): boolean {
   return direction === 'subcontract' && finalInstallment && !clearanceApproved;
 }
+/* one clearance letter often names several contracts of the same subcontractor (§3.3 «دامنه»): it may cover other
+   subcontracts of the same company with the same party, never the contract itself twice */
+export function clearanceScopeIssue(main: { id: string; legalEntityId: string; partyCode: string; direction: ContractDirection }, other: { id: string; legalEntityId: string; partyCode: string; direction: ContractDirection }): 'same' | 'direction' | 'entity' | 'party' | null {
+  if (other.id === main.id) return 'same';
+  if (other.direction !== 'subcontract' || main.direction !== 'subcontract') return 'direction';
+  if (other.legalEntityId !== main.legalEntityId) return 'entity';
+  if (other.partyCode !== main.partyCode) return 'party';
+  return null;
+}
 export function clearanceOverdue(endsOn: string | null, today: string, clearanceApproved: boolean): boolean {
   if (clearanceApproved || !endsOn) return false;
   const due = new Date(Date.parse(`${endsOn}T00:00:00Z`)); due.setUTCFullYear(due.getUTCFullYear() + 1);
