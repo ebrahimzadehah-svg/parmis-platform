@@ -8,7 +8,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { checkWeldList, diameterInches, diffWelds, localDay, ndtSelect, ndtCoverage, arcEnergy, firstPassYield, packReadiness, pressureVerdict, qualCheck, repairRate, type NdtRecord, type WelderFacts, type WeldRow } from '@pax/domain';
+import { checkWeldList, diameterInches, diffWelds, localDay, ndtSelect, ndtCoverage, packRelease, arcEnergy, firstPassYield, packReadiness, pressureVerdict, qualCheck, repairRate, type NdtRecord, type WelderFacts, type WeldRow } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -274,7 +274,7 @@ export class WeldingService {
       .select(['q.tag_id', 'q.project_id']).where('q.report_id', '=', toBin(reportId)).where('q.tag_id', 'is not', null).execute() as Row[];
     if (!lines.length) return [];
     const welds = await db.selectFrom('site_welds').select(['tag', 'line']).where('tag_id', 'in', lines.map((l) => l.tag_id)).execute() as Row[];
-    const packs = await db.selectFrom('site_test_packs').select(['lines']).where('project_id', '=', lines[0]!.project_id).where('state', '=', 'passed').execute() as Row[];
+    const packs = await db.selectFrom('site_test_packs').select(['lines']).where('project_id', '=', lines[0]!.project_id).where('state', 'in', ['passed', 'released']).execute() as Row[];
     const tested = new Set(packs.flatMap((p) => json<string[]>(p.lines, [])));
     return welds.filter((w) => !tested.has(w.line as string)).map((w) => ({ path: `welds.${w.tag as string}`, code: 'pack-not-tested' }));
   }
@@ -429,7 +429,14 @@ export class WeldingService {
     const rd = packReadiness(welds.map((w) => ({ tag: w.tag as string, state: w.state as 'planned' | 'welded' | 'repair', missing: needed.filter((c) => !done.get(fromBin(w.tag_id))?.has(c.id)).map((c) => c.code), ndtOpen: open.has(fromBin(w.id)), pwhtNeeded: Boolean(w.pwht), pwhtDone: !!w.pwht_on })), 0);
     const cls = lines.length ? await db.selectFrom('site_pipe_lines as l').innerJoin('site_pipe_classes as c', 'c.id', 'l.class_id').select(['c.test_bar', 'c.hold_min']).where('l.project_id', '=', toBin(projectId)).where('l.line', 'in', lines).execute() as Row[] : [];
     const bars = [...new Set(cls.map((c) => (c.test_bar === null ? null : n(c.test_bar))))];
-    return { id: fromBin(p.id), code: p.code as string, lines, state: p.state as string, welds: welds.length, ...rd, testBar: bars.length === 1 ? bars[0] : null, holdMin: cls.length ? Math.max(...cls.map((c) => Number(c.hold_min ?? 0))) || null : null,
+    /* AUD-RD #24: every attempt kept; the temporary items to reinstate and their release */
+    const attempts = await db.selectFrom('site_test_attempts').selectAll().where('pack_id', '=', p.id).orderBy('seq').execute() as Row[];
+    const items = await db.selectFrom('site_test_pack_items').selectAll().where('pack_id', '=', p.id).orderBy('ref').execute() as Row[];
+    const rel = packRelease(p.state === 'released' ? 'passed' : p.state as string, items.map((i) => ({ ref: i.ref as string, reinstated: !!i.reinstated_on, verified: !!i.verified_on })));
+    return { id: fromBin(p.id), code: p.code as string, lines, state: p.state as string, welds: welds.length, ...rd,
+      attempts: attempts.map((a) => ({ seq: Number(a.seq), bar: n(a.bar), minutes: Number(a.minutes), passed: Boolean(a.passed), on: day(a.tested_on), gaugeRef: a.gauge_ref as string, calibRef: a.calib_ref as string })),
+      items: items.map((i) => ({ id: fromBin(i.id), ref: i.ref as string, kind: i.kind as string, note: (i.note ?? null) as string | null, reinstatedOn: day(i.reinstated_on), reinstatedBy: i.reinstated_by ? fromBin(i.reinstated_by) : null, verifiedOn: day(i.verified_on) })),
+      release: p.state === 'released' ? { issue: null, open: [], verified: rel.verified, total: rel.total } : rel, testBar: bars.length === 1 ? bars[0] : null, holdMin: cls.length ? Math.max(...cls.map((c) => Number(c.hold_min ?? 0))) || null : null,
       test: p.tested_on ? { bar: n(p.bar), minutes: Number(p.minutes), gaugeRef: (p.gauge_ref ?? null) as string | null, calibRef: (p.calib_ref ?? null) as string | null, on: day(p.tested_on) } : null, version: Number(p.version) };
   }
   async packs(ctx: RequestContext, projectId: string, workItemId: string) {
@@ -472,12 +479,15 @@ export class WeldingService {
     const { p, can } = await this.rightAt(ctx, projectId, 'view');
     if (!(await can('report'))) throw denied('Needs site.report.create');
     const me = this.me(ctx);
-    if (pk.state === 'passed') throw new ProblemException(409, 'pack-tested', 'This pack already passed its test', {}, [{ path: 'pack', message: 'pack-tested' }]);
+    if (pk.state === 'passed' || pk.state === 'released') throw new ProblemException(409, 'pack-tested', 'This pack already passed its test', {}, [{ path: 'pack', message: 'pack-tested' }]);
     const v = await this.packView(db, projectId, fromBin(pk.work_item_id), pk);
     if (!v.ready) throw new ProblemException(409, 'pack-not-ready', `${v.gaps.length} gap(s) before the test`, {}, v.gaps.slice(0, 100).map((g) => ({ path: `welds.${g.tag}`, message: `${g.gap}${g.detail ? `:${g.detail}` : ''}` })));
     const pv = pressureVerdict({ testBar: v.testBar, holdMin: v.holdMin }, { bar: b.bar, minutes: b.minutes });
     if (pv) throw new ProblemException(409, pv, pv === 'low-pressure' ? `At least ${v.testBar} bar` : pv === 'short-hold' ? `Held at least ${v.holdMin} minutes` : 'The class has no test pressure', {}, [{ path: pv === 'short-hold' ? 'minutes' : 'bar', message: `${pv}:${pv === 'short-hold' ? v.holdMin : v.testBar}` }]);
     const today = await this.today(db, p.legalEntityId);
+    /* AUD-RD #24: the attempt is kept as it was; a failed one is never overwritten by the next */
+    const lastSeq = await db.selectFrom('site_test_attempts').select((eb) => eb.fn.max('seq').as('m')).where('pack_id', '=', pk.id).executeTakeFirst() as Row | undefined;
+    await db.insertInto('site_test_attempts').values({ id: toBin(uuidv7()), pack_id: pk.id, seq: Number(lastSeq?.m ?? 0) + 1, bar: String(b.bar), minutes: b.minutes, gauge_ref: b.gaugeRef.trim(), calib_ref: b.calibRef.trim(), passed: b.passed, tested_on: today, tested_by: toBin(me), created_by: toBin(me), updated_by: toBin(me) }).execute();
     await db.updateTable('site_test_packs').set((eb) => ({ state: b.passed ? 'passed' : 'failed', bar: String(b.bar), minutes: b.minutes, gauge_ref: b.gaugeRef.trim(), calib_ref: b.calibRef.trim(), tested_on: today, tested_by: toBin(me), updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', pk.id).execute();
     await this.audit.record(db, ctx, { action: 'site.test-pack.tested', objectModule: 'site', objectType: 'test-pack', objectId: packId, projectId: p.id, changes: { code: pk.code, bar: b.bar, minutes: b.minutes, passed: b.passed, gauge: b.gaugeRef, calibration: b.calibRef } });
     /* a failed test proposes a nonconformity on the pack's welds (quality raises it) */
@@ -500,5 +510,60 @@ export class WeldingService {
     await db.updateTable('site_welds').set((eb) => ({ pwht_on: today, pwht_chart: b.chartRef.trim(), pwht_hold_c: Math.round(b.holdC), updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', w.id).execute();
     await this.audit.record(db, ctx, { action: 'site.weld.pwht', objectModule: 'site', objectType: 'weld', objectId: weldId, projectId: p.id, changes: { tag: w.tag, chart: b.chartRef, holdC: b.holdC } });
     return { on: today };
+  }
+
+  /* AUD-RD #24: the temporary items of a pack (blind, removed valve, spool), put back after the test and verified by a
+     second person; the pack is released for service only when all are verified */
+  private async packOf(db: Kysely<any>, packId: string) {
+    const pk = await db.selectFrom('site_test_packs').selectAll().where('id', '=', toBin(packId)).executeTakeFirst() as Row | undefined;
+    if (!pk) throw new ProblemException(404, 'not-found', 'Not found');
+    return pk;
+  }
+  async addPackItem(ctx: RequestContext, packId: string, b: { ref: string; kind: string; note?: string | null }) {
+    const db = this.db(ctx);
+    const pk = await this.packOf(db, packId);
+    const { p } = await this.rightAt(ctx, fromBin(pk.project_id), 'plan');
+    const me = this.me(ctx);
+    if (pk.state === 'released') throw new ProblemException(409, 'pack-released', 'The pack is released', {}, [{ path: 'pack', message: 'pack-released' }]);
+    const ref = b.ref.trim().toUpperCase();
+    const dup = await db.selectFrom('site_test_pack_items').select('id').where('pack_id', '=', pk.id).where('ref', '=', ref).executeTakeFirst();
+    if (dup) throw invalid('ref', 'duplicate', 'Already in the pack');
+    const id = uuidv7();
+    await db.insertInto('site_test_pack_items').values({ id: toBin(id), pack_id: pk.id, ref, kind: b.kind.trim(), note: b.note?.trim() || null, created_by: toBin(me), updated_by: toBin(me) }).execute();
+    await this.audit.record(db, ctx, { action: 'site.test-pack.item', objectModule: 'site', objectType: 'test-pack', objectId: packId, projectId: p.id, changes: { ref, kind: b.kind } });
+    return { id };
+  }
+  async reinstateItem(ctx: RequestContext, itemId: string, b: { verify: boolean }) {
+    const db = this.db(ctx);
+    const it = await db.selectFrom('site_test_pack_items').selectAll().where('id', '=', toBin(itemId)).executeTakeFirst() as Row | undefined;
+    if (!it) throw new ProblemException(404, 'not-found', 'Not found');
+    const pk = await this.packOf(db, fromBin(it.pack_id));
+    const { p, can } = await this.rightAt(ctx, fromBin(pk.project_id), 'view');
+    if (!(await can('report'))) throw denied('Needs site.report.create');
+    const me = this.me(ctx);
+    if (pk.state !== 'passed') throw new ProblemException(409, 'not-passed', 'Items are put back after the pack passed its test', {}, [{ path: 'pack', message: 'not-passed' }]);
+    const today = await this.today(db, p.legalEntityId);
+    if (!b.verify) {
+      if (it.reinstated_on) throw new ProblemException(409, 'item-done', 'Already put back', {}, [{ path: 'item', message: 'item-done' }]);
+      await db.updateTable('site_test_pack_items').set((eb) => ({ reinstated_by: toBin(me), reinstated_on: today, updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', it.id).execute();
+    } else {
+      if (!it.reinstated_on) throw new ProblemException(409, 'not-reinstated', 'Put it back before verifying', {}, [{ path: 'item', message: 'not-reinstated' }]);
+      if (it.verified_on) throw new ProblemException(409, 'item-done', 'Already verified', {}, [{ path: 'item', message: 'item-done' }]);
+      if (fromBin(it.reinstated_by) === me) throw denied('Verified by someone other than who put it back');
+      await db.updateTable('site_test_pack_items').set((eb) => ({ verified_by: toBin(me), verified_on: today, updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', it.id).execute();
+    }
+    await this.audit.record(db, ctx, { action: b.verify ? 'site.test-pack.item-verified' : 'site.test-pack.item-reinstated', objectModule: 'site', objectType: 'test-pack', objectId: fromBin(pk.id), projectId: p.id, changes: { ref: it.ref } });
+  }
+  async releasePack(ctx: RequestContext, packId: string) {
+    const db = this.db(ctx);
+    const pk = await this.packOf(db, packId);
+    const { p } = await this.rightAt(ctx, fromBin(pk.project_id), 'plan');
+    const me = this.me(ctx);
+    const items = await db.selectFrom('site_test_pack_items').select(['ref', 'reinstated_on', 'verified_on']).where('pack_id', '=', pk.id).execute() as Row[];
+    const r = packRelease(pk.state as string, items.map((i) => ({ ref: i.ref as string, reinstated: !!i.reinstated_on, verified: !!i.verified_on })));
+    if (r.issue) throw new ProblemException(409, r.issue === 'not-passed' ? 'not-passed' : 'items-open', r.issue === 'not-passed' ? 'The pack has not passed its test' : `${r.open.length} item(s) not verified`, {}, (r.open.length ? r.open : ['-']).map((x) => ({ path: 'items', message: x })));
+    await db.updateTable('site_test_packs').set((eb) => ({ state: 'released', updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', pk.id).where('state', '=', 'passed').execute();
+    await this.audit.record(db, ctx, { action: 'site.test-pack.released', objectModule: 'site', objectType: 'test-pack', objectId: packId, projectId: p.id, changes: { code: pk.code, items: r.total } });
+    return { state: 'released' };
   }
 }

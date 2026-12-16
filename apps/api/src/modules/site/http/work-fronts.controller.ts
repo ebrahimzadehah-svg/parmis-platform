@@ -100,6 +100,13 @@ export class WorkFrontsController {
   modelLinks(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.wf.modelLinks(ctx, id); }
   @Put('projects/:id/model-links') @Authenticated() @HttpCode(200)
   saveModelLinks(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ viewerUrl: z.string().trim().max(500).nullable().optional(), rows: z.array(z.strictObject({ tag: z.string().trim().min(1).max(80), ref: z.string().trim().min(1).max(120) })).max(20_000).optional() }))) b: { viewerUrl?: string | null; rows?: { tag: string; ref: string }[] }) { return this.wf.saveModelLinks(ctx, id, b); }
+  /* AUD-RD #24: a pack's temporary items put back and verified, then its release */
+  @Post('test-packs/:id/items') @Authenticated() @HttpCode(201)
+  packItem(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ ref: z.string().trim().min(1).max(60), kind: z.string().trim().min(2).max(20), note: text(300).nullable().optional() }))) b: { ref: string; kind: string; note?: string | null }) { return this.weld.addPackItem(ctx, id, b); }
+  @Post('test-pack-items/:id/reinstate') @Authenticated() @HttpCode(204)
+  async packItemReinstate(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ verify: z.boolean() }))) b: { verify: boolean }) { await this.weld.reinstateItem(ctx, id, b); }
+  @Post('test-packs/:id/release') @Authenticated() @HttpCode(200)
+  packRelease(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.weld.releasePack(ctx, id); }
   @Get('work-packages/:id/cut-plan') @Authenticated()
   proposePlan(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.cab.proposePlan(ctx, id); }
   @Get('work-packages/:id/cut-plans') @Authenticated()

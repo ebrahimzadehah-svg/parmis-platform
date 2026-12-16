@@ -156,3 +156,15 @@ describe('AUD-RD #17 coverage and shortfall', async () => {
     expect(r.shortfall).toEqual([{ for: 'W1', missing: 1 }]);
   });
 });
+
+describe('AUD-RD #24 reinstatement before release', async () => {
+  const { packRelease } = await import('../src/pipe-welding');
+  it('a passed test with a blind not yet verified is not released; all verified releases; a failed or open pack never', () => {
+    const items = [{ ref: 'BL-1', reinstated: true, verified: true }, { ref: 'BL-2', reinstated: true, verified: false }, { ref: 'V-3', reinstated: false, verified: false }];
+    expect(packRelease('passed', items)).toEqual({ issue: 'items-open', open: ['BL-2', 'V-3'], verified: 1, total: 3 });
+    expect(packRelease('passed', items.map((i) => ({ ...i, reinstated: true, verified: true })))).toMatchObject({ issue: null, verified: 3 });
+    expect(packRelease('failed', []).issue).toBe('not-passed');
+    expect(packRelease('open', []).issue).toBe('not-passed');
+    expect(packRelease('passed', []).issue).toBeNull();
+  });
+});

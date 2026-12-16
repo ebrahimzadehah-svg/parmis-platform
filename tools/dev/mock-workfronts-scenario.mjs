@@ -50,7 +50,8 @@ const ndtPick = (only) => { const added = []; for (const l of pipeLots().values(
 /* WF-4c: a pack's readiness from its lines' welds (no parts in this mock), its examinations and heat treatment */
 const packView = (p) => { const welds = S.pipe.welds.filter((w) => w.active && p.lines.includes(w.line)); const cls = p.lines.map((l) => S.pipe.classes.find((c) => c.code === S.pipe.lines.find((x) => x.line === l)?.classCode)).filter(Boolean);
   const rd = dom.packReadiness(welds.map((w) => ({ tag: w.tag, state: w.state, missing: [], ndtOpen: S.pipe.ndt.some((r) => r.tag === w.tag && !r.result), pwhtNeeded: !!w.pwht, pwhtDone: !!w.pwhtOn })), 0);
-  return { id: p.id, code: p.code, lines: p.lines, state: p.state, welds: welds.length, ...rd, testBar: cls[0]?.testBar ?? null, holdMin: cls[0]?.holdMin ?? null, test: p.test }; };
+  const items = p.items ?? []; const rel = dom.packRelease(p.state === 'released' ? 'passed' : p.state, items.map((i) => ({ ref: i.ref, reinstated: !!i.reinstatedOn, verified: !!i.verifiedOn })));
+  return { id: p.id, code: p.code, lines: p.lines, state: p.state, welds: welds.length, ...rd, testBar: cls[0]?.testBar ?? null, holdMin: cls[0]?.holdMin ?? null, test: p.test, attempts: p.attempts ?? [], items, release: rel }; };
 /* WF-4d: the plan of the current cut list by section and grade */
 const steelPlan = () => { const st = { kerf: 3, minRemnant: 500, barLength: 12000, sheetW: 6000, sheetH: 2000, plateKerf: 4, set: false, ...(S.steel.settings ? { ...S.steel.settings, set: true } : {}) };
   const groups = new Map(); for (const r of S.steel.parts) { const k = `${r.kind}|${r.section}${r.grade ? ` ${r.grade}` : ''}`; groups.set(k, [...(groups.get(k) ?? []), r]); }
@@ -225,7 +226,15 @@ export function workFrontsRoutes() {
     ['POST', /^\/site\/test-packs\/[^/]+\/test$/, (u, raw) => { const b = body(raw); const p = S.pipe.packs.find((x) => x.id === u.split('/')[3]); if (p.state === 'passed') return problem(409, 'pack-tested', 'Tested');
       const v = packView(p); if (!v.ready) return problem(409, 'pack-not-ready', 'Not ready');
       const pv = dom.pressureVerdict({ testBar: v.testBar, holdMin: v.holdMin }, { bar: b.bar, minutes: b.minutes }); if (pv) return problem(409, pv, pv);
+      (p.attempts ??= []).push({ seq: p.attempts.length + 1, bar: b.bar, minutes: b.minutes, passed: b.passed, on: today() });
       p.state = b.passed ? 'passed' : 'failed'; p.test = { bar: b.bar, minutes: b.minutes, on: today() }; return [200, { state: p.state, ncr: null }]; }],
+    ['POST', /^\/site\/test-packs\/[^/]+\/items$/, (u, raw) => { const b = body(raw); const p = S.pipe.packs.find((x) => x.id === u.split('/')[3]); (p.items ??= []).push({ id: `ti-${b.ref}`, ref: b.ref.toUpperCase(), kind: b.kind, reinstatedOn: null, reinstatedBy: null, verifiedOn: null }); return [201, { id: `ti-${b.ref}` }]; }],
+    ['POST', /^\/site\/test-pack-items\/[^/]+\/reinstate$/, (u, raw) => { const b = body(raw); const id = u.split('/')[3]; const p = S.pipe.packs.find((x) => (x.items ?? []).some((i) => i.id === id)); const it = p.items.find((i) => i.id === id);
+      if (p.state !== 'passed') return problem(409, 'not-passed', 'No');
+      if (!b.verify) { it.reinstatedOn = today(); it.reinstatedBy = me(); return [204, null]; }
+      if (!it.reinstatedOn) return problem(409, 'not-reinstated', 'No'); if (it.reinstatedBy === me()) return problem(403, 'permission-denied', 'Verified by someone other than who put it back'); it.verifiedOn = today(); return [204, null]; }],
+    ['POST', /^\/site\/test-packs\/[^/]+\/release$/, (u) => { const p = S.pipe.packs.find((x) => x.id === u.split('/')[3]); const r = dom.packRelease(p.state, (p.items ?? []).map((i) => ({ ref: i.ref, reinstated: !!i.reinstatedOn, verified: !!i.verifiedOn })));
+      if (r.issue) return problem(409, r.issue, 'No'); p.state = 'released'; return [200, { state: 'released' }]; }],
     ['POST', /^\/site\/welds\/[^/]+\/pwht$/, (u) => { const w = S.pipe.welds.find((x) => x.id === u.split('/')[3]); if (!w.pwht) return problem(409, 'pwht-not-needed', 'No'); if (w.state !== 'welded') return problem(409, 'not-welded', 'No'); w.pwhtOn = today(); return [200, { on: today() }]; }],
     /* WF-4d: plates and profiles with the real rules (planBars, planPlates, stockToBuy) */
     ['GET', /^\/site\/projects\/[^/]+\/steel\?/, () => [200, { parts: S.steel.parts, proposal: steelPlan(), plans: S.steel.plans, can: { plan: true }, me: me() }]],

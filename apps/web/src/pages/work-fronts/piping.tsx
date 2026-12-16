@@ -310,7 +310,7 @@ function SubDialog({ rec, options, onClose }: { rec: NdtRec; options: string[]; 
   );
 }
 
-interface Pack { id: string; code: string; lines: string[]; state: string; welds: number; ready: boolean; gaps: { tag: string; gap: string; detail?: string }[]; testBar: number | null; holdMin: number | null; test: { bar: number; minutes: number; on: string | null } | null }
+interface Pack { id: string; code: string; lines: string[]; state: string; welds: number; ready: boolean; gaps: { tag: string; gap: string; detail?: string }[]; testBar: number | null; holdMin: number | null; test: { bar: number; minutes: number; on: string | null } | null; attempts?: { seq: number; bar: number; minutes: number; passed: boolean; on: string | null }[]; items?: { id: string; ref: string; kind: string; reinstatedOn: string | null; verifiedOn: string | null }[]; release?: { issue: string | null; open: string[]; verified: number; total: number } }
 /* §5 (E21, E22): the pressure test packs: lines of one test pressure; ready only when every weld is complete; the test
    at least the class's pressure, held its minutes */
 function PacksPanel({ projectId, workItemId, lines }: { projectId: string; workItemId: string; lines: string[] }) {
@@ -328,10 +328,12 @@ function PacksPanel({ projectId, workItemId, lines }: { projectId: string; workI
         {d.items.map((p) => (
           <div key={p.id} className="grid gap-1 border-b border-line pb-2 text-sm" data-pack={p.code} data-pack-ready={p.ready ? '1' : '0'} data-pack-state={p.state}>
             <p className="flex flex-wrap items-center gap-2"><bdi dir="ltr" className="font-medium">{p.code}</bdi><bdi dir="ltr" className="text-xs">{p.lines.join(', ')}</bdi><span className="text-xs text-fg-2">{fill(PW.packLine, { n: fmt.num(p.welds), b: p.testBar === null ? '—' : fmt.qty(p.testBar) })}</span>
-              {p.state === 'passed' ? <Badge tone="success">{fill(PW.packPassed, { b: fmt.qty(p.test?.bar ?? 0), d: p.test?.on ? fmt.date(p.test.on) : '—' })}</Badge> : p.ready ? <Badge tone="success">{PW.packReady}</Badge> : <Badge tone="danger">{fill(PW.packGaps, { n: fmt.num(p.gaps.length) })}</Badge>}
+              {p.state === 'released' ? <span data-pack-released><Badge tone="success">{PW.packReleased}</Badge></span> : p.state === 'passed' ? <Badge tone="success">{fill(PW.packPassed, { b: fmt.qty(p.test?.bar ?? 0), d: p.test?.on ? fmt.date(p.test.on) : '—' })}</Badge> : p.ready ? <Badge tone="success">{PW.packReady}</Badge> : <Badge tone="danger">{fill(PW.packGaps, { n: fmt.num(p.gaps.length) })}</Badge>}
               {p.state === 'failed' && <Badge tone="danger">{PW.packFailed}</Badge>}
-              {d.can.report && p.state !== 'passed' && <Button size="sm" variant="ghost" onClick={() => setTesting(p)} data-pack-test={p.code}>{PW.packTest}</Button>}</p>
-            {!p.ready && p.state !== 'passed' && p.gaps.length > 0 && <ul className="text-2xs text-danger" data-pack-gaps>{p.gaps.slice(0, 12).map((g) => <li key={`${g.tag}-${g.gap}`}><bdi dir="ltr">{g.tag}</bdi>: {(PW.gaps as Record<string, string>)[g.gap] ?? g.gap}{g.detail ? ` (${g.detail})` : ''}</li>)}{p.gaps.length > 12 ? <li>…</li> : null}</ul>}
+              {d.can.report && p.state !== 'passed' && p.state !== 'released' && <Button size="sm" variant="ghost" onClick={() => setTesting(p)} data-pack-test={p.code}>{PW.packTest}</Button>}</p>
+            {(p.attempts?.length ?? 0) > 0 && <p className="text-2xs text-fg-2" data-attempts={p.attempts!.map((a) => (a.passed ? 'P' : 'F')).join('')}>{p.attempts!.map((a) => fill(PW.attemptLine, { n: fmt.num(a.seq), b: fmt.qty(a.bar), m: fmt.num(a.minutes), r: a.passed ? PW.results.accept : PW.results.reject })).join(' · ')}</p>}
+            {(p.state === 'passed' || p.state === 'released' || (p.items?.length ?? 0) > 0) && <ReinstatePanel pack={p} canPlan={d.can.plan} canReport={d.can.report} />}
+            {!p.ready && p.state !== 'passed' && p.state !== 'released' && p.gaps.length > 0 && <ul className="text-2xs text-danger" data-pack-gaps>{p.gaps.slice(0, 12).map((g) => <li key={`${g.tag}-${g.gap}`}><bdi dir="ltr">{g.tag}</bdi>: {(PW.gaps as Record<string, string>)[g.gap] ?? g.gap}{g.detail ? ` (${g.detail})` : ''}</li>)}{p.gaps.length > 12 ? <li>…</li> : null}</ul>}
           </div>))}
         {d.can.plan && <div className="grid items-end gap-2 sm:grid-cols-3">
           <TextField label={PW.packCode} value={code} onChange={setCode} dir="ltr" maxLength={40} />
@@ -374,5 +376,32 @@ function PwhtDialog({ weld, onClose }: { weld: Weld; onClose: () => void }) {
       onSubmit={async () => { await api('POST', `/site/welds/${weld.id}/pwht`, { body: { chartRef: chart.trim(), holdC: Number(faDigits(c)) } }); toast(PW.pwhtSaved, 'success'); invalidate('workfronts'); }}>
       <div className="grid gap-2 sm:grid-cols-2"><TextField label={PW.pwhtChart} value={chart} onChange={setChart} dir="ltr" maxLength={80} /><TextField label={PW.pwhtHold} value={c} onChange={setC} inputMode="numeric" dir="ltr" /></div>
     </FormDialog>
+  );
+}
+
+/* AUD-RD #24: the temporary items of a pack put back after the test and verified by a second person, then the release */
+function ReinstatePanel({ pack, canPlan, canReport }: { pack: Pack; canPlan: boolean; canReport: boolean }) {
+  const { t, fmt } = useT();
+  const PW = t.wf.piping;
+  const toast = useToast();
+  const [ref, setRef] = useState(''); const [kind, setKind] = useState('blind');
+  const act = async (f: () => Promise<unknown>, ok: string) => { try { await f(); toast(ok); invalidate('workfronts'); } catch (e) { toast(errorText(t, e), 'danger'); } };
+  const items = pack.items ?? [];
+  return (
+    <div className="grid gap-1 rounded-md bg-surface-2/50 p-2 text-xs" data-reinstate={pack.code}>
+      <p className="font-medium">{fill(PW.reinstateLine, { v: fmt.num(pack.release?.verified ?? 0), t: fmt.num(pack.release?.total ?? 0) })}</p>
+      {items.map((i) => (
+        <p key={i.id} className="flex flex-wrap items-center gap-2" data-item={i.ref} data-item-state={i.verifiedOn ? 'verified' : i.reinstatedOn ? 'reinstated' : 'open'}>
+          <bdi dir="ltr">{i.ref}</bdi><span className="text-fg-2">{(PW.itemKinds as Record<string, string>)[i.kind] ?? i.kind}</span>
+          {i.verifiedOn ? <Badge tone="success">{fill(PW.itemVerified, { d: fmt.date(i.verifiedOn) })}</Badge> : i.reinstatedOn ? <><Badge tone="warning">{PW.itemReinstated}</Badge>{canReport && pack.state === 'passed' && <Button size="sm" variant="ghost" onClick={() => act(() => api('POST', `/site/test-pack-items/${i.id}/reinstate`, { body: { verify: true } }), PW.itemVerifiedToast)} data-verify={i.ref}>{PW.verify}</Button>}</>
+            : canReport && pack.state === 'passed' && <Button size="sm" variant="ghost" onClick={() => act(() => api('POST', `/site/test-pack-items/${i.id}/reinstate`, { body: { verify: false } }), PW.itemReinstatedToast)} data-reinstate-item={i.ref}>{PW.reinstate}</Button>}
+        </p>))}
+      {canPlan && pack.state !== 'released' && <div className="flex flex-wrap items-end gap-2">
+        <TextField label={PW.itemRef} value={ref} onChange={setRef} dir="ltr" maxLength={60} />
+        <SelectField label={PW.itemKind} value={kind} onChange={setKind} options={['blind', 'valve', 'spool', 'instrument', 'other'].map((k) => ({ value: k, label: (PW.itemKinds as Record<string, string>)[k] ?? k }))} />
+        <Button size="sm" variant="secondary" disabled={!ref.trim()} onClick={() => act(async () => { await api('POST', `/site/test-packs/${pack.id}/items`, { body: { ref: ref.trim(), kind } }); setRef(''); }, PW.itemAdded)} data-add-item><Plus className="size-3.5" />{PW.addItem}</Button>
+        {pack.state === 'passed' && <Button size="sm" disabled={!!pack.release?.issue} title={pack.release?.issue ? fill(PW.releaseBlocked, { t: pack.release.open.join('، ') }) : undefined} onClick={() => act(() => api('POST', `/site/test-packs/${pack.id}/release`), PW.packReleasedToast)} data-release-pack>{PW.releasePack}</Button>}
+      </div>}
+    </div>
   );
 }

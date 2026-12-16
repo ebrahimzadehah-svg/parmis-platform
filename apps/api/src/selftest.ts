@@ -6994,11 +6994,22 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
     for (const x of wl8) await wld.recordWeld(ctxOf(admin), x.id, { welders: [{ stamp: 'W-07', process: 'GTAW' }] });
     const pk1 = (await wld.packs(ctxOf(to), pA, w8)).items[0]!;
     const low = await slug(wld.recordPackTest(ctxOf(admin), tp1, { bar: 14, minutes: 30, gaugeRef: 'PG-11', calibRef: 'CAL-2026-11', passed: true }));
+    const failedT = await wld.recordPackTest(ctxOf(admin), tp1, { bar: 15, minutes: 30, gaugeRef: 'PG-11', calibRef: 'CAL-2026-11', passed: false });
+    const { id: bl1 } = await wld.addPackItem(ctxOf(to), tp1, { ref: 'BL-1', kind: 'blind', note: 'Blind at the pump suction' });
+    const earlyItem = await slug(wld.reinstateItem(ctxOf(admin), bl1, { verify: false }));
     const passed = await wld.recordPackTest(ctxOf(admin), tp1, { bar: 15, minutes: 30, gaugeRef: 'PG-11', calibRef: 'CAL-2026-11', passed: true });
     const twiceP = await slug(wld.recordPackTest(ctxOf(admin), tp1, { bar: 15, minutes: 30, gaugeRef: 'PG-11', calibRef: 'CAL-2026-11', passed: true }));
-    record('work fronts (WF-4c, 5, 7.4, E21, E22): a pack of lines of 15 and 30 bar is refused; TP-01 is not ready while its 2 welds are not welded (each named); once welded it is ready; 14 bar under the class\'s 15 is refused; 15 bar passes; a pack that passed is not tested again',
+    /* AUD-RD #24: both attempts kept; the blind is put back, verified by another person, then the pack is released */
+    const relEarly = await slug(wld.releasePack(ctxOf(to), tp1));
+    await wld.reinstateItem(ctxOf(admin), bl1, { verify: false });
+    const selfVer = await slug(wld.reinstateItem(ctxOf(admin), bl1, { verify: true }));
+    await wld.reinstateItem(ctxOf(sm), bl1, { verify: true });
+    const rel = await wld.releasePack(ctxOf(to), tp1);
+    const pkR = (await wld.packs(ctxOf(to), pA, w8)).items[0]!;
+    record('work fronts (WF-4c, 5, 7.4, E21, E22): a pack of lines of 15 and 30 bar is refused; TP-01 is not ready while its 2 welds are not welded (each named); once welded it is ready; 14 bar under the class\'s 15 is refused; 15 bar passes; a pack that passed is not tested again; the failed attempt before it is kept; a blind is put back only after the pass, verified by another person, and the pack is released only then (AUD-RD #24)',
       mixed === 'mixed-pressure' && notReady === 'pack-not-ready' && !pk0.ready && pk0.gaps.length === 2 && pk0.gaps.every((g) => g.gap === 'not-welded') && pk1.ready && pk1.testBar === 15
-        && low === 'low-pressure' && passed.state === 'passed' && twiceP === 'pack-tested',
+        && low === 'low-pressure' && failedT.state === 'failed' && earlyItem === 'not-passed' && passed.state === 'passed' && twiceP === 'pack-tested'
+        && relEarly === 'items-open' && selfVer === 'permission-denied' && rel.state === 'released' && pkR.attempts.map((a) => a.passed).join() === 'false,true' && pkR.items[0]!.verifiedOn === T,
       JSON.stringify({ mixed, notReady, pk0: pk0.gaps, pk1: { ready: pk1.ready, testBar: pk1.testBar }, low, passed, twiceP }));
 
     /* WF-4d (WORK-FRONTS-WF4.md §10): plates and profiles. Stock: 6 m bars, 3 mm saw, 500 mm remnant; sheets 3000 × 1500

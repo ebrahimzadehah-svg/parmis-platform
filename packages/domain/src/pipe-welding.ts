@@ -189,3 +189,13 @@ export function ndtCoverage(population: number, records: readonly { tag: string;
     required: req.length, examined: examined.size,
   };
 }
+
+/* ---------------------------------------------------------------- AUD-RD #24: reinstatement and release */
+export interface PackItem { ref: string; reinstated: boolean; verified: boolean }
+/** may a pack be released for service? Only after its pressure test passed and every temporary item (blind, removed
+    valve, spool) is put back and verified by a second person; a passed test alone is not ready for service */
+export function packRelease(state: string, items: readonly PackItem[]): { issue: 'not-passed' | 'items-open' | null; open: string[]; verified: number; total: number } {
+  const open = items.filter((i) => !i.verified).map((i) => i.ref);
+  const issue = state !== 'passed' ? 'not-passed' : open.length ? 'items-open' : null;
+  return { issue, open, verified: items.length - open.length, total: items.length };
+}

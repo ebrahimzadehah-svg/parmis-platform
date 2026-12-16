@@ -560,6 +560,24 @@ test('WF-4c (WORK-FRONTS-WF4.md §5, §7.4; E21, E22): a pack is not ready while
   await expect(page.getByText('Pack passed its test')).toBeVisible();
   await expect(tp).toHaveAttribute('data-pack-state', 'passed');
   await expect(tp.locator('[data-pack-test]')).toHaveCount(0);
+  await expect(tp.locator('[data-attempts]')).toHaveAttribute('data-attempts', 'P');
+  /* AUD-RD #24: a blind put back and verified by another person before the pack is released for service */
+  const rs = tp.locator('[data-reinstate="TP-01"]');
+  await rs.getByLabel('Item').fill('BL-1');
+  await rs.locator('[data-add-item]').click();
+  await expect(rs.locator('[data-release-pack]')).toBeDisabled();
+  await rs.locator('[data-reinstate-item="BL-1"]').click();
+  await expect(rs.locator('[data-item="BL-1"]')).toHaveAttribute('data-item-state', 'reinstated');
+  /* the one who put it back cannot verify it: refused, it stays unverified */
+  await rs.locator('[data-verify="BL-1"]').click();
+  await page.reload();
+  await expect(page.locator('[data-reinstate="TP-01"] [data-item="BL-1"]')).toHaveAttribute('data-item-state', 'reinstated');
+  await request.post(api(baseURL, '/__e2e/wf/role'), { data: { role: 'manager' } });
+  await page.reload();
+  await page.locator('[data-reinstate="TP-01"] [data-verify="BL-1"]').click();
+  await expect(page.locator('[data-reinstate="TP-01"] [data-item="BL-1"]')).toHaveAttribute('data-item-state', 'verified');
+  await page.locator('[data-reinstate="TP-01"] [data-release-pack]').click();
+  await expect(page.locator('[data-pack="TP-01"]')).toHaveAttribute('data-pack-state', 'released');
 });
 
 test('WF-4d (WORK-FRONTS-WF4.md §10): the stock is set (6 m bars, 3 mm saw, 500 mm remnant; 3000 × 1500 sheets, no kerf); a cut list with a mark twice is refused; IPE200 takes 3 bars (67.78 %), PL10 2 sheets (66.67 %); who prepared the plan cannot approve it; after the cut list changed the plan is refused; prepared again, another person approves it', async ({ page, request, baseURL }) => {
