@@ -144,3 +144,27 @@ export function pressureVerdict(cls: { testBar: number | null; holdMin: number |
   if (cls.holdMin && t.minutes < cls.holdMin) return 'short-hold';
   return null;
 }
+
+/* ---------------------------------------------------------------- AUD-RD #13: arc energy (a library engine) */
+/** arc energy of a pass with steady readings: 60 · U · I ÷ (1000 · v), v = 60 · length ÷ seconds (mm/min): kJ/mm. It is
+    ARC energy: the effective heat input needs a process efficiency the approved method gives, never assumed here.
+    Zero or negative length or time, or a missing reading, gives no figure */
+export function arcEnergy(r: { volts: number; amps: number; lengthMm: number; seconds: number }): number | null {
+  if (![r.volts, r.amps, r.lengthMm, r.seconds].every((x) => Number.isFinite(x)) || r.volts <= 0 || r.amps <= 0 || r.lengthMm <= 0 || r.seconds <= 0) return null;
+  const v = (60 * r.lengthMm) / r.seconds;
+  return Math.round(((60 * r.volts * r.amps) / (1000 * v)) * 10_000) / 10_000;
+}
+/** arc energy of a pulsed or varying pass: the power integrated over synchronized intervals (Σ U·I·Δt ÷ 1000 ÷ length),
+    never the product of mean voltage and mean current; a gap, a negative duration or no length gives no figure */
+export function integratedArcEnergy(samples: readonly { volts: number; amps: number; seconds: number }[], lengthMm: number): number | null {
+  if (!samples.length || !(lengthMm > 0) || samples.some((s) => !(s.seconds > 0) || !Number.isFinite(s.volts) || !Number.isFinite(s.amps) || s.volts < 0 || s.amps < 0)) return null;
+  const joules = samples.reduce((t, s) => t + s.volts * s.amps * s.seconds, 0);
+  return Math.round((joules / 1000 / lengthMm) * 10_000) / 10_000;
+}
+/** AUD-RD #13: first-pass yield by unique welds: those accepted at their first examination ÷ those examined at least once */
+export function firstPassYield(results: readonly { tag: string; result: 'accept' | 'reject' }[]): number | null {
+  const first = new Map<string, 'accept' | 'reject'>();
+  for (const r of results) if (!first.has(r.tag)) first.set(r.tag, r.result);
+  if (!first.size) return null;
+  return Math.round(([...first.values()].filter((x) => x === 'accept').length / first.size) * 10_000) / 100;
+}

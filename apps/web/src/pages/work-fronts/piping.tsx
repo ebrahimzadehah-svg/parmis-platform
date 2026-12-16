@@ -19,7 +19,7 @@ interface PipeClass { id: string; code: string; processes: string[]; material: s
 interface Qual { id: string; process: string; material: string; sizeMin: number; sizeMax: number; testedOn: string; suspended: boolean; certRef: string | null; today: string | null }
 interface Welder { id: string; stamp: string; name: string; active: boolean; lastWeld: Record<string, string>; quals: Qual[] }
 interface Setup { classes: PipeClass[]; lines: { line: string; classCode: string | null; system: string | null }[]; welders: Welder[]; can: { plan: boolean; report: boolean } }
-interface Weld { id: string; tag: string; line: string; spool: string | null; type: string; size: number; material: string; pwht?: boolean; pwhtOn?: string | null; repairs?: number; active: boolean; red: boolean; state: string; weldedOn: string | null; welders: { stamp: string; process: string }[] }
+interface Weld { id: string; tag: string; line: string; spool: string | null; type: string; size: number; material: string; pwht?: boolean; pwhtOn?: string | null; repairs?: number; active: boolean; red: boolean; state: string; weldedOn: string | null; welders: { stamp: string; process: string; lot?: string; arcEnergy?: number | null }[] }
 interface Welds { items: Weld[]; revisions: { revision: number; docRef: string | null; diff: { added: string[]; removed: { tag: string }[]; changed: { tag: string; red: boolean }[] } | null; warnings: { tag: string; code: string }[] }[]; di: { total: number; done: number; percent: number }; settings: { weldComponentId: string | null; testComponentId?: string | null; continuityMonths: number }; can: { plan: boolean; report: boolean } }
 
 const faDigits = (v: string) => v.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/٫/g, '.');
@@ -94,7 +94,7 @@ export function PipingPage({ projectId }: { projectId: string }) {
                       <tr key={x.id} className={cn('border-t border-line [&>td]:px-3 [&>td]:py-2', !x.active && 'text-fg-3 line-through')} data-weld={x.tag}>
                         <td className="num font-medium" dir="ltr">{x.tag}</td><td dir="ltr">{x.line}</td><td dir="ltr">{x.type}</td><td className="num text-end">{fmt.qty(x.size)}″</td><td dir="ltr">{x.material}</td>
                         <td><span className="flex items-center gap-1">{x.red && <span data-weld-red><Badge tone="danger"><AlertTriangle className="size-3" />{PW.redWeld}</Badge></span>}<span data-weld-state={x.state}>{(PW.states as Record<string, string>)[x.state] ?? x.state}</span>{x.weldedOn ? <span className="text-2xs text-fg-2"> · {fmt.date(x.weldedOn)}</span> : null}</span></td>
-                        <td dir="ltr" className="text-xs">{x.welders.map((v) => `${v.stamp} (${v.process})`).join(', ') || '—'}</td>
+                        <td dir="ltr" className="text-xs" data-weld-welders={x.tag}>{x.welders.map((v) => `${v.stamp} (${v.process})${v.lot ? ` · ${v.lot}` : ''}${typeof v.arcEnergy === 'number' ? ` · ${fmt.qty(v.arcEnergy)} kJ/mm` : ''}`).join(', ') || '—'}</td>
                         <td>{c.can.report && x.active && x.state === 'planned' && <Button size="sm" variant="ghost" onClick={() => setRecording(x)} data-record={x.tag}><Flame className="size-3" />{PW.record}</Button>}
                           {x.pwht && (x.pwhtOn ? <span className="text-2xs text-fg-2" data-pwht-done={x.tag}>{fill(PW.pwhtDone, { d: fmt.date(x.pwhtOn) })}</span> : c.can.report && x.state === 'welded' && <Button size="sm" variant="ghost" onClick={() => setPwht(x)} data-pwht={x.tag}>{PW.pwht}</Button>)}</td>
                       </tr>))}</tbody>
@@ -224,19 +224,25 @@ function RecordDialog({ weld, s, onClose }: { weld: Weld; s: Setup; onClose: () 
   const cls = s.classes.find((c) => c.code === s.lines.find((l) => l.line === weld.line)?.classCode);
   const [stamp, setStamp] = useState(s.welders.find((x) => x.active)?.stamp ?? '');
   const [proc, setProc] = useState(cls?.processes[0] ?? '');
+  const [lot, setLot] = useState(''); const [volts, setVolts] = useState(''); const [amps, setAmps] = useState(''); const [mm, setMm] = useState(''); const [sec, setSec] = useState('');
+  const read = [volts, amps, mm, sec].every((x) => x.trim() !== '') ? { volts: Number(faDigits(volts)), amps: Number(faDigits(amps)), lengthMm: Number(faDigits(mm)), seconds: Number(faDigits(sec)) } : null;
+  const partial = !read && [volts, amps, mm, sec].some((x) => x.trim() !== '');
   return (
-    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={fill(PW.recordTitle, { t: weld.tag })} description={fill(PW.recordHelp, { s: fmt.qty(weld.size), m: weld.material, c: cls?.code ?? '—' })} submitLabel={PW.record} canSubmit={!!stamp && !!proc}
-      onSubmit={async () => { const r = await api<{ on: string }>('POST', `/site/welds/${weld.id}/record`, { body: { welders: [{ stamp, process: proc }] } }); toast(fill(PW.recorded, { t: weld.tag, d: fmt.date(r.on) }), 'success'); invalidate('workfronts'); }}>
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={fill(PW.recordTitle, { t: weld.tag })} description={fill(PW.recordHelp, { s: fmt.qty(weld.size), m: weld.material, c: cls?.code ?? '—' })} submitLabel={PW.record} canSubmit={!!stamp && !!proc && !partial}
+      onSubmit={async () => { const r = await api<{ on: string }>('POST', `/site/welds/${weld.id}/record`, { body: { welders: [{ stamp, process: proc, lot: lot.trim() || null, readings: read }] } }); toast(fill(PW.recorded, { t: weld.tag, d: fmt.date(r.on) }), 'success'); invalidate('workfronts'); }}>
       <div className="grid gap-2 sm:grid-cols-2">
         <SelectField label={PW.stamp} value={stamp} onChange={setStamp} options={s.welders.filter((x) => x.active).map((x) => ({ value: x.stamp, label: `${x.stamp} · ${x.name}` }))} />
         <SelectField label={PW.process} value={proc} onChange={setProc} options={(cls?.processes ?? []).map((p) => ({ value: p, label: p }))} />
       </div>
+      <TextField label={PW.lot} value={lot} onChange={setLot} dir="ltr" maxLength={60} />
+      <p className="text-2xs text-fg-2">{PW.readingsHelp}</p>
+      <div className="grid gap-2 sm:grid-cols-4"><TextField label={PW.volts} value={volts} onChange={setVolts} inputMode="numeric" dir="ltr" /><TextField label={PW.amps} value={amps} onChange={setAmps} inputMode="numeric" dir="ltr" /><TextField label={PW.lengthMm} value={mm} onChange={setMm} inputMode="numeric" dir="ltr" /><TextField label={PW.seconds} value={sec} onChange={setSec} inputMode="numeric" dir="ltr" /></div>
     </FormDialog>
   );
 }
 
 interface NdtRec { id: string; tag: string; reason: string; for: string | null; result: string | null; reportRef: string | null; testedOn: string | null; replacedFrom: string | null; replaceReason: string | null }
-interface Ndt { lots: { lot: string; cls: string; stamp: string; kind: string; pct: number; eligible: number; quota: number; records: NdtRec[] }[]; repair: { stamp: string; tested: number; rejected: number; rate: number; warn: boolean }[]; repairLimit: number; can: { plan: boolean; report: boolean } }
+interface Ndt { lots: { lot: string; cls: string; stamp: string; kind: string; pct: number; eligible: number; quota: number; records: NdtRec[] }[]; repair: { stamp: string; tested: number; rejected: number; rate: number; warn: boolean }[]; repairLimit: number; firstPassYield?: number | null; can: { plan: boolean; report: boolean } }
 /* §4 (E19, E20): the welds chosen for examination in each lot (class, root welder, kind), their results; a reject calls
    its follow-up by itself; a repaired weld asks for its re-examination; a choice is replaced only with a reason */
 function NdtPanel({ projectId, workItemId, welds }: { projectId: string; workItemId: string; welds: Weld[] }) {
@@ -267,6 +273,7 @@ function NdtPanel({ projectId, workItemId, welds }: { projectId: string; workIte
               </span>))}</div>
           </div>))}
         {inRepair.length > 0 && <div className="flex flex-wrap items-center gap-1 text-xs" data-in-repair><Wrench className="size-3.5" />{PW.inRepair}: {inRepair.map((w) => <Button key={w.id} size="sm" variant="ghost" onClick={() => act(() => api('POST', `/site/welds/${w.id}/repaired`), PW.repairAsked)} data-repaired={w.tag}><bdi dir="ltr">{w.tag}</bdi> · {PW.repaired}</Button>)}</div>}
+        {typeof n.firstPassYield === 'number' && <p className="text-xs" data-fpy={n.firstPassYield}>{fill(PW.fpy, { p: fmt.qty(n.firstPassYield) })}</p>}
         {n.repair.length > 0 && <ul className="text-xs" data-repair-rate>{n.repair.map((x) => <li key={x.stamp} className={x.warn ? 'text-danger' : 'text-fg-2'} data-rate={x.stamp} data-warn={x.warn ? '1' : '0'}><bdi dir="ltr">{x.stamp}</bdi>: {fill(PW.rateLine, { r: fmt.num(x.rejected), t: fmt.num(x.tested), p: fmt.qty(x.rate) })}{x.warn ? ` · ${fill(PW.rateWarn, { l: fmt.qty(n.repairLimit) })}` : ''}</li>)}</ul>}
       </div>
       {dlg?.kind === 'result' && <ResultDialog rec={dlg.rec} onClose={() => setDlg(null)} />}

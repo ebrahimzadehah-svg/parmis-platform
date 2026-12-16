@@ -197,11 +197,13 @@ export function workFrontsRoutes() {
       const lw = lastWelds();
       const bad = b.welders.map((x) => { const f = S.pipe.welders.find((y) => y.stamp === x.stamp); return dom.qualCheck(f ? { ...f, lastWeld: lw[f.stamp] ?? {} } : null, { process: x.process, material: w.material, size: w.size, on: today() }, S.pipe.settings.continuityMonths); }).filter(Boolean);
       if (bad.length) return problem(409, 'welder-not-qualified', bad.join());
-      Object.assign(w, { state: 'welded', weldedOn: today(), welders: b.welders }); return [200, { on: today(), welders: b.welders }]; }],
+      const named = b.welders.map((x) => ({ stamp: x.stamp, process: x.process, ...(x.lot ? { lot: x.lot } : {}), ...(x.readings ? { readings: x.readings, arcEnergy: dom.arcEnergy(x.readings) } : {}) }));
+      if (named.some((x) => x.readings && x.arcEnergy === null)) return problem(422, 'readings', 'Readings');
+      Object.assign(w, { state: 'welded', weldedOn: today(), welders: named }); return [200, { on: today(), welders: named }]; }],
     /* WF-4b: NDT by lot with the real rules (ndtSelect, repairRate) */
     ['GET', /^\/site\/projects\/[^/]+\/ndt\?/, () => { const ls = pipeLots();
       return [200, { lots: [...ls.values()].map((l) => ({ ...l, eligible: l.tags.length, quota: l.pct > 0 && l.tags.length ? Math.max(1, Math.ceil(l.tags.length * l.pct / 100 - 1e-9)) : 0, records: S.pipe.ndt.filter((r) => r.lot === l.lot) })),
-        repair: dom.repairRate(S.pipe.ndt.filter((r) => r.result && r.reason !== 'repair').map((r) => ({ stamp: r.lot.split('|')[1], result: r.result })), 5), repairLimit: 5, rule: dom.DEFAULT_NDT_RULE, can: { plan: true, report: true } }]; }],
+        repair: dom.repairRate(S.pipe.ndt.filter((r) => r.result && r.reason !== 'repair').map((r) => ({ stamp: r.lot.split('|')[1], result: r.result })), 5), repairLimit: 5, firstPassYield: dom.firstPassYield(S.pipe.ndt.filter((r) => r.result && r.reason !== 'repair').map((r) => ({ tag: r.tag, result: r.result }))), rule: dom.DEFAULT_NDT_RULE, can: { plan: true, report: true } }]; }],
     ['POST', /^\/site\/projects\/[^/]+\/ndt\/select$/, () => [200, { added: ndtPick() }]],
     ['POST', /^\/site\/ndt\/[^/]+\/result$/, (u, raw) => { const b = body(raw); const r = S.pipe.ndt.find((x) => x.id === u.split('/')[3]); if (r.result) return problem(409, 'ndt-done', 'Done');
       Object.assign(r, { result: b.result, reportRef: b.reportRef, testedOn: today() }); const w = S.pipe.welds.find((x) => x.tag === r.tag);

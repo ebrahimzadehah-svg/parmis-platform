@@ -118,3 +118,24 @@ describe('test pack WF-4c (WORK-FRONTS-WF4.md §5, §7.4; E21, E22)', async () =
     expect(pressureVerdict({ testBar: 15, holdMin: null }, { bar: 15, minutes: 1 })).toBeNull();
   });
 });
+
+describe('AUD-RD #13 arc energy and first-pass yield', async () => {
+  const { arcEnergy, integratedArcEnergy, firstPassYield } = await import('../src/pipe-welding');
+  it('steady: 20 V, 100 A, 100 mm in 60 s → 100 mm/min, 1.2 kJ/mm of arc energy (not heat input)', () => {
+    expect(arcEnergy({ volts: 20, amps: 100, lengthMm: 100, seconds: 60 })).toBe(1.2);
+    expect(arcEnergy({ volts: 20, amps: 100, lengthMm: 0, seconds: 60 })).toBeNull();
+    expect(arcEnergy({ volts: 20, amps: 100, lengthMm: 100, seconds: -1 })).toBeNull();
+    expect(arcEnergy({ volts: Number.NaN, amps: 100, lengthMm: 100, seconds: 60 })).toBeNull();
+  });
+  it('pulsed: (10 V, 100 A) and (30 V, 200 A) for 1 s each over 10 mm → 0.7 kJ/mm integrated, where the means would say 0.6', () => {
+    expect(integratedArcEnergy([{ volts: 10, amps: 100, seconds: 1 }, { volts: 30, amps: 200, seconds: 1 }], 10)).toBe(0.7);
+    expect(arcEnergy({ volts: 20, amps: 150, lengthMm: 10, seconds: 2 })).toBe(0.6);
+    expect(integratedArcEnergy([{ volts: 10, amps: 100, seconds: 0 }], 10)).toBeNull();
+    expect(integratedArcEnergy([], 10)).toBeNull();
+  });
+  it('first-pass yield counts each weld once, by its first result: 9 of 10 → 90 %', () => {
+    const r = [...Array.from({ length: 9 }, (_, i) => ({ tag: `W${i}`, result: 'accept' as const })), { tag: 'W9', result: 'reject' as const }, { tag: 'W9', result: 'accept' as const }];
+    expect(firstPassYield(r)).toBe(90);
+    expect(firstPassYield([])).toBeNull();
+  });
+});

@@ -6901,14 +6901,15 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
     const size = await slug(wld.recordWeld(ctxOf(admin), wid('A1-1001-W02'), { welders: [{ stamp: 'W-07', process: 'GTAW' }] }));
     const wps = await slug(wld.recordWeld(ctxOf(admin), wid('A1-1001-W01'), { welders: [{ stamp: 'W-07', process: 'FCAW' }] }));
     const cont = await wld.recordWeld(ctxOf(admin), wid('A1-1001-W01'), { welders: [{ stamp: 'W-09', process: 'GTAW' }] }).then(() => 'ok', (e) => String((e as { errors?: { message: string }[] }).errors?.[0]?.message ?? (e as Error).message));
-    const ok1 = await wld.recordWeld(ctxOf(admin), wid('A1-1001-W01'), { welders: [{ stamp: 'W-07', process: 'GTAW' }] });
+    const badRead = await slug(wld.recordWeld(ctxOf(admin), wid('A1-1001-W01'), { welders: [{ stamp: 'W-07', process: 'GTAW', readings: { volts: 20, amps: 100, lengthMm: 0, seconds: 60 } }] }));
+    const ok1 = await wld.recordWeld(ctxOf(admin), wid('A1-1001-W01'), { welders: [{ stamp: 'W-07', process: 'GTAW', lot: 'ER70S-6 L2291', readings: { volts: 20, amps: 100, lengthMm: 100, seconds: 60 } }] });
     const twice = await slug(wld.recordWeld(ctxOf(admin), wid('A1-1001-W01'), { welders: [{ stamp: 'W-07', process: 'GTAW' }] }));
     const after = await wld.welds(ctxOf(to), pA, w7);
     const setupW = await wld.setup(ctxOf(to), pA);
     const sw07 = setupW.welders.find((x) => x.stamp === 'W-07')!;
-    record('work fronts (WF-4a, 7.1, 7.5, E16-E18, E24): a line of an unknown class and a weld list naming an unknown line are refused; W-12 (P8) cannot weld P1, W-07 cannot weld 1" (2-24"), FCAW is not a process of class A1, W-09\'s continuity has lapsed; W-07 welds A1-1001-W01 (6") with GTAW, its last GTAW weld is that day, a second record is refused; 6 of 15 diameter-inches are done (40 %)',
+    record('work fronts (WF-4a, 7.1, 7.5, E16-E18, E24): a line of an unknown class and a weld list naming an unknown line are refused; W-12 (P8) cannot weld P1, W-07 cannot weld 1" (2-24"), FCAW is not a process of class A1, W-09\'s continuity has lapsed; W-07 welds A1-1001-W01 (6") with GTAW, lot ER70S-6 L2291 and readings of 20 V, 100 A, 100 mm in 60 s kept with their 1.2 kJ/mm of arc energy (a zero length refused), its last GTAW weld is that day, a second record is refused; 6 of 15 diameter-inches are done (40 %)',
       badClass === 'unknown-class' && badList === 'weld-list-errors' && wr1.revision === 1 && mat === 'welder-not-qualified' && size === 'welder-not-qualified' && wps === 'process-not-in-wps' && cont === 'continuity:GTAW'
-        && ok1.on === T && twice === 'already-welded' && after.di.total === 15 && after.di.done === 6 && after.di.percent === 40 && sw07.lastWeld.GTAW === T && sw07.quals[0]!.today === null,
+        && badRead === 'readings' && (ok1.welders[0] as { arcEnergy?: number }).arcEnergy === 1.2 && (ok1.welders[0] as { lot?: string }).lot === 'ER70S-6 L2291' && ok1.on === T && twice === 'already-welded' && after.di.total === 15 && after.di.done === 6 && after.di.percent === 40 && sw07.lastWeld.GTAW === T && sw07.quals[0]!.today === null,
       JSON.stringify({ badClass, badList, mat, size, wps, cont, ok1, twice, di: after.di, sw07 }));
 
     /* WF-4a: the weld part is ticked in the daily report only for a recorded weld; revision 1 of the ISO gives W01 8":
@@ -6963,7 +6964,7 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
       sel1.added.filter((x) => x.lot === 'A1|W-07|BW').length === 3 && shortWhy === 'required' && otherLot === 'not-in-lot' && sub.tag === spare && lot7.records.some((r) => r.replacedFrom && r.tag === spare)
         && rej.added.map((x) => x.reason).join() === 'tracer,tracer' && rej.added.every((x) => x.for === n2!.tag) && againN === 'ndt-done'
         && esc.added.length === 19 && esc.added.every((x) => x.reason === 'full') && rep.repair === 1 && repTwice === 'ndt-pending' && after2.state === 'welded'
-        && rr.tested === 3 && rr.rejected === 2 && rr.rate === 66.67 && rr.warn,
+        && rr.tested === 3 && rr.rejected === 2 && rr.rate === 66.67 && rr.warn && view.firstPassYield !== null,
       JSON.stringify({ sel1: sel1.added.length, shortWhy, otherLot, sub, rej: rej.added, againN, esc: esc.added.length, rep, repTwice, after2: after2.state, rr }));
 
     /* WF-4c (WORK-FRONTS-WF4.md §5, §7.4; E21, E22): a second piping work on line A1-1003 (class A1, 15 bar); a pack of

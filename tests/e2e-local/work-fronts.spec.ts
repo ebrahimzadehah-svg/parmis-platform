@@ -428,8 +428,14 @@ test('WF-4a (WORK-FRONTS-WF4.md §2, §3, §7.1, §7.5): class and lines, welder
   await dlg.getByRole('button', { name: 'Record the weld' }).click();
   await expect(dlg.getByText('The welder is not qualified for this weld today (process, material, size, continuity or suspension).')).toBeVisible();
   await dlg.getByLabel('Stamp').selectOption('W-07');
+  /* AUD-RD #13: the lot and the pass readings; three of four readings block the record; 20 V, 100 A, 100 mm, 60 s → 1.2 kJ/mm */
+  await dlg.getByLabel('Consumable lot (optional)').fill('ER70S-6 L2291');
+  await dlg.getByLabel('Volts').fill('20'); await dlg.getByLabel('Amps').fill('100'); await dlg.getByLabel('Length (mm)').fill('100');
+  await expect(dlg.getByRole('button', { name: 'Record the weld' })).toBeDisabled();
+  await dlg.getByLabel('Time (s)').fill('60');
   await dlg.getByRole('button', { name: 'Record the weld' }).click();
   await expect(page.locator('[data-weld="A1-1001-W01"] [data-weld-state]')).toHaveAttribute('data-weld-state', 'welded');
+  await expect(page.locator('[data-weld-welders="A1-1001-W01"]')).toContainText('W-07 (GTAW) · ER70S-6 L2291 · 1.2 kJ/mm');
   await expect(page.locator('[data-di-done]')).toHaveAttribute('data-di-done', '6');
   await expect(page.locator('[data-di-percent]')).toHaveAttribute('data-di-percent', '40');
   await expect(page.locator('[data-record="A1-1001-W01"]')).toHaveCount(0);
@@ -504,6 +510,8 @@ test('WF-4b (WORK-FRONTS-WF4.md §4, §7.3; E19, E20): 4 welds of W-07 at 10 % �
   await expect(page.locator(`[data-weld="${picked}"] [data-weld-state]`)).toHaveAttribute('data-weld-state', 'welded');
   await expect(page.locator('[data-rate="W-07"]')).toHaveAttribute('data-warn', '1');
   await expect(page.locator('[data-rate="W-07"]')).toContainText('2 of 2 rejected (100 %)');
+  /* AUD-RD #13: first-pass yield by unique welds: both first examinations rejected */
+  await expect(page.locator('[data-fpy]')).toHaveAttribute('data-fpy', '0');
 });
 
 test('WF-4c (WORK-FRONTS-WF4.md §5, §7.4; E21, E22): a pack is not ready while a weld is not welded or its heat treatment is missing (each named); ready, 14 bar under the class\'s 15 is refused; 15 bar passes', async ({ page, request, baseURL }) => {

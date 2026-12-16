@@ -8,7 +8,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { checkWeldList, diameterInches, diffWelds, localDay, ndtSelect, packReadiness, pressureVerdict, qualCheck, repairRate, type NdtRecord, type WelderFacts, type WeldRow } from '@pax/domain';
+import { checkWeldList, diameterInches, diffWelds, localDay, ndtSelect, arcEnergy, firstPassYield, packReadiness, pressureVerdict, qualCheck, repairRate, type NdtRecord, type WelderFacts, type WeldRow } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -227,7 +227,7 @@ export class WeldingService {
   }
 
   /* ---------------------------------------------------------------- §3 a weld recorded (E16-E18) */
-  async recordWeld(ctx: RequestContext, weldId: string, b: { on?: string | null; welders: { stamp: string; process: string }[] }) {
+  async recordWeld(ctx: RequestContext, weldId: string, b: { on?: string | null; welders: { stamp: string; process: string; lot?: string | null; readings?: { volts: number; amps: number; lengthMm: number; seconds: number } | null }[] }) {
     const db = this.db(ctx);
     const w = await db.selectFrom('site_welds').selectAll().where('id', '=', toBin(weldId)).executeTakeFirst() as Row | undefined;
     if (!w || !w.active) throw new ProblemException(404, 'not-found', 'Not found');
@@ -241,7 +241,12 @@ export class WeldingService {
     if (w.state !== 'planned') throw new ProblemException(409, 'already-welded', 'This weld is already recorded', {}, [{ path: 'weld', message: 'already-welded' }]);
     const cls = await db.selectFrom('site_pipe_lines as l').innerJoin('site_pipe_classes as c', 'c.id', 'l.class_id').select(['c.code', 'c.processes']).where('l.project_id', '=', w.project_id).where('l.line', '=', w.line).executeTakeFirst() as Row | undefined;
     const procs = json<string[]>(cls?.processes, []);
-    const named = b.welders.map((x) => ({ stamp: x.stamp.trim().toUpperCase(), process: x.process.trim().toUpperCase() }));
+    /* AUD-RD #13: each welder's consumable lot and readings (volts, amps, length, time) are kept with the arc energy they give */
+    const named = b.welders.map((x) => {
+      const e = x.readings ? arcEnergy(x.readings) : null;
+      return { stamp: x.stamp.trim().toUpperCase(), process: x.process.trim().toUpperCase(), ...(x.lot?.trim() ? { lot: x.lot.trim() } : {}), ...(x.readings ? { readings: x.readings, arcEnergy: e } : {}) };
+    });
+    if (named.some((x) => 'readings' in x && x.arcEnergy === null)) throw invalid('readings', 'readings', 'Volts, amps, length and time above zero');
     if (!named.length) throw invalid('welders', 'required', 'Name the welder and the process');
     const off = named.filter((x) => !procs.includes(x.process));
     if (off.length) throw new ProblemException(409, 'process-not-in-wps', `${off.map((x) => x.process).join(', ')} is not a process of class ${cls?.code ?? '?'}`, {}, off.map((x) => ({ path: `welders.${x.stamp}`, message: `process-not-in-wps:${x.process}` })));
@@ -327,6 +332,8 @@ export class WeldingService {
         quota: l.pct > 0 && l.welds.length ? Math.max(1, Math.ceil(l.welds.length * l.pct / 100 - 1e-9)) : 0,
         records: recs.filter((r) => r.lot === l.lot).map((r) => ({ id: fromBin(r.id), tag: r.tag as string, reason: r.reason as string, for: (r.for_tag ?? null) as string | null, result: (r.result ?? null) as string | null, reportRef: (r.report_ref ?? null) as string | null, testedOn: day(r.tested_on), replacedFrom: (r.replaced_from ?? null) as string | null, replaceReason: (r.replace_reason ?? null) as string | null })) })),
       repair: repairRate(results, st.repairLimit), rule: st.ndt, repairLimit: st.repairLimit,
+      /* AUD-RD #13: first-pass yield by unique welds (their first examination) */
+      firstPassYield: firstPassYield(recs.filter((r) => r.result && r.reason !== 'repair').map((r) => ({ tag: r.tag as string, result: r.result as 'accept' | 'reject' }))),
       can: { plan: await can('plan'), report: await can('report') },
     };
   }
