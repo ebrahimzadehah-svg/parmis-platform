@@ -8,6 +8,7 @@ import { CheckCircle2, FilePlus2, FileSignature, Lock, Plus, Send, Trash2, Undo2
 import { Badge, Button, CaseHero, EmptyState, HeroFact, Panel, Segmented, cn, type Tone } from '@pax/ui';
 import { advanceCap, certificate, compareClaim, type CertificateResult, type ClaimReason, type DeductionKind } from '@pax/domain';
 import { api } from '@/lib/api';
+import { sepOf } from '@/lib/format';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
 import { navigate } from '@/lib/router';
@@ -475,8 +476,9 @@ function PositionBar({ c }: { c: Contract }) {
    the recovery on the certificates; what is paid and not yet recovered is the advance outstanding, to which the advance
    guarantee may be reduced (a suggestion, never automatic). */
 function AdvancesPanel({ c }: { c: Contract }) {
-  const { t, fmt } = useT();
+  const { t, fmt, lang } = useT();
   const A = t.con.adv;
+  const sep = sepOf(lang);
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState(''); const [due, setDue] = useState(today()); const [cond, setCond] = useState('');
@@ -515,7 +517,7 @@ function AdvancesPanel({ c }: { c: Contract }) {
                 <td><Badge tone={a.state === 'invoiced' ? 'success' : 'neutral'}>{A.states[a.state]}</Badge>
                   {a.invoice && <a className="ms-2 text-2xs text-accent hover:underline" href={`#/finance?le=${c.legalEntityId}&v=invoices`} title={fill(t.con.invoiceOpen, { a: fmt.dec(a.invoice.open), c: c.currency })} data-adv-invoice={a.invoice.label}>{fill(t.con.invoice, { n: a.invoice.label })}</a>}
                   <div className="mt-1 text-2xs text-fg-2">{a.guarantee
-                    ? <a className="hover:underline" href={gHref} data-adv-guarantee={a.guarantee.number}>{fill(A.g.named, { n: a.guarantee.number, a: fmt.dec(a.guarantee.current), c: c.currency })}{a.guarantee.expiresOn && ` · ${fill(A.g.until, { d: fmt.date(a.guarantee.expiresOn) })}`}{a.guarantee.state !== 'active' && ` · ${A.g.states[a.guarantee.state]}`}</a>
+                    ? <a className="hover:underline" href={gHref} data-adv-guarantee={a.guarantee.number}>{fill(A.g.named, { n: a.guarantee.number, a: fmt.dec(a.guarantee.current), c: c.currency })}{a.guarantee.expiresOn && `${sep}${fill(A.g.until, { d: fmt.date(a.guarantee.expiresOn) })}`}{a.guarantee.state !== 'active' && `${sep}${A.g.states[a.guarantee.state]}`}</a>
                     : <span data-adv-no-guarantee>{A.g.none}</span>}
                     {c.can.manage && <button type="button" className="ms-2 text-accent hover:underline" onClick={() => { setPick(a); setGid(a.guarantee?.id ?? ''); }} data-adv-pick-guarantee={a.number}>{A.g.pick}</button>}</div>
                   <div className="mt-1 flex flex-wrap items-center gap-1">
@@ -536,7 +538,7 @@ function AdvancesPanel({ c }: { c: Contract }) {
       {pick && <FormDialog open onOpenChange={(o) => { if (!o) setPick(null); }} title={fill(A.g.pickTitle, { n: fmt.num(pick.number) })} submitLabel={t.common.save} canSubmit={gid !== (pick.guarantee?.id ?? '')}
         onSubmit={async () => { await act(() => api('PUT', `/contracts/advances/${pick.id}/guarantee`, { body: { guaranteeId: gid || null } })); setPick(null); }}>
         <div data-adv-guarantee-select><SelectField label={A.g.label} value={gid} onChange={setGid}
-          options={[{ value: '', label: A.g.noneOption }, ...(pick.guarantee && !(cands.data?.items ?? []).some((g) => g.id === pick.guarantee!.id) ? [pick.guarantee] : []), ...(cands.data?.items ?? [])].map((g) => (typeof g === 'object' && 'id' in g ? { value: g.id, label: `${g.number}${g.issuer ? ` · ${g.issuer}` : ''} · ${fmt.dec(g.current)} ${c.currency}` } : g))} /></div>
+          options={[{ value: '', label: A.g.noneOption }, ...(pick.guarantee && !(cands.data?.items ?? []).some((g) => g.id === pick.guarantee!.id) ? [pick.guarantee] : []), ...(cands.data?.items ?? [])].map((g) => (typeof g === 'object' && 'id' in g ? { value: g.id, label: `${g.number}${g.issuer ? `${sep}${g.issuer}` : ''}${sep}${fmt.dec(g.current)} ${c.currency}` } : g))} /></div>
         <p className="text-2xs text-fg-2">{(cands.data?.items ?? []).length ? A.g.hint : A.g.noCandidates}</p>
       </FormDialog>}
     </div>
