@@ -3,7 +3,7 @@
    on site, the close waits for the cause, then the nonconformity closes. */
 import { expect, test, type Page } from '@playwright/test';
 
-const MOCK = 'http://127.0.0.1:3998/v1';
+const MOCK = `http://127.0.0.1:${process.env.MOCK_PORT ?? '3998'}/v1`;
 const card = (page: Page) => page.locator('section[data-next-action]');
 const rail = (page: Page) => page.getByRole('navigation', { name: 'Where the nonconformity stands' });
 const shot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) });

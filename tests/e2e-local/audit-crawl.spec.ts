@@ -18,7 +18,7 @@ async function open(page: Page, path: string) {
   await page.waitForTimeout(250);
 }
 
-test.beforeAll(async ({ request }) => { await request.post('http://127.0.0.1:3998/v1/__e2e/reset'); });
+test.beforeAll(async ({ request }) => { await request.post(`http://127.0.0.1:${process.env.MOCK_PORT ?? '3998'}/v1/__e2e/reset`); });
 
 for (const path of PAGES) {
   test(`crawl ${path}`, async ({ page }) => {

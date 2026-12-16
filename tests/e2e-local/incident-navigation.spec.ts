@@ -4,7 +4,7 @@
    page fails to draw. */
 import { expect, test, type Page } from '@playwright/test';
 
-const MOCK = 'http://127.0.0.1:3998/v1';
+const MOCK = `http://127.0.0.1:${process.env.MOCK_PORT ?? '3998'}/v1`;
 const B = `${MOCK}/hse/incidents/e1`;
 /* where each link must lead: the tab, and whether a dialog opens on top */
 const TARGET: Record<string, { tab: string; dialog?: string }> = {

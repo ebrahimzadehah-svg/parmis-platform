@@ -69,7 +69,9 @@ function typecheck() {
 function browser(config, label, environment = 'local synthetic (real web app and real domain rules, faked storage)') {
   const file = join(tmpdir(), `pax-pw-${label}-${process.pid}.json`);
   log(`browser tests ${label}`);
-  sh('npx', ['playwright', 'test', '-c', config, '--reporter=json'], { env: { ...process.env, PLAYWRIGHT_JSON_OUTPUT_NAME: file } });
+  /* DEF-220: the web app's local tests on their own ports with fresh servers, never another session's running ones */
+  const own = label === 'web' ? { MOCK_PORT: '3996', WEB_PORT: '5186', PAX_E2E_FRESH: '1' } : {};
+  sh('npx', ['playwright', 'test', '-c', config, '--reporter=json'], { env: { ...process.env, ...own, PLAYWRIGHT_JSON_OUTPUT_NAME: file } });
   if (!existsSync(file)) return { label, total: 0, passed: 0, failed: 0, tests: [], error: 'no result' };
   const j = JSON.parse(readFileSync(file, 'utf8')); rmSync(file, { force: true });
   const tests = [];
