@@ -40,7 +40,7 @@ export class CablesService {
     @Inject(InventoryService) private readonly inventory: InventoryService,
     @Inject(WorkFrontsService) wf: WorkFrontsService,
   ) {
-    site.cableGate = (db, projectId, reportId) => this.gate(db, projectId, reportId);
+    site.reportGates.push((db, projectId, reportId) => this.gate(db, projectId, reportId));
     wf.materials = { applies: (db, packageId) => this.carriesCables(db, packageId), verdict: (db, projectId, packageId) => this.materialsOf(db, projectId, packageId) };
   }
   private db(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }

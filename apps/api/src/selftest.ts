@@ -6830,6 +6830,69 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
     record('work fronts (WF-3e, 9.3): a package carrying cables kept by drum gets the materials constraint from the stores by itself: the feeders\' is red (short, needed by 21 days before the start) and the package is not released; the power cables\' is green',
       !!m16 && m16.kind === 'materials' && m16.state === 'red' && JSON.stringify(m16.evidence).includes(`short:${addD(start16, -21)}`) && r16 === 'not-ready' && !!m14 && m14.state === 'green',
       JSON.stringify({ m16, m14: m14 && { state: m14.state, ev: m14.evidence }, r16 }));
+
+    /* WF-4a (WORK-FRONTS-WF4.md §2, §3, §7.1, §7.5; E16-E18, E23, E24): piping. Class A1 (GTAW+SMAW, P1); lines of an
+       unknown class refused; a weld list naming an unknown line refused; welders W-07 (GTAW P1 2-24", tested 60 days
+       ago), W-12 (P8 only), W-09 (tested 200 days ago, never welded since: continuity lapsed) */
+    const { WeldingService } = await import('./modules/site/application/welding.service');
+    const wld = app.get(WeldingService);
+    const addW = (d: string, k: number) => new Date(Date.parse(`${d}T00:00:00Z`) + k * 86_400_000).toISOString().slice(0, 10);
+    const w7 = uuidv7(); const cFit = uuidv7(); const cWld = uuidv7(); const cVt = uuidv7();
+    await site.saveItems(ctxOf(sm), pA, { items: [
+      { id: w1, number: 'C-100', title: 'Cable pulling, unit 100', unit: 'm', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w2, number: 'C-200', title: 'Cable pulling, unit 200', unit: 'm', quantity: null, activityId: aWork, weight: 1, unitId: null, active: true },
+      { id: w3, number: 'C-300', title: 'Cable pulling by tag', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w4, number: 'C-400', title: 'Tray and pulling by tag', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w5, number: 'C-500', title: 'Power cables', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w6, number: 'C-600', title: 'Feeder cables', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w7, number: 'P-100', title: 'Piping welds', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+    ] } as never);
+    await site.saveComponents(ctxOf(sm), pA, w7, { trackedBy: 'tag', components: [
+      { id: cFit, code: 'FIT', name: 'Fit-up', holdPoint: false, seq: 1, active: true }, { id: cWld, code: 'WLD', name: 'Weld', holdPoint: false, seq: 2, active: true }, { id: cVt, code: 'VT', name: 'Visual', holdPoint: false, seq: 3, active: true }] });
+    await wld.saveClass(ctxOf(to), pA, { code: 'A1', processes: ['GTAW', 'SMAW'], material: 'P1', ndtBw: 10, ndtOther: 5, ndtMethod: 'RT', testBar: 15, source: 'Piping spec PS-01' });
+    const badClass = await slug(wld.saveLines(ctxOf(to), pA, { rows: [{ line: 'A1-1001', classCode: 'Z9' }] }));
+    await wld.saveLines(ctxOf(to), pA, { rows: [{ line: 'A1-1001', classCode: 'A1' }, { line: 'A1-1002', classCode: 'A1' }] });
+    const wrow = (tag: string, line: string, size: number, material = 'P1') => ({ tag, line, type: 'BW', size, material });
+    const badList = await slug(wld.importWelds(ctxOf(to), pA, { workItemId: w7, rows: [wrow('A1-9999-W01', 'A1-9999', 6)] }));
+    const wr1 = await wld.importWelds(ctxOf(to), pA, { workItemId: w7, docRef: 'ISO A1-1001 rev 0', rows: [wrow('A1-1001-W01', 'A1-1001', 6), wrow('A1-1001-W02', 'A1-1001', 1), wrow('A1-1001-W03', 'A1-1001', 6), wrow('A1-1002-W01', 'A1-1002', 2)] });
+    const { id: w07 } = await wld.saveWelder(ctxOf(to), pA, { stamp: 'W-07', name: 'Welder seven' });
+    const { id: w12 } = await wld.saveWelder(ctxOf(to), pA, { stamp: 'W-12', name: 'Welder twelve' });
+    const { id: w09 } = await wld.saveWelder(ctxOf(to), pA, { stamp: 'W-09', name: 'Welder nine' });
+    await wld.saveQual(ctxOf(to), w07, { process: 'GTAW', material: 'P1', sizeMin: 2, sizeMax: 24, testedOn: addW(T, -60), certRef: 'WQ-07' });
+    await wld.saveQual(ctxOf(to), w12, { process: 'GTAW', material: 'P8', sizeMin: 0.5, sizeMax: 48, testedOn: addW(T, -60) });
+    await wld.saveQual(ctxOf(to), w09, { process: 'GTAW', material: 'P1', sizeMin: 0.5, sizeMax: 48, testedOn: addW(T, -200) });
+    const wl = (await wld.welds(ctxOf(to), pA, w7)).items;
+    const wid = (tag: string) => wl.find((x) => x.tag === tag)!.id;
+    const mat = await slug(wld.recordWeld(ctxOf(admin), wid('A1-1001-W01'), { welders: [{ stamp: 'W-12', process: 'GTAW' }] }));
+    const size = await slug(wld.recordWeld(ctxOf(admin), wid('A1-1001-W02'), { welders: [{ stamp: 'W-07', process: 'GTAW' }] }));
+    const wps = await slug(wld.recordWeld(ctxOf(admin), wid('A1-1001-W01'), { welders: [{ stamp: 'W-07', process: 'FCAW' }] }));
+    const cont = await wld.recordWeld(ctxOf(admin), wid('A1-1001-W01'), { welders: [{ stamp: 'W-09', process: 'GTAW' }] }).then(() => 'ok', (e) => String((e as { errors?: { message: string }[] }).errors?.[0]?.message ?? (e as Error).message));
+    const ok1 = await wld.recordWeld(ctxOf(admin), wid('A1-1001-W01'), { welders: [{ stamp: 'W-07', process: 'GTAW' }] });
+    const twice = await slug(wld.recordWeld(ctxOf(admin), wid('A1-1001-W01'), { welders: [{ stamp: 'W-07', process: 'GTAW' }] }));
+    const after = await wld.welds(ctxOf(to), pA, w7);
+    const setupW = await wld.setup(ctxOf(to), pA);
+    const sw07 = setupW.welders.find((x) => x.stamp === 'W-07')!;
+    record('work fronts (WF-4a, 7.1, 7.5, E16-E18, E24): a line of an unknown class and a weld list naming an unknown line are refused; W-12 (P8) cannot weld P1, W-07 cannot weld 1" (2-24"), FCAW is not a process of class A1, W-09\'s continuity has lapsed; W-07 welds A1-1001-W01 (6") with GTAW, its last GTAW weld is that day, a second record is refused; 6 of 15 diameter-inches are done (40 %)',
+      badClass === 'unknown-class' && badList === 'weld-list-errors' && wr1.revision === 1 && mat === 'welder-not-qualified' && size === 'welder-not-qualified' && wps === 'process-not-in-wps' && cont === 'continuity:GTAW'
+        && ok1.on === T && twice === 'already-welded' && after.di.total === 15 && after.di.done === 6 && after.di.percent === 40 && sw07.lastWeld.GTAW === T && sw07.quals[0]!.today === null,
+      JSON.stringify({ badClass, badList, mat, size, wps, cont, ok1, twice, di: after.di, sw07 }));
+
+    /* WF-4a: the weld part is ticked in the daily report only for a recorded weld; revision 1 of the ISO gives W01 8":
+       a welded weld changed is red */
+    await wld.saveSettings(ctxOf(to), pA, { workItemId: w7, weldComponentId: cWld, continuityMonths: 6 });
+    const D4 = addW(T, -4);
+    const wline = (id: string, tag: string) => ({ id, kind: 'crew', workItemId: w7, componentId: cWld, hours: 4, people: 2, foreman: admin, tags: [tag] });
+    const wbody = (work: unknown[]) => ({ work, completed: [], attendance: [], office: [], equipment: [], conditions: { weather: 'clear', tMax: 18, tMin: 6, incidents: 0, nearMiss: 0 }, stoppages: [], notes: { summary: 'Welding', tomorrow: '' }, photos: [] }) as never;
+    const rW5 = (await site.create(ctxOf(admin), pA, { unitId: unitW, date: D4 } as never)).id;
+    let vW5 = (await site.update(ctxOf(admin), rW5, wbody([wline('a', 'A1-1001-W03')]), (await site.get(ctxOf(admin), rW5)).version)).version;
+    const notRec = await slug(site.submit(ctxOf(admin), rW5, vW5));
+    vW5 = (await site.update(ctxOf(admin), rW5, wbody([wline('a', 'A1-1001-W01')]), vW5)).version;
+    const sentW = await site.submit(ctxOf(admin), rW5, vW5).then(() => 'ok', (e) => String((e as Error).message));
+    const wr2 = await wld.importWelds(ctxOf(to), pA, { workItemId: w7, docRef: 'ISO A1-1001 rev 1', rows: [wrow('A1-1001-W01', 'A1-1001', 8), wrow('A1-1001-W02', 'A1-1001', 1), wrow('A1-1001-W03', 'A1-1001', 6), wrow('A1-1002-W01', 'A1-1002', 2), wrow('A1-1002-W02', 'A1-1002', 2)] });
+    const red1 = (await wld.welds(ctxOf(to), pA, w7)).items.find((x) => x.tag === 'A1-1001-W01')!;
+    record('work fronts (WF-4a, 3, E23): a daily report ticking the weld part of a weld not recorded is refused, and goes for the recorded one; revision 2 of the ISO adds A1-1002-W02 and makes the welded A1-1001-W01 8": it is red',
+      notRec === 'weld-steps' && sentW === 'ok' && wr2.revision === 2 && wr2.diff.added.join() === 'A1-1002-W02' && wr2.diff.changed.map((x) => `${x.tag}:${x.red}`).join() === 'A1-1001-W01:true' && red1.red && red1.size === 8,
+      JSON.stringify({ notRec, sentW, diff: wr2.diff, red1 }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

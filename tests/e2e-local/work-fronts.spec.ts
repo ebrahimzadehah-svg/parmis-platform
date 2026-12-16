@@ -378,3 +378,68 @@ test('WF-3e §9.3 (E13): 4,450 m needed against 3,900 m free shows 550 m short (
   expect(reqs).toHaveLength(1);
   expect(reqs[0]).toMatchObject({ neededOn: needBy, state: 'draft', lines: [{ itemId: 'it-cab', qty: 1000, unit: 'm' }] });
 });
+
+test('WF-4a (WORK-FRONTS-WF4.md §2, §3, §7.1, §7.5): class and lines, welders and qualifications; a weld list naming an unknown line is refused; an unqualified welder and a size outside the range are refused; W-07 records a 6" weld (6 of 15 diameter-inches); a welded weld changed by the next revision is red', async ({ page }) => {
+  const d = new Date(Date.now() - 60 * 86_400_000);
+  const tested = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  await page.goto(`/?lang=en#/p/${P1}?tab=fronts`);
+  await page.locator('[data-piping-link]').click();
+  await expect(page).toHaveURL(/#\/piping\//);
+  const cls = page.locator('[data-classes]');
+  await cls.getByLabel('Class').fill('A1');
+  await cls.getByLabel('Processes (GTAW SMAW)').fill('GTAW SMAW');
+  await cls.getByLabel('Material group').fill('P1');
+  await cls.getByLabel('NDT % (butt welds)').fill('10');
+  await cls.getByLabel('Test pressure (bar)').fill('15');
+  await cls.locator('[data-save-class]').click();
+  await expect(cls.locator('[data-class="A1"]')).toContainText('GTAW + SMAW · P1 · 10 % RT · test 15 bar');
+  await cls.locator('[data-lines-paste]').fill('A1-1001, Z9');
+  await cls.locator('[data-save-lines]').click();
+  await expect(page.getByText('A line names a class the project does not have.')).toBeVisible();
+  await cls.locator('[data-lines-paste]').fill('A1-1001, A1\nA1-1002, A1');
+  await cls.locator('[data-save-lines]').click();
+  await expect(cls.locator('[data-class="A1"]')).toContainText('2 lines');
+  /* welders and qualifications */
+  const wds = page.locator('[data-welders]');
+  for (const [s, n] of [['W-07', 'Welder seven'], ['W-12', 'Welder twelve']]) { await wds.getByLabel('Stamp').fill(s); await wds.getByLabel('Name').fill(n); await wds.locator('[data-save-welder]').click(); await expect(wds.locator(`[data-welder="${s}"]`)).toBeVisible(); }
+  for (const [s, mat, min, max] of [['W-07', 'P1', '2', '24'], ['W-12', 'P8', '0.5', '48']]) {
+    await wds.locator(`[data-add-qual="${s}"]`).click();
+    const dlg = page.getByRole('dialog');
+    await dlg.getByLabel('Process').fill('GTAW'); await dlg.getByLabel('Material group').fill(mat); await dlg.getByLabel('From (inch)').fill(min); await dlg.getByLabel('To (inch)').fill(max); await dlg.getByLabel('Tested on').fill(tested);
+    await dlg.getByRole('button', { name: 'Add a qualification' }).click();
+    await expect(wds.locator(`[data-qual="${s}:GTAW:${mat}"]`)).toHaveAttribute('data-qual-today', 'ok');
+  }
+  /* the weld list */
+  const paste = page.locator('[data-weld-paste]');
+  await paste.fill('A1-9999-W01\tA1-9999\t\tBW\t6\t40\tP1');
+  await page.locator('[data-weld-import-go]').click();
+  await expect(page.locator('[data-weld-errors]')).toContainText('A1-9999-W01:unknown-line');
+  await paste.fill('A1-1001-W01\tA1-1001\t\tBW\t6\t40\tP1\nA1-1001-W02\tA1-1001\t\tBW\t1\t80\tP1\nA1-1001-W03\tA1-1001\t\tBW\t6\t40\tP1\nA1-1002-W01\tA1-1002\t\tBW\t2\t80\tP1');
+  await page.locator('[data-weld-import-go]').click();
+  await expect(page.locator('[data-weld]')).toHaveCount(4);
+  await expect(page.locator('[data-di-done]')).toHaveAttribute('data-di-done', '0');
+  /* E16: W-12 (P8) refused on P1; W-07 records W01; 1" is outside W-07's range */
+  await page.locator('[data-record="A1-1001-W01"]').click();
+  let dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Stamp').selectOption('W-12');
+  await dlg.getByRole('button', { name: 'Record the weld' }).click();
+  await expect(dlg.getByText('The welder is not qualified for this weld today (process, material, size, continuity or suspension).')).toBeVisible();
+  await dlg.getByLabel('Stamp').selectOption('W-07');
+  await dlg.getByRole('button', { name: 'Record the weld' }).click();
+  await expect(page.locator('[data-weld="A1-1001-W01"] [data-weld-state]')).toHaveAttribute('data-weld-state', 'welded');
+  await expect(page.locator('[data-di-done]')).toHaveAttribute('data-di-done', '6');
+  await expect(page.locator('[data-di-percent]')).toHaveAttribute('data-di-percent', '40');
+  await expect(page.locator('[data-record="A1-1001-W01"]')).toHaveCount(0);
+  await page.locator('[data-record="A1-1001-W02"]').click();
+  dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Stamp').selectOption('W-07');
+  await dlg.getByRole('button', { name: 'Record the weld' }).click();
+  await expect(dlg.getByText('The welder is not qualified for this weld today (process, material, size, continuity or suspension).')).toBeVisible();
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  await expect(wds.locator('[data-welder="W-07"]')).toContainText('last GTAW weld');
+  /* E23: revision 2 makes the welded W01 8": red */
+  await paste.fill('A1-1001-W01\tA1-1001\t\tBW\t8\t40\tP1\nA1-1001-W02\tA1-1001\t\tBW\t1\t80\tP1\nA1-1001-W03\tA1-1001\t\tBW\t6\t40\tP1\nA1-1002-W01\tA1-1002\t\tBW\t2\t80\tP1');
+  await page.locator('[data-weld-import-go]').click();
+  await expect(page.locator('[data-weld-diff]')).toContainText('0 added, 0 removed, 1 changed');
+  await expect(page.locator('[data-weld="A1-1001-W01"] [data-weld-red]')).toBeVisible();
+});

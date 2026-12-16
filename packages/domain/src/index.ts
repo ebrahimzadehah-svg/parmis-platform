@@ -103,3 +103,4 @@ export * from './work-fronts';
 export * from './cable-cutting';
 export * from './inventory-units';
 export * from './cable-steps';
+export * from './pipe-welding';

@@ -1,0 +1,229 @@
+/* Work fronts WF-4a (docs/research/rnd/WORK-FRONTS-WF4.md §1-3): piping. The classes of the project's lines (processes
+   of the welding procedure, material group, the share examined, the test pressure: project data with its source), the
+   lines, the weld list of a work measured by tag pasted from the ISO list (row errors from the server, revisions with
+   what changed; a welded weld changed is red), the progress in diameter-inches, the welders and their qualifications
+   with their standing today, and a weld recorded with its welder and process (the server refuses an unqualified welder,
+   a process outside the class, a lapsed continuity and a second record). The server decides every rule. */
+import { useMemo, useState } from 'react';
+import { AlertTriangle, ClipboardPaste, Flame, Plus, UserCheck } from 'lucide-react';
+import { Badge, Button, cn, EmptyState, Panel } from '@pax/ui';
+import { api } from '@/lib/api';
+import { invalidate, useResource } from '@/lib/data';
+import { fill, useT } from '@/lib/i18n';
+import { FormDialog, SelectField, TextField, errorText, useToast } from '@/lib/ui';
+import { Shell } from '@/shell/shell';
+import { Loaded } from '../common';
+import { useSite } from '../site/site';
+
+interface PipeClass { id: string; code: string; processes: string[]; material: string; ndtBw: number | null; ndtOther: number | null; ndtMethod: string | null; testBar: number | null; source: string | null }
+interface Qual { id: string; process: string; material: string; sizeMin: number; sizeMax: number; testedOn: string; suspended: boolean; certRef: string | null; today: string | null }
+interface Welder { id: string; stamp: string; name: string; active: boolean; lastWeld: Record<string, string>; quals: Qual[] }
+interface Setup { classes: PipeClass[]; lines: { line: string; classCode: string | null; system: string | null }[]; welders: Welder[]; can: { plan: boolean; report: boolean } }
+interface Weld { id: string; tag: string; line: string; spool: string | null; type: string; size: number; material: string; active: boolean; red: boolean; state: string; weldedOn: string | null; welders: { stamp: string; process: string }[] }
+interface Welds { items: Weld[]; revisions: { revision: number; docRef: string | null; diff: { added: string[]; removed: { tag: string }[]; changed: { tag: string; red: boolean }[] } | null; warnings: { tag: string; code: string }[] }[]; di: { total: number; done: number; percent: number }; settings: { weldComponentId: string | null; continuityMonths: number }; can: { plan: boolean; report: boolean } }
+
+const faDigits = (v: string) => v.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/٫/g, '.');
+const split = (l: string) => l.split(l.includes('\t') ? '\t' : /[,;]/).map((x) => x.trim());
+/* a pasted weld row: tag, line, spool, type, size (inch), schedule, material (tab or comma; a header row is skipped) */
+export function parseWelds(text: string) {
+  return text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map(split)
+    .filter((c) => c.length >= 7 && /\d/.test(c[4]!) && !/^tag$/i.test(c[0]!))
+    .map((c) => ({ tag: c[0]!, line: c[1]!, spool: c[2] || null, type: c[3]!.toUpperCase(), size: Number(faDigits(c[4]!)), schedule: c[5] || null, material: c[6]! }));
+}
+/* a pasted line row: line, class, system */
+export function parseLines(text: string) {
+  return text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map(split).filter((c) => c.length >= 2 && !/^line$/i.test(c[0]!)).map((c) => ({ line: c[0]!, classCode: c[1]!, system: c[2] || null }));
+}
+
+export function PipingPage({ projectId }: { projectId: string }) {
+  const { t, fmt } = useT();
+  const W = t.wf; const PW = t.wf.piping;
+  const toast = useToast();
+  const site = useSite(projectId);
+  const meas = useResource((signal) => api<{ items: { id: string; trackedBy: string; components: { id: string; code: string; name: string }[] }[] }>('GET', `/site/projects/${projectId}/measurement`, { signal }), [projectId]);
+  const tagged = (meas.data?.items ?? []).filter((m) => m.trackedBy === 'tag' || m.trackedBy === 'tag+location');
+  const names = new Map((site.data?.items ?? []).map((i) => [i.id, `${i.number} · ${i.title}`]));
+  const [work, setWork] = useState('');
+  const w = work || tagged[0]?.id || '';
+  const setup = useResource((signal) => api<Setup>('GET', `/site/projects/${projectId}/piping`, { signal }), [projectId], ['workfronts']);
+  const r = useResource((signal) => (w ? api<Welds>('GET', `/site/projects/${projectId}/welds?workItemId=${w}`, { signal }) : Promise.resolve(null)), [projectId, w], ['workfronts']);
+  const [text, setText] = useState(''); const [doc, setDoc] = useState(''); const [errs, setErrs] = useState<string[]>([]);
+  const rows = useMemo(() => parseWelds(text), [text]);
+  const [recording, setRecording] = useState<Weld | null>(null);
+  const comps = tagged.find((m) => m.id === w)?.components ?? [];
+  return (
+    <Shell crumbs={[{ label: t.nav.projects, path: '/projects' }, { label: W.tab, path: `/p/${projectId}?tab=fronts` }, { label: PW.title }]}>
+      <section className="mx-auto w-full max-w-6xl px-4 pb-10">
+        <h1 className="mt-4 flex items-center gap-2 text-lg font-semibold"><Flame className="size-5" />{PW.title}</h1>
+        <p className="max-w-3xl text-sm text-fg-2">{PW.help}</p>
+        <Loaded r={setup}>{(s) => (<>
+          <ClassesPanel projectId={projectId} s={s} />
+          <WeldersPanel projectId={projectId} s={s} />
+          {tagged.length === 0 ? <EmptyState icon={<Flame className="size-5" />} title={W.noTaggedWork} /> : <>
+            <div className="mt-4 max-w-md"><SelectField label={W.work} value={w} onChange={setWork} options={tagged.map((m) => ({ value: m.id, label: names.get(m.id) ?? m.id }))} /></div>
+            <Loaded r={r}>{(c) => c && (<>
+              <div className="mt-3 grid gap-3 sm:grid-cols-3" data-di>
+                <div className="rounded-lg border border-line p-3"><p className="text-2xs text-fg-2">{PW.di}</p><p className="num text-xl font-semibold" data-di-done={c.di.done}>{fmt.qty(c.di.done)} / {fmt.qty(c.di.total)}</p></div>
+                <div className="rounded-lg border border-line p-3"><p className="text-2xs text-fg-2">{PW.diPercent}</p><p className="num text-xl font-semibold" data-di-percent={c.di.percent}>{fmt.qty(c.di.percent)}٪</p></div>
+                <div className="rounded-lg border border-line p-3"><p className="text-2xs text-fg-2">{PW.weldedCount}</p><p className="num text-xl font-semibold">{fmt.num(c.items.filter((x) => x.active && x.state !== 'planned').length)} / {fmt.num(c.items.filter((x) => x.active).length)}</p></div>
+              </div>
+              {c.can.plan && <WeldSettings projectId={projectId} workItemId={w} c={c} comps={comps} />}
+              {c.can.plan && <Panel title={PW.importList} className="mt-4">
+                <div className="grid gap-2" data-weld-import>
+                  <p className="text-2xs text-fg-2">{PW.importHelp}</p>
+                  <textarea className="min-h-28 w-full rounded-lg border border-line-input bg-surface p-2 font-mono text-xs" dir="ltr" value={text} onChange={(e) => setText(e.target.value)} aria-label={PW.pasteWelds} data-weld-paste />
+                  <input className="h-ctl max-w-sm rounded-lg border border-line-input bg-surface px-3 text-sm" dir="ltr" value={doc} onChange={(e) => setDoc(e.target.value)} placeholder={W.docRef} aria-label={W.docRef} />
+                  <div><Button size="sm" disabled={!rows.length} onClick={async () => {
+                    setErrs([]);
+                    try { const res = await api<{ revision: number; warnings: unknown[] }>('POST', `/site/projects/${projectId}/welds/import`, { body: { workItemId: w, docRef: doc.trim() || null, rows } });
+                      toast(fill(PW.imported, { r: fmt.num(res.revision), n: fmt.num(rows.length), w: fmt.num(res.warnings.length) })); setText(''); invalidate('workfronts'); }
+                    catch (e) { const x = e as { errors?: { path: string; message: string }[] }; setErrs((x.errors ?? []).map((i) => `${i.path.replace('row.', '')} · ${i.message}`)); toast(errorText(t, e), 'danger'); }
+                  }} data-weld-import-go><ClipboardPaste className="size-3.5" />{fill(PW.importN, { n: fmt.num(rows.length) })}</Button></div>
+                  {errs.length > 0 && <ul className="text-xs text-danger" role="alert" data-weld-errors>{errs.slice(0, 30).map((e) => <li key={e} dir="ltr">{e}</li>)}</ul>}
+                </div>
+              </Panel>}
+              {c.revisions[0] && <p className="mt-3 text-sm" data-weld-diff>{fill(W.revisionN, { n: fmt.num(c.revisions[0].revision) })}{c.revisions[0].docRef ? <> · <bdi dir="ltr">{c.revisions[0].docRef}</bdi></> : null} · {fill(W.diffSummary, { a: fmt.num(c.revisions[0].diff?.added.length ?? 0), r: fmt.num(c.revisions[0].diff?.removed.length ?? 0), c: fmt.num(c.revisions[0].diff?.changed.length ?? 0) })}</p>}
+              <Panel flush title={fill(PW.weldsN, { n: fmt.num(c.items.filter((x) => x.active).length) })} className="mt-3">
+                {c.items.length === 0 ? <EmptyState icon={<Flame className="size-5" />} title={PW.noWelds} /> : (
+                  <div className="overflow-x-auto"><table className="w-full min-w-[46rem] text-sm" data-welds>
+                    <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>{W.tag}</th><th>{PW.line}</th><th>{PW.type}</th><th className="!text-end">{PW.size}</th><th>{PW.material}</th><th>{W.state}</th><th>{PW.welders}</th><th /></tr></thead>
+                    <tbody>{c.items.map((x) => (
+                      <tr key={x.id} className={cn('border-t border-line [&>td]:px-3 [&>td]:py-2', !x.active && 'text-fg-3 line-through')} data-weld={x.tag}>
+                        <td className="num font-medium" dir="ltr">{x.tag}</td><td dir="ltr">{x.line}</td><td dir="ltr">{x.type}</td><td className="num text-end">{fmt.qty(x.size)}″</td><td dir="ltr">{x.material}</td>
+                        <td><span className="flex items-center gap-1">{x.red && <span data-weld-red><Badge tone="danger"><AlertTriangle className="size-3" />{PW.redWeld}</Badge></span>}<span data-weld-state={x.state}>{(PW.states as Record<string, string>)[x.state] ?? x.state}</span>{x.weldedOn ? <span className="text-2xs text-fg-2"> · {fmt.date(x.weldedOn)}</span> : null}</span></td>
+                        <td dir="ltr" className="text-xs">{x.welders.map((v) => `${v.stamp} (${v.process})`).join(', ') || '—'}</td>
+                        <td>{c.can.report && x.active && x.state === 'planned' && <Button size="sm" variant="ghost" onClick={() => setRecording(x)} data-record={x.tag}><Flame className="size-3" />{PW.record}</Button>}</td>
+                      </tr>))}</tbody>
+                  </table></div>)}
+              </Panel>
+            </>)}</Loaded>
+          </>}
+          {recording && <RecordDialog weld={recording} s={s} onClose={() => setRecording(null)} />}
+        </>)}</Loaded>
+      </section>
+    </Shell>
+  );
+}
+
+/* the classes of the project's lines (project data with its source) and the lines pasted with their class */
+function ClassesPanel({ projectId, s }: { projectId: string; s: Setup }) {
+  const { t, fmt } = useT();
+  const PW = t.wf.piping;
+  const toast = useToast();
+  const [code, setCode] = useState(''); const [procs, setProcs] = useState(''); const [mat, setMat] = useState(''); const [ndt, setNdt] = useState(''); const [bar, setBar] = useState(''); const [src, setSrc] = useState('');
+  const [lines, setLines] = useState('');
+  const parsed = useMemo(() => parseLines(lines), [lines]);
+  const act = async (f: () => Promise<unknown>, ok: string, done: () => void) => { try { await f(); toast(ok); done(); invalidate('workfronts'); } catch (e) { toast(errorText(t, e), 'danger'); } };
+  return (
+    <Panel title={PW.classes} className="mt-4">
+      <div className="grid gap-3" data-classes>
+        {s.classes.length === 0 ? <p className="text-sm text-fg-2">{PW.noClasses}</p> : <ul className="grid gap-1 text-sm">{s.classes.map((c) => <li key={c.id} data-class={c.code}><bdi dir="ltr" className="font-medium">{c.code}</bdi> · <bdi dir="ltr">{c.processes.join(' + ')}</bdi> · <bdi dir="ltr">{c.material}</bdi>{c.ndtBw !== null ? ` · ${fill(PW.ndtIs, { p: fmt.qty(c.ndtBw), m: c.ndtMethod ?? '' })}` : ''}{c.testBar !== null ? ` · ${fill(PW.testIs, { b: fmt.qty(c.testBar) })}` : ''}{c.source ? <span className="text-fg-2"> · <bdi>{c.source}</bdi></span> : null} · {fill(PW.linesN, { n: fmt.num(s.lines.filter((l) => l.classCode === c.code).length) })}</li>)}</ul>}
+        {s.can.plan && <>
+          <div className="grid items-end gap-2 sm:grid-cols-7">
+            <TextField label={PW.classCode} value={code} onChange={setCode} dir="ltr" maxLength={20} />
+            <TextField label={PW.processes} value={procs} onChange={setProcs} dir="ltr" maxLength={40} />
+            <TextField label={PW.material} value={mat} onChange={setMat} dir="ltr" maxLength={20} />
+            <TextField label={PW.ndtShare} value={ndt} onChange={setNdt} inputMode="numeric" dir="ltr" />
+            <TextField label={PW.testBar} value={bar} onChange={setBar} inputMode="numeric" dir="ltr" />
+            <TextField label={t.wf.limitSource} value={src} onChange={setSrc} maxLength={200} />
+            <Button size="sm" disabled={!code.trim() || !procs.trim() || !mat.trim()} onClick={() => act(() => api('PUT', `/site/projects/${projectId}/piping/classes`, { body: { code: code.trim(), processes: procs.split(/[\s,+]+/).filter(Boolean), material: mat.trim(), ndtBw: ndt.trim() ? Number(faDigits(ndt)) : null, ndtMethod: 'RT', testBar: bar.trim() ? Number(faDigits(bar)) : null, source: src.trim() || null } }), PW.classSaved, () => { setCode(''); setProcs(''); setMat(''); setNdt(''); setBar(''); setSrc(''); })} data-save-class><Plus className="size-3.5" />{PW.saveClass}</Button>
+          </div>
+          <div className="grid gap-2">
+            <textarea className="min-h-16 w-full rounded-lg border border-line-input bg-surface p-2 font-mono text-xs" dir="ltr" value={lines} onChange={(e) => setLines(e.target.value)} aria-label={PW.pasteLines} placeholder="A1-1001, A1" data-lines-paste />
+            <div><Button size="sm" variant="secondary" disabled={!parsed.length} onClick={() => act(() => api('PUT', `/site/projects/${projectId}/piping/lines`, { body: { rows: parsed } }), fill(PW.linesSaved, { n: fmt.num(parsed.length) }), () => setLines(''))} data-save-lines>{fill(PW.saveLinesN, { n: fmt.num(parsed.length) })}</Button></div>
+          </div>
+        </>}
+      </div>
+    </Panel>
+  );
+}
+
+/* the welders and their qualifications, with each qualification's standing today (continuity included) */
+function WeldersPanel({ projectId, s }: { projectId: string; s: Setup }) {
+  const { t, fmt } = useT();
+  const PW = t.wf.piping;
+  const toast = useToast();
+  const [stamp, setStamp] = useState(''); const [name, setName] = useState('');
+  const [qualFor, setQualFor] = useState<Welder | null>(null);
+  return (
+    <Panel title={PW.welderList} className="mt-4">
+      <div className="grid gap-2" data-welders>
+        {s.welders.length === 0 && <p className="text-sm text-fg-2">{PW.noWelders}</p>}
+        {s.welders.map((w) => (
+          <div key={w.id} className="flex flex-wrap items-center gap-2 border-b border-line pb-2 text-sm" data-welder={w.stamp}>
+            <bdi dir="ltr" className="font-medium">{w.stamp}</bdi><span>{w.name}</span>{!w.active && <Badge tone="neutral">{PW.inactive}</Badge>}
+            {w.quals.map((q) => <span key={q.id} data-qual={`${w.stamp}:${q.process}:${q.material}`} data-qual-today={q.today ?? 'ok'}><Badge tone={q.today ? 'danger' : 'success'}><bdi dir="ltr">{q.process} {q.material} {fmt.qty(q.sizeMin)}–{fmt.qty(q.sizeMax)}″</bdi>{q.today ? ` · ${(PW.qualIssues as Record<string, string>)[q.today] ?? q.today}` : ''}</Badge></span>)}
+            {Object.entries(w.lastWeld).map(([p, d]) => <span key={p} className="text-2xs text-fg-2">{fill(PW.lastWeld, { p, d: fmt.date(d) })}</span>)}
+            {s.can.plan && <Button size="sm" variant="ghost" onClick={() => setQualFor(w)} data-add-qual={w.stamp}><UserCheck className="size-3" />{PW.addQual}</Button>}
+          </div>))}
+        {s.can.plan && <div className="grid items-end gap-2 sm:grid-cols-3">
+          <TextField label={PW.stamp} value={stamp} onChange={setStamp} dir="ltr" maxLength={20} />
+          <TextField label={PW.welderName} value={name} onChange={setName} maxLength={120} />
+          <Button size="sm" variant="secondary" disabled={!stamp.trim() || name.trim().length < 2} onClick={async () => {
+            try { await api('PUT', `/site/projects/${projectId}/welders`, { body: { stamp: stamp.trim(), name: name.trim() } }); toast(PW.welderSaved); setStamp(''); setName(''); invalidate('workfronts'); } catch (e) { toast(errorText(t, e), 'danger'); }
+          }} data-save-welder><Plus className="size-3.5" />{PW.addWelder}</Button>
+        </div>}
+      </div>
+      {qualFor && <QualDialog welder={qualFor} onClose={() => setQualFor(null)} />}
+    </Panel>
+  );
+}
+
+function QualDialog({ welder, onClose }: { welder: Welder; onClose: () => void }) {
+  const { t } = useT();
+  const PW = t.wf.piping;
+  const toast = useToast();
+  const [proc, setProc] = useState(''); const [mat, setMat] = useState(''); const [min, setMin] = useState(''); const [max, setMax] = useState(''); const [on, setOn] = useState(''); const [cert, setCert] = useState('');
+  const ok = !!proc.trim() && !!mat.trim() && min.trim() !== '' && max.trim() !== '' && /^\d{4}-\d{2}-\d{2}$/.test(on);
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={fill(PW.qualTitle, { s: welder.stamp })} description={PW.qualHelp} submitLabel={PW.addQual} canSubmit={ok}
+      onSubmit={async () => { await api('POST', `/site/welders/${welder.id}/quals`, { body: { process: proc.trim(), material: mat.trim(), sizeMin: Number(faDigits(min)), sizeMax: Number(faDigits(max)), testedOn: on, certRef: cert.trim() || null } }); toast(PW.qualSaved); invalidate('workfronts'); }}>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <TextField label={PW.process} value={proc} onChange={setProc} dir="ltr" maxLength={10} />
+        <TextField label={PW.material} value={mat} onChange={setMat} dir="ltr" maxLength={20} />
+        <TextField label={PW.sizeMin} value={min} onChange={setMin} inputMode="numeric" dir="ltr" />
+        <TextField label={PW.sizeMax} value={max} onChange={setMax} inputMode="numeric" dir="ltr" />
+        <TextField label={PW.testedOn} value={on} onChange={setOn} dir="ltr" placeholder="2026-12-01" />
+        <TextField label={PW.certRef} value={cert} onChange={setCert} dir="ltr" maxLength={80} />
+      </div>
+    </FormDialog>
+  );
+}
+
+/* which part of the work is the weld (its tick needs a recorded weld) and the continuity months */
+function WeldSettings({ projectId, workItemId, c, comps }: { projectId: string; workItemId: string; c: Welds; comps: { id: string; code: string; name: string }[] }) {
+  const { t } = useT();
+  const PW = t.wf.piping;
+  const toast = useToast();
+  const [part, setPart] = useState(c.settings.weldComponentId ?? '');
+  const [months, setMonths] = useState(String(c.settings.continuityMonths));
+  if (!comps.length) return null;
+  return (
+    <div className="mt-3 grid items-end gap-2 sm:grid-cols-3" data-weld-settings>
+      <SelectField label={PW.weldPart} value={part} onChange={setPart} options={[{ value: '', label: '—' }, ...comps.map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))]} />
+      <TextField label={PW.continuity} value={months} onChange={setMonths} inputMode="numeric" dir="ltr" />
+      <Button size="sm" variant="secondary" disabled={!(Number(faDigits(months)) >= 1)} onClick={async () => {
+        try { await api('PUT', `/site/projects/${projectId}/welds/settings`, { body: { workItemId, weldComponentId: part || null, continuityMonths: Number(faDigits(months)) } }); toast(PW.settingsSaved); invalidate('workfronts'); } catch (e) { toast(errorText(t, e), 'danger'); }
+      }} data-save-weld-settings>{t.wf.saveSettings}</Button>
+    </div>
+  );
+}
+
+/* §3: a weld recorded: the welder by stamp and the process (of the line's class); the server checks the qualification */
+function RecordDialog({ weld, s, onClose }: { weld: Weld; s: Setup; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const PW = t.wf.piping;
+  const toast = useToast();
+  const cls = s.classes.find((c) => c.code === s.lines.find((l) => l.line === weld.line)?.classCode);
+  const [stamp, setStamp] = useState(s.welders.find((x) => x.active)?.stamp ?? '');
+  const [proc, setProc] = useState(cls?.processes[0] ?? '');
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={fill(PW.recordTitle, { t: weld.tag })} description={fill(PW.recordHelp, { s: fmt.qty(weld.size), m: weld.material, c: cls?.code ?? '—' })} submitLabel={PW.record} canSubmit={!!stamp && !!proc}
+      onSubmit={async () => { const r = await api<{ on: string }>('POST', `/site/welds/${weld.id}/record`, { body: { welders: [{ stamp, process: proc }] } }); toast(fill(PW.recorded, { t: weld.tag, d: fmt.date(r.on) }), 'success'); invalidate('workfronts'); }}>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <SelectField label={PW.stamp} value={stamp} onChange={setStamp} options={s.welders.filter((x) => x.active).map((x) => ({ value: x.stamp, label: `${x.stamp} · ${x.name}` }))} />
+        <SelectField label={PW.process} value={proc} onChange={setProc} options={(cls?.processes ?? []).map((p) => ({ value: p, label: p }))} />
+      </div>
+    </FormDialog>
+  );
+}
