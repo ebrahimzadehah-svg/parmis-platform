@@ -9,14 +9,14 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { billable, cellKey, expectedLoss, localDay, positionRoles, reconcileContract, retentionHeld, type ExpectedLoss, workCredit, type ContractReconciled, certifyIssue, type PayRule, clearanceOverdue, finalHeld, advanceCap, advanceInvoice, advanceRoles, heldByKind, depositReleaseIssue, releaseRoles, releaseMethodIssue, type ReleaseKind, type ReleaseMethod, certificate, certificateInvoice, certificateRoles, contractCeiling, projectDetailCode, ruleIssue, type CertificateLine, type CertificateResult, type ContractDirection, type ContractItem, type ContractKind, type DeductionKind, type DeductionRule, type RoleLine } from '@pax/domain';
+import { billable, cellKey, expectedLoss, localDay, positionRoles, reconcileContract, retentionHeld, type ExpectedLoss, workCredit, type ContractReconciled, certifyIssue, type PayRule, clearanceOverdue, finalHeld, advanceCap, advanceInvoice, advanceRoles, heldByKind, depositReleaseIssue, releaseRoles, releaseMethodIssue, advanceGuaranteeAdvice, advanceGuaranteeIssue, type ReleaseKind, type ReleaseMethod, certificate, certificateInvoice, certificateRoles, contractCeiling, projectDetailCode, ruleIssue, type CertificateLine, type CertificateResult, type ContractDirection, type ContractItem, type ContractKind, type DeductionKind, type DeductionRule, type RoleLine } from '@pax/domain';
 import { hasEntitlement, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
 import { AuthzService, applyScope } from '../../company-core/public-api';
 import { PlatformService } from '../../platform/public-api';
-import { FinanceService, InvoiceHoldRegistry, InvoiceService } from '../../finance/public-api';
+import { FinanceService, GuaranteeService, InvoiceHoldRegistry, InvoiceService } from '../../finance/public-api';
 import { SiteService } from '../../site/public-api';
 import { QualityService } from '../../quality/public-api';
 import { CostFeed, ProgressCellService } from '../../project-controls/public-api';
@@ -52,6 +52,7 @@ export class ContractsService {
     @Inject(ProgressCellService) private readonly cells: ProgressCellService,
     @Inject(CostFeed) private readonly costs: CostFeed,
     @Inject(InvoiceHoldRegistry) holds: InvoiceHoldRegistry,
+    @Inject(GuaranteeService) private readonly guarantees: GuaranteeService,
   ) {
     /* C-09: a subcontractor's final installment is held in finance until the contract's clearance is approved */
     holds.register('contracts', (db, le, items) => this.heldInvoices(db, items));
@@ -442,6 +443,29 @@ export class ContractsService {
       if (!Number(d.numDeletedRows)) throw new ProblemException(409, 'invalid-state', 'Changed meanwhile');
       await this.audit.record(trx, ctx, { action: 'contracts.advance.removed', objectModule: 'contracts', objectType: 'contract', objectId: fromBin(c.id), changes: { number: Number(a.number) } });
     });
+  }
+  /* R-3: the installment names the advance guarantee in finance that backs it (of the same company, for an advance, from
+     the subcontractor or to the client, active, in the party's name); null takes it away. By who keeps the contract */
+  async setAdvanceGuarantee(ctx: RequestContext, advanceId: string, b: { guaranteeId: string | null }): Promise<void> {
+    const { a, c, r } = await this.advanceRow(ctx, advanceId);
+    if (!r.manage) throw denied('Keeping contracts needs its right');
+    const le = fromBin(c.legal_entity_id);
+    if (b.guaranteeId) {
+      const g = (await this.guarantees.briefs(r.db, le, [b.guaranteeId])).get(b.guaranteeId);
+      if (!g) throw invalid('guaranteeId', 'unknown', 'A guarantee of this company');
+      const issue = advanceGuaranteeIssue(c.direction as ContractDirection, g, c.party_code as string);
+      if (issue) throw invalid('guaranteeId', issue, issue === 'purpose' ? 'An advance guarantee' : issue === 'direction' ? (c.direction === 'client' ? 'A guarantee given to the client' : 'A guarantee received from the subcontractor') : issue === 'state' ? 'An active guarantee' : 'A guarantee in the name of the contract\'s party');
+    }
+    await r.db.transaction().execute(async (trx) => {
+      await trx.updateTable('con_advances').set({ guarantee_id: b.guaranteeId ? toBin(b.guaranteeId) : null, updated_by: toBin(r.me) }).where('id', '=', a.id).execute();
+      await this.audit.record(trx, ctx, { action: 'contracts.advance.guarantee', objectModule: 'contracts', objectType: 'contract', objectId: fromBin(c.id), changes: { number: Number(a.number), guaranteeId: b.guaranteeId } });
+    });
+  }
+  /* the advance guarantees that may be named on this contract's installments */
+  async advanceGuaranteeCandidates(ctx: RequestContext, id: string) {
+    const { c, r } = await this.contractRights(ctx, id);
+    if (!r.manage) throw denied('Keeping contracts needs its right');
+    return { items: await this.guarantees.advanceCandidates(r.db, fromBin(c.legal_entity_id), c.direction === 'client' ? 'given' : 'received', c.party_code as string) };
   }
   private async advanceRow(ctx: RequestContext, advanceId: string) {
     const a = await this.database.tenant(ctx).selectFrom('con_advances').selectAll().where('id', '=', toBin(advanceId)).executeTakeFirst() as Row | undefined;
@@ -841,6 +865,10 @@ export class ContractsService {
     const advs = hidePrices ? [] : await r.db.selectFrom('con_advances').selectAll().where('contract_id', '=', c.id).orderBy('number').execute() as Row[];
     const linked = hidePrices ? new Map() : await this.invoices.linkedOf(r.db, fromBin(c.legal_entity_id), 'contracts', [...certs.filter((x) => x.voucher_id || x.client_voucher_id).map((x) => fromBin(x.id)), ...advs.filter((x) => x.state === 'invoiced').map((x) => fromBin(x.id)), ...rels.filter((x) => x.voucher_id).map((x) => fromBin(x.id))]);
     const advPaid = hidePrices ? null : await this.advancePaid(r.db, c, null);
+    const country = ((await r.db.selectFrom('core_legal_entities').select('country').where('id', '=', c.legal_entity_id).executeTakeFirst()) as Row | undefined)?.country as string | undefined;
+    const todayLocal = localDay(country ?? null);
+    /* R-3: the guarantees named on the installments, and what they suggest against the advance outstanding */
+    const gs = hidePrices ? new Map() : await this.guarantees.briefs(r.db, fromBin(c.legal_entity_id), advs.filter((x) => x.guarantee_id).map((x) => fromBin(x.guarantee_id)));
     const dep = hidePrices ? null : await this.deposits(r.db, c);
     const ceiling = contractCeiling(String(c.initial_amount), revs.filter((x) => x.state === 'approved').map((x) => String(x.amount_change)));
     const approved = certs.filter((x) => x.state === 'approved');
@@ -866,12 +894,16 @@ export class ContractsService {
       disputes: disputes.map((d) => ({ id: fromBin(d.id), certificateId: fromBin(d.certificate_id), /* audit CD-03: the first later approved certificate that claims the line again up to what was cut */ reclaimedIn: (() => { const from = certs.find((k) => Buffer.compare(k.id, d.certificate_id) === 0); const later = approved.filter((k) => from && Number(k.number) > Number(from.number)).find((k) => new Decimal(json<CertificateLine[]>(k.lines, []).find((l) => l.code === d.item_code)?.done ?? 0).gte(d.claimed)); return later ? Number(later.number) : null; })(), itemCode: d.item_code, claimed: new Decimal(d.claimed).toString(), certified: new Decimal(d.certified).toString(), amount: hidePrices ? null : new Decimal(d.amount).toString(), reason: d.reason, state: d.state, resolution: d.resolution ?? null })),
       /* R-3, C-07: the advance installments, each with its invoice and what is still open; what was paid to date caps
          the recovery (null: none invoiced in PAX, the rule's cap stands) */
-      advances: advs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), amount: D(x.amount), dueDate: day(x.due_date), condition: x.condition_text ?? null, state: x.state as 'planned' | 'invoiced', invoice: linked.get(`advance:${fromBin(x.id)}`) ?? null, plannedByMe: fromBin(x.created_by) === r.me })),
+      advances: advs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), amount: D(x.amount), dueDate: day(x.due_date), condition: x.condition_text ?? null, state: x.state as 'planned' | 'invoiced', invoice: linked.get(`advance:${fromBin(x.id)}`) ?? null, plannedByMe: fromBin(x.created_by) === r.me,
+        guarantee: x.guarantee_id ? (() => { const g = gs.get(fromBin(x.guarantee_id)); return g ? { id: g.id, number: g.number, issuer: g.issuer, current: g.current, expiresOn: g.expiresOn, state: g.state } : null; })() : null })),
       advancePaid: advPaid,
+      advanceGuarantee: advPaid === null || hidePrices ? null : advanceGuaranteeAdvice(
+        new Decimal(advPaid).minus((lastResult?.deductions ?? []).filter((d) => d.kind === 'advance').reduce((t, d) => t.plus(d.cumulative), new Decimal(0))).toString(),
+        [...gs.values()].map((g) => ({ current: g.current, expiresOn: g.expiresOn, state: g.state })), todayLocal),
       /* C-08: the deposits held and released, and each release with its decision and invoice */
       /* C-09: the clearances; a final installment is held until one is approved; a year after the end without one, a reminder */
       clearances: clrs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), date: day(x.date), letterRef: x.letter_ref as string, branch: x.branch ?? null, note: x.note ?? null, state: x.state as 'recorded' | 'approved' | 'rejected', decisionNote: x.decision_note ?? null, recordedByMe: fromBin(x.created_by) === r.me })),
-      cleared, clearanceOverdue: c.direction === 'subcontract' && clearanceOverdue(day(c.ends_on), new Date().toISOString().slice(0, 10), cleared),
+      cleared, clearanceOverdue: c.direction === 'subcontract' && clearanceOverdue(day(c.ends_on), todayLocal, cleared),
       deposits: dep, releases: rels.map((x) => ({ id: fromBin(x.id), number: Number(x.number), kind: x.kind as ReleaseKind, method: (x.method ?? 'release') as ReleaseMethod, amount: D(x.amount), date: day(x.date), condition: x.condition_kind as string, evidence: x.evidence as string, state: x.state as 'requested' | 'approved' | 'rejected', note: x.decision_note ?? null, invoice: linked.get(`release:${fromBin(x.id)}`) ?? null, requestedByMe: fromBin(x.created_by) === r.me })),
       certificates: certs.map((x) => ({ id: fromBin(x.id), number: Number(x.number), periodEnd: day(x.period_end), state: x.state, claimRef: x.claim_ref ?? null, clientLines: x.client_lines ? json<{ code: string; certified: string; reason: string | null }[]>(x.client_lines, []) : null, clientRef: x.client_ref ?? null, clientVoucherId: x.client_voucher_id ? fromBin(x.client_voucher_id) : null, finalInstallment: !!x.final_installment, held: finalHeld(c.direction as ContractDirection, !!x.final_installment, cleared), invoice: linked.get(`certificate:${fromBin(x.id)}`) ?? null, clientInvoice: linked.get(`certificate-client:${fromBin(x.id)}`) ?? null, siteSnapshot: x.site_snapshot ? json<{ asOf: string; at: string; hash: string; lines: { code: string; rule: string | null; quantity: string | null; waitingAcceptance: number; issues: string[] }[] }>(x.site_snapshot, null as never) : null, lines: json<CertificateLine[]>(x.lines, []),
         grossToDate: x.gross_to_date === null || hidePrices ? null : D(x.gross_to_date), net: x.net === null || hidePrices ? null : D(x.net), voucherId: x.voucher_id ? fromBin(x.voucher_id) : null, version: Number(x.version),

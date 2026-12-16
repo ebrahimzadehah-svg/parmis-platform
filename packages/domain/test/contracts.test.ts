@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clearanceOverdue, finalHeld, advanceCap, advanceInvoice, advanceRoles, heldByKind, depositReleaseIssue, releaseRoles, releaseMethodIssue, certificate, certificateInvoice, certificateRoles, contractCeiling, deductionToDate, type CertificateResult, type ContractItem, type DeductionRule } from '../src/contracts';
+import { clearanceOverdue, finalHeld, advanceCap, advanceInvoice, advanceRoles, heldByKind, depositReleaseIssue, releaseRoles, releaseMethodIssue, advanceGuaranteeAdvice, advanceGuaranteeIssue, certificate, certificateInvoice, certificateRoles, contractCeiling, deductionToDate, type CertificateResult, type ContractItem, type DeductionRule } from '../src/contracts';
 import Decimal from 'decimal.js';
 
 /* the research's scenario A (F-11, docs/research/rnd/F-11-contracting.md §6.2): a contract of 10,000 with the client, an
@@ -183,6 +183,35 @@ describe('deposits held and released (C-08)', () => {
     expect(releaseMethodIssue('subcontract', 'insurance', 'ssa', false)).toBeNull();
     expect(releaseMethodIssue('client', 'insurance', 'forfeit', true)).toBeNull();
     expect(releaseMethodIssue('client', 'insurance', 'x' as never, false)).toBe('method');
+  });
+});
+
+/* R-3: the advance's guarantees: reduce to the outstanding, release when nothing is outstanding, what is short, extend */
+describe('the advance guarantee (R-3)', () => {
+  const g = (current: string, expiresOn: string | null = '2027-06-30', state: 'active' | 'released' | 'forfeited' = 'active') => ({ current, expiresOn, state });
+  it('above the outstanding: reduce to it; nothing outstanding: release; below: short', () => {
+    expect(advanceGuaranteeAdvice('100', [g('300')], '2026-12-16')).toEqual({ cover: '300', reduceTo: '100', releasable: false, short: null, expiring: false });
+    expect(advanceGuaranteeAdvice('0', [g('300')], '2026-12-16')).toMatchObject({ reduceTo: null, releasable: true, short: null });
+    expect(advanceGuaranteeAdvice('-5', [g('300')], '2026-12-16')).toMatchObject({ releasable: true });
+    expect(advanceGuaranteeAdvice('0', [], '2026-12-16')).toEqual({ cover: '0', reduceTo: null, releasable: false, short: null, expiring: false });
+    expect(advanceGuaranteeAdvice('300', [g('200'), g('50')], '2026-12-16')).toMatchObject({ cover: '250', reduceTo: null, short: '50' });
+    expect(advanceGuaranteeAdvice('300', [g('300')], '2026-12-16')).toMatchObject({ reduceTo: null, short: null, releasable: false });
+  });
+  it('only active guarantees count; one expiring in 30 days while something is outstanding is a reminder', () => {
+    expect(advanceGuaranteeAdvice('100', [g('300', null, 'released')], '2026-12-16')).toMatchObject({ cover: '0', short: '100' });
+    expect(advanceGuaranteeAdvice('100', [g('300', '2027-01-15')], '2026-12-16').expiring).toBe(true);
+    expect(advanceGuaranteeAdvice('100', [g('300', '2027-01-16')], '2026-12-16').expiring).toBe(false);
+    expect(advanceGuaranteeAdvice('0', [g('300', '2026-12-20')], '2026-12-16').expiring).toBe(false);
+    expect(advanceGuaranteeAdvice('100', [g('300', '2026-12-01', 'released')], '2026-12-16').expiring).toBe(false);
+  });
+  it('a guarantee backs the advance only for an advance, in the right direction, active and in the party\'s name', () => {
+    const ok = { purpose: 'advance', direction: 'received' as const, state: 'active', partyDetails: ['SUB-1', null] };
+    expect(advanceGuaranteeIssue('subcontract', ok, 'SUB-1')).toBeNull();
+    expect(advanceGuaranteeIssue('subcontract', { ...ok, purpose: 'performance' }, 'SUB-1')).toBe('purpose');
+    expect(advanceGuaranteeIssue('client', ok, 'SUB-1')).toBe('direction');
+    expect(advanceGuaranteeIssue('client', { ...ok, direction: 'given' }, 'SUB-1')).toBeNull();
+    expect(advanceGuaranteeIssue('subcontract', { ...ok, state: 'released' }, 'SUB-1')).toBe('state');
+    expect(advanceGuaranteeIssue('subcontract', ok, 'SUB-2')).toBe('party');
   });
 });
 

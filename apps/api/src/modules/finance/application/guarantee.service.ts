@@ -116,6 +116,20 @@ export class GuaranteeService {
     return { state: res.state, voucherId };
   }
 
+  /* read by contracts (R-3, the advance's guarantees): the guarantees named, and the active advance guarantees in a
+     party's name that may back an advance. Read-only; the caller has checked its own rights on the contract */
+  async briefs(db: Kysely<any>, le: string, ids: readonly string[]) {
+    const out = new Map<string, { id: string; number: string; kind: GuaranteeKind; issuer: string | null; purpose: GuaranteePurpose; direction: GuaranteeDirection; current: string; expiresOn: string | null; state: GuaranteeState; partyDetails: (string | null)[] }>();
+    if (!ids.length) return out;
+    const rows = await db.selectFrom('fin_guarantees').selectAll().where('legal_entity_id', '=', toBin(le)).where('id', 'in', [...new Set(ids)].map(toBin)).execute() as Row[];
+    for (const g of rows) out.set(fromBin(g.id), { id: fromBin(g.id), number: g.number as string, kind: g.kind as GuaranteeKind, issuer: g.issuer ?? null, purpose: g.purpose as GuaranteePurpose, direction: g.direction as GuaranteeDirection,
+      current: new Decimal(g.current_amount).toString(), expiresOn: day(g.expires_on), state: g.state as GuaranteeState, partyDetails: json<(string | null)[]>(g.party_details, []) });
+    return out;
+  }
+  async advanceCandidates(db: Kysely<any>, le: string, direction: GuaranteeDirection, partyCode: string) {
+    const rows = await db.selectFrom('fin_guarantees').select('id').where('legal_entity_id', '=', toBin(le)).where('direction', '=', direction).where('purpose', '=', 'advance').where('state', '=', 'active').orderBy('issued_on').limit(200).execute() as Row[];
+    return [...(await this.briefs(db, le, rows.map((g) => fromBin(g.id)))).values()].filter((g) => g.partyDetails.includes(partyCode));
+  }
   async list(ctx: RequestContext, le: string, q: { direction?: GuaranteeDirection; state?: string }) {
     const r = await this.may(ctx, le, false);
     let s = r.db.selectFrom('fin_guarantees').selectAll().where('legal_entity_id', '=', toBin(le));

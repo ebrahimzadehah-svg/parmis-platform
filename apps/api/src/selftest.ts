@@ -4785,6 +4785,14 @@ async function contractsSelftest(database: Database, mig: Kysely<any>, emails: s
       const bank = await tr.saveAccount(ctxOf(acc), le, { code: 'B-ADV', name: 'Advance bank', kind: 'bank', ledgerAccount: '111001' });
       const py = await tr.record(ctxOf(acc), le, { kind: 'payment', date: '2026-06-15', treasuryId: bank.id, counterAccount: fi.partyAccount, counterDetails: ['SUB-ADV'], amount: '200', method: 'transfer' });
       await invs.allocate(ctxOf(acc), le, py.id, [{ invoiceId: iv.invoice.id, amount: '200' }]);
+      /* R-3: the advance guarantee received from the subcontractor (300) is named on the installment; a performance guarantee is not */
+      const { GuaranteeService: GS } = await import('./modules/finance/public-api'); const gsv = app.get(GS);
+      const BGA = { direction: 'received' as const, kind: 'bank-guarantee' as const, purpose: 'advance' as const, number: 'BG-ADV-1', partyAccount: '211001', partyDetails: ['SUB-ADV'], amount: '300', issuedOn: '2026-06-01', expiresOn: '2027-12-31' };
+      const gA = await gsv.create(ctxOf(acc), le, BGA);
+      const gP = await gsv.create(ctxOf(acc), le, { ...BGA, purpose: 'performance', number: 'BG-PERF-1' });
+      const wrongG = await slug(con.setAdvanceGuarantee(ctxOf(eng), ad.id, { guaranteeId: gP.id }));
+      const cand = (await con.advanceGuaranteeCandidates(ctxOf(eng), sa)).items.map((x) => x.number);
+      await con.setAdvanceGuarantee(ctxOf(eng), ad.id, { guaranteeId: gA.id });
       const scert = async (done: string, end: string) => { const k = await con.createCertificate(ctxOf(eng), sa, { periodEnd: end, lines: [{ code: 'A', done }] }); const kv = async () => (await con.get(ctxOf(eng), sa)).certificates.find((x) => x.id === k.id)!.version; await con.submit(ctxOf(eng), k.id, { expectedVersion: await kv() }); await con.decideCertificate(ctxOf(mgr), k.id, { approve: true, expectedVersion: await kv() }); return k.id; };
       await scert('400', '2026-06-30');
       const g1 = await con.get(ctxOf(mgr), sa);
@@ -4796,6 +4804,10 @@ async function contractsSelftest(database: Database, mig: Kysely<any>, emails: s
           && fv.lines.length === 2 && fv.lines.some((l) => Number(l.debit) === 300) && fv.lines.some((l) => Number(l.credit) === 300 && l.details[0] === 'SUB-ADV')
           && adv(g1) === '100' && adv(g2) === '200' && g2.advancePaid === '200' && g2.advances[0]?.state === 'invoiced' && g2.advances[0]?.invoice?.open === '100' && g2.advances.length === 1,
         JSON.stringify({ byEng, byPlanner, again, kind: fi.kind, payable: fi.totals.payable, lines: fv.lines.map((l) => `${l.account}:${l.debit}:${l.credit}:${l.details[0]}`), adv1: adv(g1), adv2: adv(g2), paid: g2.advancePaid, advances: g2.advances }));
+      record('contracts R-3: the installment names the advance guarantee received from the subcontractor (a performance guarantee is refused and not offered); with 100 still outstanding the 300 guarantee is suggested reduced to 100; once all is recovered it may be released (never automatic)',
+        wrongG === 'validation' && cand.join() === 'BG-ADV-1' && g1.advances[0]?.guarantee?.number === 'BG-ADV-1' && g1.advanceGuarantee?.cover === '300' && g1.advanceGuarantee?.reduceTo === '100' && g1.advanceGuarantee?.short === null
+          && g2.advanceGuarantee?.releasable === true && g2.advanceGuarantee?.reduceTo === null,
+        JSON.stringify({ wrongG, cand, g: g1.advances[0]?.guarantee, a1: g1.advanceGuarantee, a2: g2.advanceGuarantee }));
     }
     /* C-09: a subcontractor's final-installment certificate is invoiced in finance but held: a payment request and an
        allocation naming it are refused, the invoice list says why; the clearance is recorded by the engineer and approved

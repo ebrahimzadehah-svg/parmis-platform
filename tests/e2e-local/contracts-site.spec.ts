@@ -202,6 +202,55 @@ test('R-3: advances: paid, recovered and outstanding; another\'s installment inv
   await expect(p.locator('[data-advance="3"]')).toContainText('250');
 });
 
+/* R-3: the advance guarantee: each installment names its guarantee (or none); the advice against the outstanding: reduce
+   to it, release once recovered, what is short, an expiring guarantee; the choice lists only the party's active advance
+   guarantees and is sent, or taken away */
+test('R-3 guarantee: named per installment; reduce, release, short and expiring advice; chosen among the party\'s advance guarantees', async ({ page, request }) => {
+  const G1 = { id: 'g-1', number: 'BG-ADV-1', issuer: 'Bank Melli', current: '300', expiresOn: '2027-12-31', state: 'active' };
+  const G2 = { id: 'g-2', number: 'BG-ADV-2', issuer: null, current: '50', expiresOn: '2027-01-05', state: 'active' };
+  await request.post(`${MOCK}/v1/__e2e/con-adv`, { data: { manage: true, paid: '200', candidates: [G1, G2], advice: { cover: '300', reduceTo: '100', releasable: false, short: null, expiring: false },
+    list: [{ id: 'adv-1', number: 1, amount: '300', dueDate: '2026-06-01', condition: null, state: 'invoiced', invoice: null, plannedByMe: false, guarantee: G1 },
+      { id: 'adv-2', number: 2, amount: '50', dueDate: '2026-09-01', condition: null, state: 'planned', invoice: null, plannedByMe: false, guarantee: null }] } });
+  await page.goto(`/?lang=en#/contracts/${CA}`);
+  await page.getByRole('radio', { name: 'Deductions' }).click();
+  const p = page.locator('[data-advances]');
+  await expect(p.locator('[data-advance="1"] [data-adv-guarantee]')).toHaveText('Guarantee BG-ADV-1 · 300 IRR · until 31 Dec 2027');
+  await expect(p.locator('[data-advance="1"] [data-adv-guarantee]')).toHaveAttribute('href', '#/finance?le=le1&v=guarantees');
+  await expect(p.locator('[data-advance="2"] [data-adv-no-guarantee]')).toBeVisible();
+  await expect(p.locator('[data-adv-reduce]')).toHaveAttribute('data-adv-reduce', '100');
+  await expect(p.locator('[data-adv-reduce]')).toContainText('reduce the guarantee to the advance outstanding, 100 IRR');
+  await expect(p.locator('[data-adv-releasable]')).toHaveCount(0);
+  await expect(p.locator('[data-adv-short]')).toHaveCount(0);
+  /* choose the second guarantee for installment 2: only the party's advance guarantees; unchanged cannot be saved */
+  await p.locator('[data-adv-pick-guarantee="2"]').click();
+  const save = page.getByRole('dialog').getByRole('button', { name: 'Save' });
+  await expect(save).toBeDisabled();
+  const sel = page.locator('[data-adv-guarantee-select] select');
+  expect(await sel.locator('option').evaluateAll((o) => o.map((x) => (x as HTMLOptionElement).value))).toEqual(['', 'g-1', 'g-2']);
+  await sel.selectOption('g-2');
+  await save.click();
+  await expect.poll(async () => (await (await request.get(`${MOCK}/v1/__mock/con-adv`)).json()).guarantee).toEqual({ id: 'adv-2', guaranteeId: 'g-2' });
+  await expect(p.locator('[data-advance="2"] [data-adv-guarantee]')).toContainText('BG-ADV-2');
+  /* taken away from installment 1 */
+  await p.locator('[data-adv-pick-guarantee="1"]').click();
+  await page.locator('[data-adv-guarantee-select] select').selectOption('');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect.poll(async () => (await (await request.get(`${MOCK}/v1/__mock/con-adv`)).json()).guarantee).toEqual({ id: 'adv-1', guaranteeId: null });
+  /* the other advices */
+  await request.post(`${MOCK}/v1/__e2e/con-adv`, { data: { manage: false, paid: '300', advice: { cover: '50', reduceTo: null, releasable: false, short: '250', expiring: true }, list: [] } });
+  await page.reload();
+  await page.getByRole('radio', { name: 'Deductions' }).click();
+  await expect(p.locator('[data-adv-short]')).toHaveAttribute('data-adv-short', '250');
+  await expect(p.locator('[data-adv-expiring]')).toBeVisible();
+  await expect(p.locator('[data-adv-reduce]')).toHaveCount(0);
+  await request.post(`${MOCK}/v1/__e2e/con-adv`, { data: { manage: false, paid: '300', advice: { cover: '300', reduceTo: null, releasable: true, short: null, expiring: false }, list: [{ id: 'adv-1', number: 1, amount: '300', dueDate: '2026-06-01', condition: null, state: 'invoiced', invoice: null, plannedByMe: false, guarantee: G1 }] } });
+  await page.reload();
+  await page.getByRole('radio', { name: 'Deductions' }).click();
+  await expect(p.locator('[data-adv-releasable]')).toBeVisible();
+  await expect(p.locator('[data-adv-expiring]')).toHaveCount(0);
+  await expect(p.locator('[data-adv-pick-guarantee="1"]')).toHaveCount(0);
+});
+
 /* C-08: the deposits held (150 retention, 75 insurance) with what is released and still held; a release asked with its
    condition and evidence, never above what is held; another's request approved (booked and invoiced in finance), one
    refused only with its reason; my own request not approved by me */

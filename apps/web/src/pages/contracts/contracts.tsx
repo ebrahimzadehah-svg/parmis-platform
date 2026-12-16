@@ -29,7 +29,9 @@ interface Clearance { id: string; number: number; date: string; letterRef: strin
 type RelCond = 'provisional-acceptance' | 'final-acceptance' | 'clearance' | 'other';
 type RelMethod = 'release' | 'offset' | 'forfeit' | 'ssa';
 interface Release { id: string; number: number; kind: 'retention' | 'insurance'; method: RelMethod; amount: string; date: string; condition: RelCond; evidence: string; state: 'requested' | 'approved' | 'rejected'; note: string | null; invoice: LinkedInv | null; requestedByMe: boolean }
-interface Advance { id: string; number: number; amount: string; dueDate: string; condition: string | null; state: 'planned' | 'invoiced'; invoice: LinkedInv | null; plannedByMe: boolean }
+interface AdvGuarantee { id: string; number: string; issuer: string | null; current: string; expiresOn: string | null; state: 'active' | 'released' | 'forfeited' }
+interface Advance { id: string; number: number; amount: string; dueDate: string; condition: string | null; state: 'planned' | 'invoiced'; invoice: LinkedInv | null; plannedByMe: boolean; guarantee?: AdvGuarantee | null }
+interface AdvAdvice { cover: string; reduceTo: string | null; releasable: boolean; short: string | null; expiring: boolean }
 interface LinkedInv { id: string; label: string; open: string }
 interface Cert { finalInstallment?: boolean; held?: boolean; invoice?: LinkedInv | null; clientInvoice?: LinkedInv | null; clientLines?: { code: string; certified: string; reason: string | null }[] | null; clientRef?: string | null; clientVoucherId?: string | null; id: string; number: number; periodEnd: string; state: 'draft' | 'submitted' | 'approved'; claimRef: string | null; siteSnapshot?: { asOf: string; at: string; hash: string; lines: SiteLine[] } | null; lines: { code: string; done: string; claimed?: string | null; reason?: string | null }[]; grossToDate: string | null; net: string | null; voucherId: string | null; version: number; preparedByMe: boolean; decisionNote: string | null }
 interface Contract {
@@ -38,7 +40,7 @@ interface Contract {
   ceiling: string; certifiedToDate: string; remaining: string; deductionsToDate: { code: string; kind: DeductionKind; amount: string }[];
   items: Item[]; rules: Rule[]; revisions: Revision[]; certificates: Cert[]; disputes?: Dispute[];
   expectedLoss?: null | { state: 'no-forecast' } | { state: 'no-rate'; currency: string } | { state: 'ok'; currency: string; eac: string; revenue: string; loss: string; dataDate: string | null };
-  advances?: Advance[]; advancePaid?: string | null;
+  advances?: Advance[]; advancePaid?: string | null; advanceGuarantee?: AdvAdvice | null;
   clearances?: Clearance[]; cleared?: boolean; clearanceOverdue?: boolean;
   deposits?: { held: Record<'retention' | 'insurance', string>; released: Record<'retention' | 'insurance', string> } | null; releases?: Release[];
   revenueMethod?: 'billing' | 'output'; positions?: { periodEnd: string; asset: string; liability: string; voucherId: string | null }[];
@@ -478,6 +480,11 @@ function AdvancesPanel({ c }: { c: Contract }) {
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState(''); const [due, setDue] = useState(today()); const [cond, setCond] = useState('');
+  /* R-3: the guarantee that backs an installment, chosen among the company's active advance guarantees in the party's name */
+  const [pick, setPick] = useState<Advance | null>(null); const [gid, setGid] = useState('');
+  const cands = useResource((signal) => (pick ? api<{ items: AdvGuarantee[] }>('GET', `/contracts/${c.id}/advance-guarantees`, { signal }) : Promise.resolve({ items: [] })), [pick?.id ?? ''], []);
+  const adv = c.advanceGuarantee ?? null;
+  const gHref = `#/finance?le=${c.legalEntityId}&v=guarantees`;
   const advs = c.advances ?? [];
   const recovered = c.deductionsToDate.filter((d) => d.kind === 'advance').reduce((t2, d) => t2 + Number(d.amount), 0);
   const paid = c.advancePaid === null || c.advancePaid === undefined ? null : Number(c.advancePaid);
@@ -491,6 +498,13 @@ function AdvancesPanel({ c }: { c: Contract }) {
           <div><div className="text-2xs text-fg-2">{A.outstanding}</div><div className="num font-semibold" data-adv-outstanding>{paid === null ? '—' : fmt.dec(String(Math.max(0, paid - recovered)))}</div></div>
         </div>
         <p className="px-4 pb-2 text-xs text-fg-2">{paid === null ? A.outside : A.capHint}</p>
+        {adv && <div className="mx-4 mb-3 space-y-1 rounded-lg border border-line px-3 py-2 text-xs" data-adv-advice>
+          <div className="text-fg-2">{fill(A.g.cover, { a: fmt.dec(adv.cover), c: c.currency })}</div>
+          {adv.reduceTo && <div className="font-medium text-accent" data-adv-reduce={adv.reduceTo}>{fill(A.g.reduce, { a: fmt.dec(adv.reduceTo), c: c.currency })} <a className="hover:underline" href={gHref}>{A.g.open}</a></div>}
+          {adv.releasable && <div className="font-medium text-success" data-adv-releasable>{A.g.release} <a className="hover:underline" href={gHref}>{A.g.open}</a></div>}
+          {adv.short && <div className="font-medium text-danger" data-adv-short={adv.short}>{fill(A.g.short, { a: fmt.dec(adv.short), c: c.currency })}</div>}
+          {adv.expiring && <div className="font-medium text-warning" data-adv-expiring>{A.g.expiring}</div>}
+        </div>}
         {advs.length === 0 ? <p className="p-4 text-sm text-fg-2">{A.none}</p> : (
           <div className="overflow-x-auto"><table className="w-full text-sm">
             <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>#</th><th className="!text-end">{fill(A.amount, { c: c.currency })}</th><th>{A.due}</th><th className="hidden sm:table-cell">{A.condition}</th><th>{A.state}</th></tr></thead>
@@ -500,6 +514,10 @@ function AdvancesPanel({ c }: { c: Contract }) {
                 <td className="hidden max-w-[14rem] truncate sm:table-cell" title={a.condition ?? ''}>{a.condition ?? '—'}</td>
                 <td><Badge tone={a.state === 'invoiced' ? 'success' : 'neutral'}>{A.states[a.state]}</Badge>
                   {a.invoice && <a className="ms-2 text-2xs text-accent hover:underline" href={`#/finance?le=${c.legalEntityId}&v=invoices`} title={fill(t.con.invoiceOpen, { a: fmt.dec(a.invoice.open), c: c.currency })} data-adv-invoice={a.invoice.label}>{fill(t.con.invoice, { n: a.invoice.label })}</a>}
+                  <div className="mt-1 text-2xs text-fg-2">{a.guarantee
+                    ? <a className="hover:underline" href={gHref} data-adv-guarantee={a.guarantee.number}>{fill(A.g.named, { n: a.guarantee.number, a: fmt.dec(a.guarantee.current), c: c.currency })}{a.guarantee.expiresOn && ` · ${fill(A.g.until, { d: fmt.date(a.guarantee.expiresOn) })}`}{a.guarantee.state !== 'active' && ` · ${A.g.states[a.guarantee.state]}`}</a>
+                    : <span data-adv-no-guarantee>{A.g.none}</span>}
+                    {c.can.manage && <button type="button" className="ms-2 text-accent hover:underline" onClick={() => { setPick(a); setGid(a.guarantee?.id ?? ''); }} data-adv-pick-guarantee={a.number}>{A.g.pick}</button>}</div>
                   <div className="mt-1 flex flex-wrap items-center gap-1">
                   {a.state === 'planned' && c.can.approve && !a.plannedByMe && c.booksConnected && <Button size="sm" variant="secondary" onClick={() => void act(() => api('POST', `/contracts/advances/${a.id}/invoice`), A.invoicedToast)} data-adv-issue={a.number}>{A.issue}</Button>}
                   {a.state === 'planned' && c.can.approve && a.plannedByMe && <span className="text-2xs text-fg-3" data-adv-not-yours>{A.notYours}</span>}
@@ -514,6 +532,12 @@ function AdvancesPanel({ c }: { c: Contract }) {
         <TextField label={fill(A.amount, { c: c.currency })} value={amount} onChange={setAmount} inputMode="numeric" dir="ltr" />
         <TextField label={A.due} type="date" value={due} onChange={setDue} />
         <TextField label={A.condition} value={cond} onChange={setCond} maxLength={300} />
+      </FormDialog>}
+      {pick && <FormDialog open onOpenChange={(o) => { if (!o) setPick(null); }} title={fill(A.g.pickTitle, { n: fmt.num(pick.number) })} submitLabel={t.common.save} canSubmit={gid !== (pick.guarantee?.id ?? '')}
+        onSubmit={async () => { await act(() => api('PUT', `/contracts/advances/${pick.id}/guarantee`, { body: { guaranteeId: gid || null } })); setPick(null); }}>
+        <div data-adv-guarantee-select><SelectField label={A.g.label} value={gid} onChange={setGid}
+          options={[{ value: '', label: A.g.noneOption }, ...(pick.guarantee && !(cands.data?.items ?? []).some((g) => g.id === pick.guarantee!.id) ? [pick.guarantee] : []), ...(cands.data?.items ?? [])].map((g) => (typeof g === 'object' && 'id' in g ? { value: g.id, label: `${g.number}${g.issuer ? ` · ${g.issuer}` : ''} · ${fmt.dec(g.current)} ${c.currency}` } : g))} /></div>
+        <p className="text-2xs text-fg-2">{(cands.data?.items ?? []).length ? A.g.hint : A.g.noCandidates}</p>
       </FormDialog>}
     </div>
   );

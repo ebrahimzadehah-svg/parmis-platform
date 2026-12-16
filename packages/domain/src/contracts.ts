@@ -188,6 +188,36 @@ export function advanceInvoice(direction: ContractDirection, amount: string, des
     totals: { lines: [{ net: a }], net: a, taxes: [], gross: a, deductions: [], payable: a }, payable: a };
 }
 
+/* R-3 (F-11bc-refinements.md §3.1): the advance's guarantees. What the active guarantees linked to the installments still
+   cover, against the advance outstanding (paid and not yet recovered): above it, a suggestion to reduce them to the
+   outstanding (never automatic); nothing outstanding, they may be released; below it, what is short; one expiring within
+   30 days (or expired) while something is outstanding, a reminder to extend it. Only the advance's own guarantees. */
+export interface AdvanceGuarantee { current: string; expiresOn: string | null; state: 'active' | 'released' | 'forfeited' }
+export interface AdvanceGuaranteeAdvice { cover: string; reduceTo: string | null; releasable: boolean; short: string | null; expiring: boolean }
+export function advanceGuaranteeAdvice(outstanding: string, guarantees: readonly AdvanceGuarantee[], today: string): AdvanceGuaranteeAdvice {
+  const out = Decimal.max(0, D(outstanding));
+  const active = guarantees.filter((g) => g.state === 'active');
+  const cover = active.reduce((t, g) => t.plus(g.current), new Decimal(0));
+  const soon = new Date(Date.parse(`${today}T00:00:00Z`)); soon.setUTCDate(soon.getUTCDate() + 30);
+  const limit = soon.toISOString().slice(0, 10);
+  return {
+    cover: cover.toString(),
+    reduceTo: out.gt(0) && cover.gt(out) ? out.toString() : null,
+    releasable: out.isZero() && cover.gt(0),
+    short: cover.lt(out) ? out.minus(cover).toString() : null,
+    expiring: out.gt(0) && active.some((g) => !!g.expiresOn && g.expiresOn <= limit),
+  };
+}
+/* the guarantee that may back a contract's advance: of the same company, for an advance, given to the client or received
+   from the subcontractor, still active and in the name of the contract's party */
+export function advanceGuaranteeIssue(direction: ContractDirection, g: { purpose: string; direction: 'given' | 'received'; state: string; partyDetails: readonly (string | null)[] }, partyCode: string): 'purpose' | 'direction' | 'state' | 'party' | null {
+  if (g.purpose !== 'advance') return 'purpose';
+  if (g.direction !== (direction === 'client' ? 'given' : 'received')) return 'direction';
+  if (g.state !== 'active') return 'state';
+  if (!g.partyDetails.includes(partyCode)) return 'party';
+  return null;
+}
+
 /* C-08 (F-11bc-refinements.md §3.2): the deposits held (retention, insurance) and their release. What is held of a
    kind is the sum of its deductions as booked (the approved certificates and the client's corrections, from their frozen
    results), less what was released; no separate balance table. A release is never above what is held. Its voucher moves

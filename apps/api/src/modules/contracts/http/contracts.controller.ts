@@ -69,6 +69,11 @@ export class ContractsController {
   recordClearance(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ date, letterRef: z.string().min(1).max(80), branch: z.string().max(120).nullish(), note: z.string().max(300).nullish() }))) b: { date: string; letterRef: string; branch?: string | null; note?: string | null }) { return this.contracts.recordClearance(ctx, id, b); }
   @Post('clearances/:cid/decision') @Authenticated() @HttpCode(204)
   async decideClearance(@Ctx() ctx: RequestContext, @Param('cid', new ZodPipe(uuid)) cid: string, @Body(new ZodPipe(z.strictObject({ approve: z.boolean(), note: z.string().max(500).nullish() }))) b: { approve: boolean; note?: string | null }) { await this.contracts.decideClearance(ctx, cid, b); }
+  /* R-3: the guarantee that backs an installment (null takes it away), and the guarantees that may */
+  @Put('advances/:aid/guarantee') @Authenticated() @HttpCode(204)
+  async setAdvanceGuarantee(@Ctx() ctx: RequestContext, @Param('aid', new ZodPipe(uuid)) aid: string, @Body(new ZodPipe(z.strictObject({ guaranteeId: uuid.nullable() }))) b: { guaranteeId: string | null }) { await this.contracts.setAdvanceGuarantee(ctx, aid, b); }
+  @Get(':id/advance-guarantees') @Authenticated()
+  advanceGuaranteeCandidates(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.contracts.advanceGuaranteeCandidates(ctx, id); }
   /* C-08: deposit releases: asked with condition and evidence, decided by another person */
   @Post(':id/releases') @Authenticated()
   requestRelease(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ kind: z.enum(['retention', 'insurance']), method: z.enum(['release', 'offset', 'forfeit', 'ssa']).optional(), amount: z.string().max(30), date, condition: z.enum(['provisional-acceptance', 'final-acceptance', 'clearance', 'other']), evidence: z.string().min(1).max(300) }))) b: { kind: 'retention' | 'insurance'; method?: 'release' | 'offset' | 'forfeit' | 'ssa'; amount: string; date: string; condition: 'provisional-acceptance' | 'final-acceptance' | 'clearance' | 'other'; evidence: string }) { return this.contracts.requestRelease(ctx, id, b); }
