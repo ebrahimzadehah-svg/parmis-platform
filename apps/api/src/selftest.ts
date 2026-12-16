@@ -6931,6 +6931,39 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
         && esc.added.length === 19 && esc.added.every((x) => x.reason === 'full') && rep.repair === 1 && repTwice === 'ndt-pending' && after2.state === 'welded'
         && rr.tested === 3 && rr.rejected === 2 && rr.rate === 66.67 && rr.warn,
       JSON.stringify({ sel1: sel1.added.length, shortWhy, otherLot, sub, rej: rej.added, againN, esc: esc.added.length, rep, repTwice, after2: after2.state, rr }));
+
+    /* WF-4c (WORK-FRONTS-WF4.md §5, §7.4; E21, E22): a second piping work on line A1-1003 (class A1, 15 bar); a pack of
+       lines of different test pressures is refused; the pack is not ready while its welds are not welded; 14 bar is
+       refused; 15 bar passes; a pack that passed is not tested again */
+    const w8 = uuidv7();
+    await site.saveItems(ctxOf(sm), pA, { items: [
+      { id: w1, number: 'C-100', title: 'Cable pulling, unit 100', unit: 'm', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w2, number: 'C-200', title: 'Cable pulling, unit 200', unit: 'm', quantity: null, activityId: aWork, weight: 1, unitId: null, active: true },
+      { id: w3, number: 'C-300', title: 'Cable pulling by tag', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w4, number: 'C-400', title: 'Tray and pulling by tag', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w5, number: 'C-500', title: 'Power cables', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w6, number: 'C-600', title: 'Feeder cables', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w7, number: 'P-100', title: 'Piping welds', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w8, number: 'P-200', title: 'Piping welds, area 2', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+    ] } as never);
+    await site.saveComponents(ctxOf(sm), pA, w8, { trackedBy: 'tag', components: [] });
+    await wld.saveClass(ctxOf(to), pA, { code: 'B2', processes: ['GTAW'], material: 'P1', testBar: 30 });
+    await wld.saveLines(ctxOf(to), pA, { rows: [{ line: 'A1-1003', classCode: 'A1' }, { line: 'B2-2001', classCode: 'B2' }] });
+    await wld.importWelds(ctxOf(to), pA, { workItemId: w8, rows: [wrow('A1-1003-W01', 'A1-1003', 6), wrow('A1-1003-W02', 'A1-1003', 6)] });
+    const mixed = await slug(wld.savePack(ctxOf(to), pA, { workItemId: w8, code: 'TP-09', lines: ['A1-1003', 'B2-2001'] }));
+    const { id: tp1 } = await wld.savePack(ctxOf(to), pA, { workItemId: w8, code: 'TP-01', lines: ['A1-1003'] });
+    const notReady = await slug(wld.recordPackTest(ctxOf(admin), tp1, { bar: 15, minutes: 30, gaugeRef: 'PG-11', calibRef: 'CAL-2026-11', passed: true }));
+    const pk0 = (await wld.packs(ctxOf(to), pA, w8)).items[0]!;
+    const wl8 = (await wld.welds(ctxOf(to), pA, w8)).items;
+    for (const x of wl8) await wld.recordWeld(ctxOf(admin), x.id, { welders: [{ stamp: 'W-07', process: 'GTAW' }] });
+    const pk1 = (await wld.packs(ctxOf(to), pA, w8)).items[0]!;
+    const low = await slug(wld.recordPackTest(ctxOf(admin), tp1, { bar: 14, minutes: 30, gaugeRef: 'PG-11', calibRef: 'CAL-2026-11', passed: true }));
+    const passed = await wld.recordPackTest(ctxOf(admin), tp1, { bar: 15, minutes: 30, gaugeRef: 'PG-11', calibRef: 'CAL-2026-11', passed: true });
+    const twiceP = await slug(wld.recordPackTest(ctxOf(admin), tp1, { bar: 15, minutes: 30, gaugeRef: 'PG-11', calibRef: 'CAL-2026-11', passed: true }));
+    record('work fronts (WF-4c, 5, 7.4, E21, E22): a pack of lines of 15 and 30 bar is refused; TP-01 is not ready while its 2 welds are not welded (each named); once welded it is ready; 14 bar under the class\'s 15 is refused; 15 bar passes; a pack that passed is not tested again',
+      mixed === 'mixed-pressure' && notReady === 'pack-not-ready' && !pk0.ready && pk0.gaps.length === 2 && pk0.gaps.every((g) => g.gap === 'not-welded') && pk1.ready && pk1.testBar === 15
+        && low === 'low-pressure' && passed.state === 'passed' && twiceP === 'pack-tested',
+      JSON.stringify({ mixed, notReady, pk0: pk0.gaps, pk1: { ready: pk1.ready, testBar: pk1.testBar }, low, passed, twiceP }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

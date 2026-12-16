@@ -95,3 +95,26 @@ describe('NDT selection WF-4b (WORK-FRONTS-WF4.md §4, §7.2, §7.3; E19, E20)',
       .toEqual([{ stamp: 'W-07', tested: 3, rejected: 1, rate: 33.33, warn: true }, { stamp: 'W-12', tested: 1, rejected: 0, rate: 0, warn: false }]);
   });
 });
+
+describe('test pack WF-4c (WORK-FRONTS-WF4.md §5, §7.4; E21, E22)', async () => {
+  const { packReadiness, pressureVerdict } = await import('../src/pipe-welding');
+  const done = (tag: string) => ({ tag, state: 'welded' as const, missing: [], ndtOpen: false, pwhtNeeded: false, pwhtDone: false });
+  it('§7.4 / E21: 39 complete and W-1002-07 with its examination open: not ready, saying so; once accepted, ready', () => {
+    const welds = [...Array.from({ length: 39 }, (_, i) => done(`W-${i}`)), { ...done('W-1002-07'), ndtOpen: true }];
+    expect(packReadiness(welds, 0)).toEqual({ ready: false, gaps: [{ tag: 'W-1002-07', gap: 'ndt' }], punchAOpen: 0, empty: false });
+    expect(packReadiness(welds.map(() => done('x')), 0).ready).toBe(true);
+  });
+  it('every gap is named: not welded, under repair, parts missing, heat treatment; an open punch A or an empty pack is not ready', () => {
+    const r = packReadiness([{ ...done('A'), state: 'planned' }, { ...done('B'), state: 'repair', ndtOpen: true }, { ...done('C'), missing: ['VT'] }, { ...done('D'), pwhtNeeded: true }, { ...done('E'), pwhtNeeded: true, pwhtDone: true }], 0);
+    expect(r.gaps).toEqual([{ tag: 'A', gap: 'not-welded' }, { tag: 'B', gap: 'repair' }, { tag: 'B', gap: 'ndt' }, { tag: 'C', gap: 'steps', detail: 'VT' }, { tag: 'D', gap: 'pwht' }]);
+    expect(packReadiness([done('A')], 1).ready).toBe(false);
+    expect(packReadiness([], 0)).toMatchObject({ ready: false, empty: true });
+  });
+  it('§7.4 / E22: 14 bar under a class of 15 is refused; 15 passes; the hold time counts; no class pressure, no test', () => {
+    expect(pressureVerdict({ testBar: 15, holdMin: 30 }, { bar: 14, minutes: 60 })).toBe('low-pressure');
+    expect(pressureVerdict({ testBar: 15, holdMin: 30 }, { bar: 15, minutes: 30 })).toBeNull();
+    expect(pressureVerdict({ testBar: 15, holdMin: 30 }, { bar: 16, minutes: 20 })).toBe('short-hold');
+    expect(pressureVerdict({ testBar: null, holdMin: null }, { bar: 16, minutes: 20 })).toBe('no-class-pressure');
+    expect(pressureVerdict({ testBar: 15, holdMin: null }, { bar: 15, minutes: 1 })).toBeNull();
+  });
+});

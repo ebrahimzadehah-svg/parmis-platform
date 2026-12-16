@@ -119,3 +119,28 @@ export function repairRate(results: readonly { stamp: string; result: 'accept' |
   for (const r of results) { const x = by.get(r.stamp) ?? { tested: 0, rejected: 0 }; x.tested++; if (r.result === 'reject') x.rejected++; by.set(r.stamp, x); }
   return [...by].map(([stamp, x]) => { const rate = x.tested ? Math.round((x.rejected / x.tested) * 10_000) / 100 : 0; return { stamp, ...x, rate, warn: rate > limitPct }; }).sort((a, b) => a.stamp.localeCompare(b.stamp));
 }
+
+/* ---------------------------------------------------------------- §5 the pressure test pack (WF-4c, E21, E22) */
+export interface PackWeld { tag: string; state: 'planned' | 'welded' | 'repair'; /* the parts not yet done (codes) */ missing: readonly string[]; ndtOpen: boolean; pwhtNeeded: boolean; pwhtDone: boolean }
+export type PackGap = 'not-welded' | 'repair' | 'steps' | 'ndt' | 'pwht';
+/** is the pack ready for its pressure test? Every weld of its lines welded (not under repair), every part done, its
+    chosen examinations answered and accepted, its heat treatment done when needed; and no category A punch open. Each
+    gap is listed with what is missing */
+export function packReadiness(welds: readonly PackWeld[], punchAOpen: number) {
+  const gaps: { tag: string; gap: PackGap; detail?: string }[] = [];
+  for (const w of welds) {
+    if (w.state === 'planned') { gaps.push({ tag: w.tag, gap: 'not-welded' }); continue; }
+    if (w.state === 'repair') gaps.push({ tag: w.tag, gap: 'repair' });
+    if (w.missing.length) gaps.push({ tag: w.tag, gap: 'steps', detail: w.missing.join(',') });
+    if (w.ndtOpen) gaps.push({ tag: w.tag, gap: 'ndt' });
+    if (w.pwhtNeeded && !w.pwhtDone) gaps.push({ tag: w.tag, gap: 'pwht' });
+  }
+  return { ready: welds.length > 0 && gaps.length === 0 && punchAOpen === 0, gaps, punchAOpen, empty: welds.length === 0 };
+}
+/** the recorded test against the class: the pressure at least the class's test pressure and held at least its minutes */
+export function pressureVerdict(cls: { testBar: number | null; holdMin: number | null }, t: { bar: number; minutes: number }): 'no-class-pressure' | 'low-pressure' | 'short-hold' | null {
+  if (!(cls.testBar && cls.testBar > 0)) return 'no-class-pressure';
+  if (t.bar < cls.testBar) return 'low-pressure';
+  if (cls.holdMin && t.minutes < cls.holdMin) return 'short-hold';
+  return null;
+}

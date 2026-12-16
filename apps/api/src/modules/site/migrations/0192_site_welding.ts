@@ -2,7 +2,7 @@
    processes of its welding procedure, the material group, the share examined and the test pressure: project data), its
    lines, its weld list (each weld a tag of a work measured by tag, with its size, material and state) kept as revisions,
    its welders and their qualifications, and which part of the work is the weld (its record needs a qualified welder).
-   WF-4b adds the examinations. Additive: eight new tables. */
+   WF-4b adds the examinations. WF-4c the test packs. Additive: nine new tables. */
 import { sql, type Kysely, type Migration } from 'kysely';
 import { UUID, createTenantTable, withStd } from '@pax/db';
 
@@ -34,6 +34,7 @@ export const siteWelding: Migration = {
       .addColumn('project_id', UUID, (c) => c.notNull())
       .addColumn('work_item_id', UUID, (c) => c.notNull())
       .addColumn('weld_component_id', UUID)
+      .addColumn('test_component_id', UUID)
       .addColumn('continuity_months', 'integer', (c) => c.notNull().defaultTo(6))
       .addColumn('ndt_extra', 'integer', (c) => c.notNull().defaultTo(2))
       .addColumn('ndt_escalate', 'boolean', (c) => c.notNull().defaultTo(true))
@@ -70,6 +71,9 @@ export const siteWelding: Migration = {
         .addColumn('welders', 'json')
         .addColumn('recorded_by', UUID)
         .addColumn('repairs', 'integer', (c) => c.notNull().defaultTo(0))
+        .addColumn('pwht_on', 'date')
+        .addColumn('pwht_chart', 'varchar(80)')
+        .addColumn('pwht_hold_c', 'integer')
         .addUniqueConstraint('uq_site_welds_tag', ['tenant_id', 'tag_id'])).execute();
       await db.schema.createIndex('ix_site_welds_work').on('site_welds').columns(['tenant_id', 'project_id', 'work_item_id']).execute();
     }
@@ -107,6 +111,20 @@ export const siteWelding: Migration = {
         .addColumn('replace_reason', 'varchar(300)')).execute();
       await db.schema.createIndex('ix_site_ndt_lot').on('site_ndt').columns(['tenant_id', 'project_id', 'lot']).execute();
     }
+    /* WF-4c: the pressure test packs: their lines, and the last test with its pressure, hold, gauge and result */
+    if (!(await hasTable(db, 'site_test_packs'))) await withStd(createTenantTable(db, 'site_test_packs')
+      .addColumn('project_id', UUID, (c) => c.notNull())
+      .addColumn('work_item_id', UUID, (c) => c.notNull())
+      .addColumn('code', 'varchar(40)', (c) => c.notNull())
+      .addColumn('lines', 'json', (c) => c.notNull())
+      .addColumn('state', 'varchar(8)', (c) => c.notNull().defaultTo('open'))
+      .addColumn('bar', dec(8, 2))
+      .addColumn('minutes', 'integer')
+      .addColumn('gauge_ref', 'varchar(80)')
+      .addColumn('calib_ref', 'varchar(80)')
+      .addColumn('tested_on', 'date')
+      .addColumn('tested_by', UUID)
+      .addUniqueConstraint('uq_site_test_pack', ['tenant_id', 'project_id', 'code'])).execute();
   },
-  async down(db) { for (const t of ['site_ndt', 'site_welder_quals', 'site_welders', 'site_welds', 'site_weld_revisions', 'site_weld_settings', 'site_pipe_lines', 'site_pipe_classes']) await db.schema.dropTable(t).ifExists().execute(); },
+  async down(db) { for (const t of ['site_test_packs', 'site_ndt', 'site_welder_quals', 'site_welders', 'site_welds', 'site_weld_revisions', 'site_weld_settings', 'site_pipe_lines', 'site_pipe_classes']) await db.schema.dropTable(t).ifExists().execute(); },
 };

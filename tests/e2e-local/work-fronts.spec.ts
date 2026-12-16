@@ -502,3 +502,49 @@ test('WF-4b (WORK-FRONTS-WF4.md §4, §7.3; E19, E20): 4 welds of W-07 at 10 % �
   await expect(page.locator('[data-rate="W-07"]')).toHaveAttribute('data-warn', '1');
   await expect(page.locator('[data-rate="W-07"]')).toContainText('2 of 2 rejected (100 %)');
 });
+
+test('WF-4c (WORK-FRONTS-WF4.md §5, §7.4; E21, E22): a pack is not ready while a weld is not welded or its heat treatment is missing (each named); ready, 14 bar under the class\'s 15 is refused; 15 bar passes', async ({ page, request, baseURL }) => {
+  const d = new Date(Date.now() - 60 * 86_400_000);
+  const tested = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const put = (p: string, data: unknown) => request.put(api(baseURL, p), { data });
+  const post = (p: string, data: unknown = {}) => request.post(api(baseURL, p), { data });
+  await put(`/site/projects/${P1}/piping/classes`, { code: 'A1', processes: ['GTAW'], material: 'P1', testBar: 15 });
+  await put(`/site/projects/${P1}/piping/lines`, { rows: [{ line: 'A1-1003', classCode: 'A1' }] });
+  await put(`/site/projects/${P1}/welders`, { stamp: 'W-07', name: 'Welder seven' });
+  await post('/site/welders/wd-W-07/quals', { process: 'GTAW', material: 'P1', sizeMin: 2, sizeMax: 24, testedOn: tested });
+  await post(`/site/projects/${P1}/welds/import`, { workItemId: 'wi-3', rows: [{ tag: 'A1-1003-W01', line: 'A1-1003', type: 'BW', size: 6, material: 'P1' }, { tag: 'A1-1003-W02', line: 'A1-1003', type: 'BW', size: 6, material: 'P1', pwht: true }] });
+  await post('/site/welds/wl-A1-1003-W01/record', { welders: [{ stamp: 'W-07', process: 'GTAW' }] });
+  await page.goto(`/?lang=en#/piping/${P1}`);
+  const packs = page.locator('[data-packs]');
+  await packs.getByLabel('Pack').fill('TP-01');
+  await packs.getByLabel('Lines').fill('A1-1003');
+  await packs.locator('[data-save-pack]').click();
+  const tp = packs.locator('[data-pack="TP-01"]');
+  await expect(tp).toHaveAttribute('data-pack-ready', '0');
+  await expect(tp.locator('[data-pack-gaps]')).toContainText('A1-1003-W02: not welded');
+  /* welded, its heat treatment is still missing */
+  await page.locator('[data-record="A1-1003-W02"]').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Record the weld' }).click();
+  await expect(tp.locator('[data-pack-gaps]')).toContainText('A1-1003-W02: heat treatment missing');
+  await page.locator('[data-pwht="A1-1003-W02"]').click();
+  let dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Chart number').fill('PWHT-77');
+  await dlg.getByLabel('Holding temperature (°C)').fill('620');
+  await dlg.getByRole('button', { name: 'Heat treatment' }).click();
+  await expect(page.locator('[data-pwht-done="A1-1003-W02"]')).toBeVisible();
+  await expect(tp).toHaveAttribute('data-pack-ready', '1');
+  /* E22: 14 bar refused; 15 passes */
+  await tp.locator('[data-pack-test="TP-01"]').click();
+  dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Test pressure (bar)').fill('14');
+  await dlg.getByLabel('Held (minutes)').fill('30');
+  await dlg.getByLabel('Gauge').fill('PG-11');
+  await dlg.getByLabel('Calibration certificate').fill('CAL-2026-11');
+  await dlg.getByRole('button', { name: 'Record the test' }).click();
+  await expect(dlg.getByText('The pressure is below the class’s test pressure.')).toBeVisible();
+  await dlg.getByLabel('Test pressure (bar)').fill('15');
+  await dlg.getByRole('button', { name: 'Record the test' }).click();
+  await expect(page.getByText('Pack passed its test')).toBeVisible();
+  await expect(tp).toHaveAttribute('data-pack-state', 'passed');
+  await expect(tp.locator('[data-pack-test]')).toHaveCount(0);
+});

@@ -19,8 +19,8 @@ interface PipeClass { id: string; code: string; processes: string[]; material: s
 interface Qual { id: string; process: string; material: string; sizeMin: number; sizeMax: number; testedOn: string; suspended: boolean; certRef: string | null; today: string | null }
 interface Welder { id: string; stamp: string; name: string; active: boolean; lastWeld: Record<string, string>; quals: Qual[] }
 interface Setup { classes: PipeClass[]; lines: { line: string; classCode: string | null; system: string | null }[]; welders: Welder[]; can: { plan: boolean; report: boolean } }
-interface Weld { id: string; tag: string; line: string; spool: string | null; type: string; size: number; material: string; active: boolean; red: boolean; state: string; weldedOn: string | null; welders: { stamp: string; process: string }[] }
-interface Welds { items: Weld[]; revisions: { revision: number; docRef: string | null; diff: { added: string[]; removed: { tag: string }[]; changed: { tag: string; red: boolean }[] } | null; warnings: { tag: string; code: string }[] }[]; di: { total: number; done: number; percent: number }; settings: { weldComponentId: string | null; continuityMonths: number }; can: { plan: boolean; report: boolean } }
+interface Weld { id: string; tag: string; line: string; spool: string | null; type: string; size: number; material: string; pwht?: boolean; pwhtOn?: string | null; repairs?: number; active: boolean; red: boolean; state: string; weldedOn: string | null; welders: { stamp: string; process: string }[] }
+interface Welds { items: Weld[]; revisions: { revision: number; docRef: string | null; diff: { added: string[]; removed: { tag: string }[]; changed: { tag: string; red: boolean }[] } | null; warnings: { tag: string; code: string }[] }[]; di: { total: number; done: number; percent: number }; settings: { weldComponentId: string | null; testComponentId?: string | null; continuityMonths: number }; can: { plan: boolean; report: boolean } }
 
 const faDigits = (v: string) => v.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/٫/g, '.');
 const split = (l: string) => l.split(l.includes('\t') ? '\t' : /[,;]/).map((x) => x.trim());
@@ -50,6 +50,7 @@ export function PipingPage({ projectId }: { projectId: string }) {
   const [text, setText] = useState(''); const [doc, setDoc] = useState(''); const [errs, setErrs] = useState<string[]>([]);
   const rows = useMemo(() => parseWelds(text), [text]);
   const [recording, setRecording] = useState<Weld | null>(null);
+  const [pwht, setPwht] = useState<Weld | null>(null);
   const comps = tagged.find((m) => m.id === w)?.components ?? [];
   return (
     <Shell crumbs={[{ label: t.nav.projects, path: '/projects' }, { label: W.tab, path: `/p/${projectId}?tab=fronts` }, { label: PW.title }]}>
@@ -84,6 +85,7 @@ export function PipingPage({ projectId }: { projectId: string }) {
               </Panel>}
               {c.revisions[0] && <p className="mt-3 text-sm" data-weld-diff>{fill(W.revisionN, { n: fmt.num(c.revisions[0].revision) })}{c.revisions[0].docRef ? <> · <bdi dir="ltr">{c.revisions[0].docRef}</bdi></> : null} · {fill(W.diffSummary, { a: fmt.num(c.revisions[0].diff?.added.length ?? 0), r: fmt.num(c.revisions[0].diff?.removed.length ?? 0), c: fmt.num(c.revisions[0].diff?.changed.length ?? 0) })}</p>}
               <NdtPanel projectId={projectId} workItemId={w} welds={c.items} />
+              <PacksPanel projectId={projectId} workItemId={w} lines={[...new Set(c.items.filter((x) => x.active).map((x) => x.line))]} />
               <Panel flush title={fill(PW.weldsN, { n: fmt.num(c.items.filter((x) => x.active).length) })} className="mt-3">
                 {c.items.length === 0 ? <EmptyState icon={<Flame className="size-5" />} title={PW.noWelds} /> : (
                   <div className="overflow-x-auto"><table className="w-full min-w-[46rem] text-sm" data-welds>
@@ -93,13 +95,15 @@ export function PipingPage({ projectId }: { projectId: string }) {
                         <td className="num font-medium" dir="ltr">{x.tag}</td><td dir="ltr">{x.line}</td><td dir="ltr">{x.type}</td><td className="num text-end">{fmt.qty(x.size)}″</td><td dir="ltr">{x.material}</td>
                         <td><span className="flex items-center gap-1">{x.red && <span data-weld-red><Badge tone="danger"><AlertTriangle className="size-3" />{PW.redWeld}</Badge></span>}<span data-weld-state={x.state}>{(PW.states as Record<string, string>)[x.state] ?? x.state}</span>{x.weldedOn ? <span className="text-2xs text-fg-2"> · {fmt.date(x.weldedOn)}</span> : null}</span></td>
                         <td dir="ltr" className="text-xs">{x.welders.map((v) => `${v.stamp} (${v.process})`).join(', ') || '—'}</td>
-                        <td>{c.can.report && x.active && x.state === 'planned' && <Button size="sm" variant="ghost" onClick={() => setRecording(x)} data-record={x.tag}><Flame className="size-3" />{PW.record}</Button>}</td>
+                        <td>{c.can.report && x.active && x.state === 'planned' && <Button size="sm" variant="ghost" onClick={() => setRecording(x)} data-record={x.tag}><Flame className="size-3" />{PW.record}</Button>}
+                          {x.pwht && (x.pwhtOn ? <span className="text-2xs text-fg-2" data-pwht-done={x.tag}>{fill(PW.pwhtDone, { d: fmt.date(x.pwhtOn) })}</span> : c.can.report && x.state === 'welded' && <Button size="sm" variant="ghost" onClick={() => setPwht(x)} data-pwht={x.tag}>{PW.pwht}</Button>)}</td>
                       </tr>))}</tbody>
                   </table></div>)}
               </Panel>
             </>)}</Loaded>
           </>}
           {recording && <RecordDialog weld={recording} s={s} onClose={() => setRecording(null)} />}
+          {pwht && <PwhtDialog weld={pwht} onClose={() => setPwht(null)} />}
         </>)}</Loaded>
       </section>
     </Shell>
@@ -198,13 +202,15 @@ function WeldSettings({ projectId, workItemId, c, comps }: { projectId: string; 
   const toast = useToast();
   const [part, setPart] = useState(c.settings.weldComponentId ?? '');
   const [months, setMonths] = useState(String(c.settings.continuityMonths));
+  const [tpart, setTpart] = useState(c.settings.testComponentId ?? '');
   if (!comps.length) return null;
   return (
-    <div className="mt-3 grid items-end gap-2 sm:grid-cols-3" data-weld-settings>
+    <div className="mt-3 grid items-end gap-2 sm:grid-cols-4" data-weld-settings>
       <SelectField label={PW.weldPart} value={part} onChange={setPart} options={[{ value: '', label: '—' }, ...comps.map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))]} />
+      <SelectField label={PW.testPart} value={tpart} onChange={setTpart} options={[{ value: '', label: '—' }, ...comps.map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))]} />
       <TextField label={PW.continuity} value={months} onChange={setMonths} inputMode="numeric" dir="ltr" />
       <Button size="sm" variant="secondary" disabled={!(Number(faDigits(months)) >= 1)} onClick={async () => {
-        try { await api('PUT', `/site/projects/${projectId}/welds/settings`, { body: { workItemId, weldComponentId: part || null, continuityMonths: Number(faDigits(months)) } }); toast(PW.settingsSaved); invalidate('workfronts'); } catch (e) { toast(errorText(t, e), 'danger'); }
+        try { await api('PUT', `/site/projects/${projectId}/welds/settings`, { body: { workItemId, weldComponentId: part || null, testComponentId: tpart || null, continuityMonths: Number(faDigits(months)) } }); toast(PW.settingsSaved); invalidate('workfronts'); } catch (e) { toast(errorText(t, e), 'danger'); }
       }} data-save-weld-settings>{t.wf.saveSettings}</Button>
     </div>
   );
@@ -291,6 +297,73 @@ function SubDialog({ rec, options, onClose }: { rec: NdtRec; options: string[]; 
       onSubmit={async () => { await api('POST', `/site/ndt/${rec.id}/substitute`, { body: { tag, reason: why.trim() } }); toast(PW.substituted); invalidate('workfronts'); }}>
       <SelectField label={t.wf.tag} value={tag} onChange={setTag} options={options.map((x) => ({ value: x, label: x }))} />
       <TextField label={PW.subWhy} value={why} onChange={setWhy} maxLength={300} />
+    </FormDialog>
+  );
+}
+
+interface Pack { id: string; code: string; lines: string[]; state: string; welds: number; ready: boolean; gaps: { tag: string; gap: string; detail?: string }[]; testBar: number | null; holdMin: number | null; test: { bar: number; minutes: number; on: string | null } | null }
+/* §5 (E21, E22): the pressure test packs: lines of one test pressure; ready only when every weld is complete; the test
+   at least the class's pressure, held its minutes */
+function PacksPanel({ projectId, workItemId, lines }: { projectId: string; workItemId: string; lines: string[] }) {
+  const { t, fmt } = useT();
+  const PW = t.wf.piping;
+  const toast = useToast();
+  const r = useResource((signal) => api<{ items: Pack[]; can: { plan: boolean; report: boolean } }>('GET', `/site/projects/${projectId}/test-packs?workItemId=${workItemId}`, { signal }), [projectId, workItemId], ['workfronts']);
+  const [code, setCode] = useState(''); const [ls, setLs] = useState('');
+  const [testing, setTesting] = useState<Pack | null>(null);
+  const d = r.data;
+  if (!d || (!d.items.length && !d.can.plan) || !lines.length) return null;
+  return (
+    <Panel title={PW.packs} className="mt-4">
+      <div className="grid gap-2" data-packs>
+        {d.items.map((p) => (
+          <div key={p.id} className="grid gap-1 border-b border-line pb-2 text-sm" data-pack={p.code} data-pack-ready={p.ready ? '1' : '0'} data-pack-state={p.state}>
+            <p className="flex flex-wrap items-center gap-2"><bdi dir="ltr" className="font-medium">{p.code}</bdi><bdi dir="ltr" className="text-xs">{p.lines.join(', ')}</bdi><span className="text-xs text-fg-2">{fill(PW.packLine, { n: fmt.num(p.welds), b: p.testBar === null ? '—' : fmt.qty(p.testBar) })}</span>
+              {p.state === 'passed' ? <Badge tone="success">{fill(PW.packPassed, { b: fmt.qty(p.test?.bar ?? 0), d: p.test?.on ? fmt.date(p.test.on) : '—' })}</Badge> : p.ready ? <Badge tone="success">{PW.packReady}</Badge> : <Badge tone="danger">{fill(PW.packGaps, { n: fmt.num(p.gaps.length) })}</Badge>}
+              {p.state === 'failed' && <Badge tone="danger">{PW.packFailed}</Badge>}
+              {d.can.report && p.state !== 'passed' && <Button size="sm" variant="ghost" onClick={() => setTesting(p)} data-pack-test={p.code}>{PW.packTest}</Button>}</p>
+            {!p.ready && p.state !== 'passed' && p.gaps.length > 0 && <ul className="text-2xs text-danger" data-pack-gaps>{p.gaps.slice(0, 12).map((g) => <li key={`${g.tag}-${g.gap}`}><bdi dir="ltr">{g.tag}</bdi>: {(PW.gaps as Record<string, string>)[g.gap] ?? g.gap}{g.detail ? ` (${g.detail})` : ''}</li>)}{p.gaps.length > 12 ? <li>…</li> : null}</ul>}
+          </div>))}
+        {d.can.plan && <div className="grid items-end gap-2 sm:grid-cols-3">
+          <TextField label={PW.packCode} value={code} onChange={setCode} dir="ltr" maxLength={40} />
+          <TextField label={PW.packLines} value={ls} onChange={setLs} dir="ltr" placeholder={lines.slice(0, 2).join(', ')} />
+          <Button size="sm" variant="secondary" disabled={!code.trim() || !ls.trim()} onClick={async () => {
+            try { await api('PUT', `/site/projects/${projectId}/test-packs`, { body: { workItemId, code: code.trim(), lines: ls.split(/[\s,;]+/).filter(Boolean) } }); toast(PW.packSaved); setCode(''); setLs(''); invalidate('workfronts'); } catch (e) { toast(errorText(t, e), 'danger'); }
+          }} data-save-pack><Plus className="size-3.5" />{PW.savePack}</Button>
+        </div>}
+      </div>
+      {testing && <PackTestDialog pack={testing} onClose={() => setTesting(null)} />}
+    </Panel>
+  );
+}
+function PackTestDialog({ pack, onClose }: { pack: Pack; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const PW = t.wf.piping;
+  const toast = useToast();
+  const [bar, setBar] = useState(pack.testBar ? String(pack.testBar) : ''); const [min, setMin] = useState(pack.holdMin ? String(pack.holdMin) : ''); const [gauge, setGauge] = useState(''); const [cal, setCal] = useState(''); const [ok, setOk] = useState('pass');
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={fill(PW.packTestTitle, { c: pack.code })} description={fill(PW.packTestHelp, { b: pack.testBar === null ? '—' : fmt.qty(pack.testBar), m: pack.holdMin === null ? '—' : fmt.num(pack.holdMin) })} submitLabel={PW.packTest}
+      canSubmit={Number(faDigits(bar)) > 0 && Number(faDigits(min)) >= 1 && gauge.trim().length >= 2 && cal.trim().length >= 2}
+      onSubmit={async () => { const r = await api<{ state: string }>('POST', `/site/test-packs/${pack.id}/test`, { body: { bar: Number(faDigits(bar)), minutes: Number(faDigits(min)), gaugeRef: gauge.trim(), calibRef: cal.trim(), passed: ok === 'pass' } }); toast(r.state === 'passed' ? PW.packPassedToast : PW.packFailed, r.state === 'passed' ? 'success' : 'danger'); invalidate('workfronts'); }}>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <TextField label={PW.testBar} value={bar} onChange={setBar} inputMode="numeric" dir="ltr" />
+        <TextField label={PW.holdMinutes} value={min} onChange={setMin} inputMode="numeric" dir="ltr" />
+        <TextField label={PW.gauge} value={gauge} onChange={setGauge} dir="ltr" maxLength={80} />
+        <TextField label={PW.calibration} value={cal} onChange={setCal} dir="ltr" maxLength={80} />
+      </div>
+      <SelectField label={PW.result} value={ok} onChange={setOk} options={[{ value: 'pass', label: PW.results.accept }, { value: 'fail', label: PW.results.reject }]} />
+    </FormDialog>
+  );
+}
+function PwhtDialog({ weld, onClose }: { weld: Weld; onClose: () => void }) {
+  const { t } = useT();
+  const PW = t.wf.piping;
+  const toast = useToast();
+  const [chart, setChart] = useState(''); const [c, setC] = useState('');
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={fill(PW.pwhtTitle, { t: weld.tag })} submitLabel={PW.pwht} canSubmit={chart.trim().length >= 2 && Number(faDigits(c)) >= 100}
+      onSubmit={async () => { await api('POST', `/site/welds/${weld.id}/pwht`, { body: { chartRef: chart.trim(), holdC: Number(faDigits(c)) } }); toast(PW.pwhtSaved, 'success'); invalidate('workfronts'); }}>
+      <div className="grid gap-2 sm:grid-cols-2"><TextField label={PW.pwhtChart} value={chart} onChange={setChart} dir="ltr" maxLength={80} /><TextField label={PW.pwhtHold} value={c} onChange={setC} inputMode="numeric" dir="ltr" /></div>
     </FormDialog>
   );
 }

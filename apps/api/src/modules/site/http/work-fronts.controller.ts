@@ -51,7 +51,7 @@ export class WorkFrontsController {
   @Put('projects/:id/piping/lines') @Authenticated() @HttpCode(200)
   pipeLines(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ rows: z.array(z.strictObject({ line: z.string().trim().min(1).max(60), classCode: z.string().trim().min(1).max(20), system: text(60).nullable().optional() })).min(1).max(5000) }))) b: Parameters<WeldingService['saveLines']>[2]) { return this.weld.saveLines(ctx, id, b); }
   @Put('projects/:id/welds/settings') @Authenticated() @HttpCode(204)
-  async weldSettings(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ workItemId: uuid, weldComponentId: uuid.nullable(), continuityMonths: z.number().int().min(1).max(36), ndtExtra: z.number().int().min(0).max(20).optional(), ndtEscalate: z.boolean().optional(), repairLimit: z.number().min(0).max(100).optional() }))) b: Parameters<WeldingService['saveSettings']>[2]) { await this.weld.saveSettings(ctx, id, b); }
+  async weldSettings(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ workItemId: uuid, weldComponentId: uuid.nullable(), testComponentId: uuid.nullable().optional(), continuityMonths: z.number().int().min(1).max(36), ndtExtra: z.number().int().min(0).max(20).optional(), ndtEscalate: z.boolean().optional(), repairLimit: z.number().min(0).max(100).optional() }))) b: Parameters<WeldingService['saveSettings']>[2]) { await this.weld.saveSettings(ctx, id, b); }
   @Post('projects/:id/welds/import') @Authenticated() @HttpCode(201)
   importWelds(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ workItemId: uuid, docRef: text(120).nullable().optional(),
     rows: z.array(z.strictObject({ tag: z.string().trim().min(1).max(80), line: z.string().trim().min(1).max(60), spool: text(60).nullable().optional(), type: z.string().trim().min(1).max(4), size: z.number().min(0).max(200), schedule: text(20).nullable().optional(), material: z.string().trim().max(20), field: z.boolean().optional(), pwht: z.boolean().optional() })).min(1).max(20_000) }))) b: Parameters<WeldingService['importWelds']>[2]) { return this.weld.importWelds(ctx, id, b); }
@@ -74,6 +74,15 @@ export class WorkFrontsController {
   ndtSubstitute(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ tag: z.string().trim().min(1).max(80), reason: z.string().trim().min(10).max(300) }))) b: { tag: string; reason: string }) { return this.weld.substitute(ctx, id, b); }
   @Post('welds/:id/repaired') @Authenticated() @HttpCode(200)
   weldRepaired(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.weld.repairDone(ctx, id); }
+  /* WF-4c: pressure test packs: their readiness, the pack, the test */
+  @Get('projects/:id/test-packs') @Authenticated()
+  testPacks(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Query(new ZodPipe(z.strictObject({ workItemId: uuid }))) q: { workItemId: string }) { return this.weld.packs(ctx, id, q.workItemId); }
+  @Put('projects/:id/test-packs') @Authenticated() @HttpCode(200)
+  testPack(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ workItemId: uuid, code: z.string().trim().min(1).max(40), lines: z.array(z.string().trim().min(1).max(60)).min(1).max(500) }))) b: Parameters<WeldingService['savePack']>[2]) { return this.weld.savePack(ctx, id, b); }
+  @Post('test-packs/:id/test') @Authenticated() @HttpCode(200)
+  packTest(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ bar: z.number().positive().max(10_000), minutes: z.number().int().min(1).max(10_000), gaugeRef: z.string().trim().min(2).max(80), calibRef: z.string().trim().min(2).max(80), passed: z.boolean() }))) b: Parameters<WeldingService['recordPackTest']>[2]) { return this.weld.recordPackTest(ctx, id, b); }
+  @Post('welds/:id/pwht') @Authenticated() @HttpCode(200)
+  weldPwht(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ chartRef: z.string().trim().min(2).max(80), holdC: z.number().min(100).max(1200) }))) b: { chartRef: string; holdC: number }) { return this.weld.recordPwht(ctx, id, b); }
   @Get('work-packages/:id/cut-plan') @Authenticated()
   proposePlan(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.cab.proposePlan(ctx, id); }
   @Get('work-packages/:id/cut-plans') @Authenticated()

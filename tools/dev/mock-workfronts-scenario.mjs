@@ -24,7 +24,7 @@ function fresh() {
       { id: 'wp-2', projectId: P1, code: 'WF-0002', title: 'سینی‌کشی ردیف ۳', discipline: 'electrical', crewId: 'cr-1', weekStart: today(), status: 'released', suspended: false, suspendedReason: null, atRisk: false, estMh: 60, rev: 2, version: 3, riskRequestedBy: null, riskReason: null, cells: [cell('T3')] },
     ],
     /* WF-1c (§9.7): five packages released for the week before last; four closed complete in it, one with "materials" */
-    norms: [], cables: [], revisions: [], cutPlans: [], cutDone: [], cableSettings: null, cableDone: {}, cableTests: {}, pipe: { classes: [], lines: [], welders: [], welds: [], revisions: [], settings: { weldComponentId: null, continuityMonths: 6 }, ndt: [] },
+    norms: [], cables: [], revisions: [], cutPlans: [], cutDone: [], cableSettings: null, cableDone: {}, cableTests: {}, pipe: { classes: [], lines: [], welders: [], welds: [], revisions: [], settings: { weldComponentId: null, continuityMonths: 6 }, ndt: [], packs: [] },
     past: ['a', 'b', 'c', 'd', 'e'].map((x, i) => ({ id: `wp-past-${x}`, weekStart: addDays(today(), -14), closedOn: addDays(today(), -12), complete: i < 4, missReason: i < 4 ? null : 'materials' })),
     constraints: [{ id: 'k-1', packageId: 'wp-1', kind: 'scaffold', title: 'داربست مسیر ۵', source: 'manual', mandatory: true, alwaysBlocking: false, state: 'manual-unconfirmed', evidence: null, validUntil: null, cells: [`${W1}|-|C7`, `${W1}|-|C15`], version: 1 }],
   };
@@ -47,6 +47,10 @@ const pipeLots = () => { const out = new Map(); for (const w of S.pipe.welds.fil
 const ndtPick = (only) => { const added = []; for (const l of pipeLots().values()) { if (only && l.lot !== only) continue;
   const sel = dom.ndtSelect(l.lot, l.pct, l.tags, S.pipe.ndt.filter((r) => r.lot === l.lot && r.reason !== 'repair').map((r) => ({ tag: r.tag, reason: r.reason, for: r.for, result: r.result })));
   for (const p of sel.picks) { S.pipe.ndt.push({ id: nid('nd'), tag: p.tag, lot: l.lot, reason: p.reason, for: p.for ?? null, result: null, reportRef: null, testedOn: null, replacedFrom: null, replaceReason: null }); added.push({ ...p, lot: l.lot }); } } return added; };
+/* WF-4c: a pack's readiness from its lines' welds (no parts in this mock), its examinations and heat treatment */
+const packView = (p) => { const welds = S.pipe.welds.filter((w) => w.active && p.lines.includes(w.line)); const cls = p.lines.map((l) => S.pipe.classes.find((c) => c.code === S.pipe.lines.find((x) => x.line === l)?.classCode)).filter(Boolean);
+  const rd = dom.packReadiness(welds.map((w) => ({ tag: w.tag, state: w.state, missing: [], ndtOpen: S.pipe.ndt.some((r) => r.tag === w.tag && !r.result), pwhtNeeded: !!w.pwht, pwhtDone: !!w.pwhtOn })), 0);
+  return { id: p.id, code: p.code, lines: p.lines, state: p.state, welds: welds.length, ...rd, testBar: cls[0]?.testBar ?? null, holdMin: cls[0]?.holdMin ?? null, test: p.test }; };
 const capacity = (c) => dom.crewCapacity(c.members, c.weekHours, c.availability);
 const view = (p) => { const r = dom.packageReadiness(consOf(p).map(domC), p.weekStart ?? today(), today());
   const { cells, ...rest } = p; return { ...rest, cells: cells.length, ready: r.ready, openConstraints: r.blocking.length, lateConstraints: r.late.length }; };
@@ -168,7 +172,7 @@ export function workFrontsRoutes() {
       const diff = dom.diffWelds(live.map((x) => ({ tag: x.tag, size: x.size, material: x.material, welded: x.state !== 'planned' })), rows);
       const revision = S.pipe.revisions.length + 1; const red = new Set(diff.changed.filter((c) => c.red).map((c) => c.tag));
       for (const r of rows) { const w = S.pipe.welds.find((x) => x.tag === r.tag); const v = { line: r.line, spool: r.spool ?? null, type: r.type, size: r.size, material: r.material, active: true, red: red.has(r.tag), revision };
-        if (w) Object.assign(w, v); else S.pipe.welds.push({ id: `wl-${r.tag}`, tag: r.tag, state: 'planned', weldedOn: null, welders: [], ...v }); }
+        if (w) Object.assign(w, v); else S.pipe.welds.push({ id: `wl-${r.tag}`, tag: r.tag, state: 'planned', weldedOn: null, welders: [], pwht: !!b.rows[r.row - 2].pwht, pwhtOn: null, ...v }); }
       for (const x of diff.removed) Object.assign(S.pipe.welds.find((w) => w.tag === x.tag), { active: false });
       const warnings = issues.filter((x) => x.level === 'warning');
       S.pipe.revisions.unshift({ revision, docRef: b.docRef ?? null, diff, warnings }); return [201, { revision, diff, warnings }]; }],
@@ -199,6 +203,16 @@ export function workFrontsRoutes() {
     ['POST', /^\/site\/welds\/[^/]+\/repaired$/, (u) => { const w = S.pipe.welds.find((x) => x.id === u.split('/')[3]); if (w.state !== 'repair') return problem(409, 'not-in-repair', 'No');
       if (S.pipe.ndt.some((x) => x.tag === w.tag && x.reason === 'repair' && !x.result)) return problem(409, 'ndt-pending', 'No');
       const last = [...S.pipe.ndt].reverse().find((x) => x.tag === w.tag); const r = { id: nid('nd'), tag: w.tag, lot: last.lot, reason: 'repair', for: `R${w.repairs}`, result: null, reportRef: null, testedOn: null, replacedFrom: null, replaceReason: null }; S.pipe.ndt.push(r); return [200, { id: r.id, repair: w.repairs }]; }],
+    /* WF-4c: test packs with the real rules (packReadiness, pressureVerdict) and the heat treatment */
+    ['GET', /^\/site\/projects\/[^/]+\/test-packs\?/, () => [200, { items: S.pipe.packs.map(packView), can: { plan: true, report: true } }]],
+    ['PUT', /^\/site\/projects\/[^/]+\/test-packs$/, (u, raw) => { const b = body(raw); const bars = new Set(b.lines.map((l) => S.pipe.classes.find((c) => c.code === S.pipe.lines.find((x) => x.line === l)?.classCode)?.testBar ?? null));
+      if (bars.size > 1) return problem(422, 'mixed-pressure', 'Mixed'); const code = b.code.toUpperCase(); let p = S.pipe.packs.find((x) => x.code === code);
+      if (!p) { p = { id: `tp-${code}`, code, lines: b.lines, state: 'open', test: null }; S.pipe.packs.push(p); } else p.lines = b.lines; return [200, { id: p.id }]; }],
+    ['POST', /^\/site\/test-packs\/[^/]+\/test$/, (u, raw) => { const b = body(raw); const p = S.pipe.packs.find((x) => x.id === u.split('/')[3]); if (p.state === 'passed') return problem(409, 'pack-tested', 'Tested');
+      const v = packView(p); if (!v.ready) return problem(409, 'pack-not-ready', 'Not ready');
+      const pv = dom.pressureVerdict({ testBar: v.testBar, holdMin: v.holdMin }, { bar: b.bar, minutes: b.minutes }); if (pv) return problem(409, pv, pv);
+      p.state = b.passed ? 'passed' : 'failed'; p.test = { bar: b.bar, minutes: b.minutes, on: today() }; return [200, { state: p.state, ncr: null }]; }],
+    ['POST', /^\/site\/welds\/[^/]+\/pwht$/, (u) => { const w = S.pipe.welds.find((x) => x.id === u.split('/')[3]); if (!w.pwht) return problem(409, 'pwht-not-needed', 'No'); if (w.state !== 'welded') return problem(409, 'not-welded', 'No'); w.pwhtOn = today(); return [200, { on: today() }]; }],
     /* WF-3e (§9.3): four packages of 4×16 need 4,450 m against 3,900 m free; drums of 1,000 m; the item's lead time 21 days */
     ['GET', /^\/site\/projects\/[^/]+\/cables\/shortage\?/, () => { const pks = [['WF-0011', 9, 1200], ['WF-0012', 16, 1100], ['WF-0013', 23, 1050], ['WF-0014', 30, 1100]].map(([code, d, length]) => ({ id: `pk-${code}`, code, start: addDays(today(), d), length }));
       const sh = dom.shortage(pks, 3900, 1000, 21, today());
