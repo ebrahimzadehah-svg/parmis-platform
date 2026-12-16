@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { convertToKg, convertUnit, kgPerMetre, kgPerSquareMetre, normalizeDesignation, paintNeed, paintPerMetre, parseDesignation, quantityText, sectionArea, sectionDims, sectionsOf, SECTION_FAMILIES, weighbridgeCheck, type SectionFamily } from '../src/quantities';
+import { subjectLabel, convertToKg, convertUnit, kgPerMetre, kgPerSquareMetre, normalizeDesignation, paintNeed, paintPerMetre, parseDesignation, quantityText, sectionArea, sectionDims, sectionsOf, SECTION_FAMILIES, weighbridgeCheck, type SectionFamily } from '../src/quantities';
 import { STEEL_SECTIONS_VERSION } from '../src/steel-sections';
 import { BOOK } from './steel-book';
 
@@ -138,6 +138,16 @@ describe('market names (§3)', () => {
     const aliases = [{ alias: 'تیرآهن ذوب ۲۰', subject: { kind: 'section' as const, family: 'IPE' as const, size: '200' } }];
     expect(parseDesignation('تیرآهن ذوب ۲۰', aliases)[0]).toMatchObject({ label: 'IPE 200', why: 'alias' });
     expect(parseDesignation('تیرآهن ذوب ۲۰')[0]?.why).toBe('market');
+  });
+  it('every label of the engine reads back to the same subject (round trip)', () => {
+    const subjects = [
+      ...SECTION_FAMILIES.flatMap((f) => sectionsOf(f).map((x) => ({ kind: 'section' as const, family: f, size: x.size }))),
+      { kind: 'rebar' as const, d: 16 }, { kind: 'pipe' as const, od: 114.3, t: 6.02 }, { kind: 'plate' as const, t: 10 }, { kind: 'plate' as const, t: 2.5 },
+      { kind: 'flat' as const, b: 50, t: 5 }, { kind: 'round-bar' as const, d: 20 }, { kind: 'square-bar' as const, a: 20 },
+    ];
+    const lost = subjects.filter((s) => !parseDesignation(subjectLabel(s)).some((c) => JSON.stringify(c.subject) === JSON.stringify(s))).map(subjectLabel);
+    expect(lost).toEqual([]);
+    for (const v of ['PL10', 'PL 10', 'PL 10mm', 'pl-10', 'plate 10']) expect(parseDesignation(v).map((c) => c.label)).toEqual(['PL 10']);
   });
   it('the quantity part', () => {
     expect(quantityText('اچ ۲۰، ۱۴ شاخه ۱۲ متری')).toEqual({ qty: '14', unit: 'piece', pieceLengthM: '12' });

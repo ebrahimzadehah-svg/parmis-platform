@@ -206,6 +206,17 @@ export function parseDesignation(text: string, aliases: readonly Alias[] = []): 
   }
   const lstd = t.match(/\bl\s*(\d+)x(\d+)x(\d+(?:\.\d+)?)/);
   if (lstd) { const c = sec('L', `${lstd[1]}x${lstd[2]}x${lstd[3]}`); if (c) push({ ...c, why: 'standard' }); }
+  /* the engine's own labels read back (PL 10, FL 50×5, Ø16, Ø114.3×6.02, RD 20, SQ 20, T 60, plate 10, pl-10mm) */
+  const lab = t.match(/^(?:pl|plate)\s*-?\s*(\d+(?:\.\d+)?)\s*(?:mm)?$/);
+  if (lab) push({ subject: { kind: 'plate', t: num(lab[1]) }, label: `PL ${num(lab[1])}`, why: 'standard' });
+  const flab = t.match(/^(?:fl|flat)\s*-?\s*(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/);
+  if (flab) push({ subject: { kind: 'flat', b: num(flab[1]), t: num(flab[2]) }, label: `FL ${num(flab[1])}×${num(flab[2])}`, why: 'standard' });
+  const dia = t.match(/^ø\s*(\d+(?:\.\d+)?)(?:x(\d+(?:\.\d+)?))?$/);
+  if (dia) push(dia[2] ? { subject: { kind: 'pipe', od: num(dia[1]), t: num(dia[2]) }, label: `Ø${num(dia[1])}×${num(dia[2])}`, why: 'standard' } : { subject: { kind: 'rebar', d: num(dia[1]) }, label: `Ø${num(dia[1])}`, why: 'standard' });
+  const bar = t.match(/^(rd|sq)\s*(\d+(?:\.\d+)?)$/);
+  if (bar) push(bar[1] === 'rd' ? { subject: { kind: 'round-bar', d: num(bar[2]) }, label: `RD ${num(bar[2])}`, why: 'standard' } : { subject: { kind: 'square-bar', a: num(bar[2]) }, label: `SQ ${num(bar[2])}`, why: 'standard' });
+  const tee = t.match(/^t\s*(\d+)$/);
+  if (tee) { const c = sec('T', tee[1]!); if (c) push({ ...c, why: 'standard' }); }
   const cm = (v: number) => String(v * 10);
   if (/(هاش|اچ|بال ?پهن|بال‌پهن)/.test(t) && Number.isFinite(first)) {
     const order: SectionFamily[] = /فوق ?سنگین/.test(t) ? ['HE-M'] : /سبک/.test(t) ? ['HE-A'] : /سنگین/.test(t) ? ['HE-B'] : ['HE-B', 'HE-A', 'HE-M'];
