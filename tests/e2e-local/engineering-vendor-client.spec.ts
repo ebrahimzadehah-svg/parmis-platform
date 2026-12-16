@@ -6,6 +6,9 @@ import { expect, test } from '@playwright/test';
 
 const api = (b: string | undefined, p: string) => `${b}/api/v1${p}`;
 const P = '0193aaaa-0000-7000-8000-000000000101';
+/* DEF-218: the dates are days before today, never fixed ones that age into overdue (as DEF-216) */
+const ago = (n: number) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+const plus = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 test.beforeEach(async ({ request, baseURL }) => { await request.post(api(baseURL, '/__e2e/eng/reset')); });
 
 test('our code back to the vendor; on to the client; the client\'s answer back to the vendor with its resubmission date; then nothing more goes back', async ({ page, request, baseURL }) => {
@@ -18,7 +21,7 @@ test('our code back to the vendor; on to the client; the client\'s answer back t
   let dlg = page.getByRole('dialog');
   await expect(dlg.locator('[data-return-line="A-ME-DAT-090"]')).toContainText('Approved with comments');
   await expect(dlg.locator('[data-client-answer]')).toHaveCount(0);
-  await dlg.getByLabel('Sent on').fill('2026-12-01');
+  await dlg.getByLabel('Sent on').fill(ago(4));
   await dlg.getByRole('button', { name: 'Send' }).click();
   await expect(page.locator('[data-returns] li')).toHaveCount(1);
   await expect(page.locator('[data-give-back]')).toHaveCount(0);
@@ -33,7 +36,7 @@ test('our code back to the vendor; on to the client; the client\'s answer back t
   await dlg.getByRole('button', { name: 'Save' }).click();
   await expect(page.locator('[data-eng-transmittal="draft"]')).toBeVisible();
   await page.locator('[data-send]').click();
-  await page.getByRole('dialog').getByLabel('Sent on').fill('2026-12-02');
+  await page.getByRole('dialog').getByLabel('Sent on').fill(ago(3));
   await page.getByRole('dialog').getByRole('button', { name: 'Send' }).click();
   await expect(page.locator('[data-tr-state="sent"]')).toBeVisible();
   const trUrl = page.url();
@@ -58,16 +61,16 @@ test('our code back to the vendor; on to the client; the client\'s answer back t
   dlg = page.getByRole('dialog');
   await expect(dlg.locator('[data-return-line="A-ME-DAT-090"]')).toContainText('Revise and resubmit');
   await expect(dlg.locator('[data-client-answer]')).toBeVisible();
-  await dlg.getByLabel('Sent on').fill('2026-12-05');
+  await dlg.getByLabel('Sent on').fill(ago(1));
   await dlg.getByRole('button', { name: 'Send' }).click();
   await expect(page.locator('[data-returns] li')).toHaveCount(2);
   await expect(page.locator('[data-give-back]')).toHaveCount(0);
-  /* the newest return carries the client's code and the vendor's due date: 7 days after 2026-12-05 */
+  /* the newest return carries the client's code and the vendor's due date: 7 days after the day it was sent */
   await expect(page.locator('[data-returns] li').first()).toContainText(/12\/2026|2026/);
   await page.locator('[data-returns] a').first().click();
   await expect(page.locator('[data-tr-line="A-ME-DAT-090"] [data-code="3"]')).toBeVisible();
   const ret = (await (await request.get(api(baseURL, '/engineering/packages/pk9'))).json()).returns[0];
-  expect(ret.dueOn).toBe('2026-12-12');
+  expect(ret.dueOn).toBe(plus(ago(1), 7));
 });
 
 test('not on to the client: a code that stops the work, a document the client does not review, nor twice', async ({ page, request, baseURL }) => {
