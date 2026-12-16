@@ -443,3 +443,62 @@ test('WF-4a (WORK-FRONTS-WF4.md §2, §3, §7.1, §7.5): class and lines, welder
   await expect(page.locator('[data-weld-diff]')).toContainText('0 added, 0 removed, 1 changed');
   await expect(page.locator('[data-weld="A1-1001-W01"] [data-weld-red]')).toBeVisible();
 });
+
+test('WF-4b (WORK-FRONTS-WF4.md §4, §7.3; E19, E20): 4 welds of W-07 at 10 % → 1 chosen; a substitution needs a reason; a reject calls two tracers by itself; a rejected tracer calls the rest of the lot; the repair is re-examined and accepted; W-07\'s repair rate warns', async ({ page, request, baseURL }) => {
+  const d = new Date(Date.now() - 60 * 86_400_000);
+  const tested = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const put = (p: string, data: unknown) => request.put(api(baseURL, p), { data });
+  const post = (p: string, data: unknown = {}) => request.post(api(baseURL, p), { data });
+  await put(`/site/projects/${P1}/piping/classes`, { code: 'A1', processes: ['GTAW'], material: 'P1', ndtBw: 10, ndtMethod: 'RT' });
+  await put(`/site/projects/${P1}/piping/lines`, { rows: [{ line: 'A1-1001', classCode: 'A1' }] });
+  await put(`/site/projects/${P1}/welders`, { stamp: 'W-07', name: 'Welder seven' });
+  await post('/site/welders/wd-W-07/quals', { process: 'GTAW', material: 'P1', sizeMin: 2, sizeMax: 24, testedOn: tested });
+  const tags = ['W01', 'W02', 'W03', 'W04', 'W05'].map((x) => `A1-1001-${x}`);
+  await post(`/site/projects/${P1}/welds/import`, { workItemId: 'wi-3', rows: tags.map((tag) => ({ tag, line: 'A1-1001', type: 'BW', size: 6, material: 'P1' })) });
+  for (const tag of tags.slice(0, 4)) await post(`/site/welds/wl-${tag}/record`, { welders: [{ stamp: 'W-07', process: 'GTAW' }] });
+  await page.goto(`/?lang=en#/piping/${P1}`);
+  const ndt = page.locator('[data-ndt]');
+  await page.locator('[data-ndt-select]').click();
+  await expect(page.getByText('Chosen by the rules')).toBeVisible();
+  const lot = ndt.locator('[data-lot="A1|W-07|BW"]');
+  await expect(lot).toContainText('4 welds, 10 % → 1');
+  await expect(lot.locator('[data-ndt-reason="random"]')).toHaveCount(1);
+  /* E19: a substitution needs a reason of 10 characters */
+  const first = await lot.locator('[data-ndt-reason="random"]').getAttribute('data-ndt-rec');
+  await lot.locator(`[data-ndt-sub="${first}"]`).click();
+  let dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Why').fill('short');
+  await expect(dlg.getByRole('button', { name: 'Replace' })).toBeDisabled();
+  await dlg.getByLabel('Why').fill('Access blocked by scaffold');
+  await dlg.getByRole('button', { name: 'Replace' }).click();
+  await expect(lot).toContainText(`instead of ${first}`);
+  const picked = (await lot.locator('[data-ndt-reason="random"]').getAttribute('data-ndt-rec'))!;
+  expect(picked).not.toBe(first);
+  /* E20: a reject calls two tracers by itself */
+  await lot.locator(`[data-ndt-result-go="${picked}"]`).click();
+  dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Result').selectOption('reject');
+  await dlg.getByLabel('Report number').fill('RT-002');
+  await dlg.getByRole('button', { name: 'Result' }).click();
+  await expect(page.getByText('Rejected: 2 more welds called')).toBeVisible();
+  await expect(lot.locator('[data-ndt-reason="tracer"]')).toHaveCount(2);
+  /* a rejected tracer calls the rest of the lot (1 left) */
+  const tr = (await lot.locator('[data-ndt-reason="tracer"]').first().getAttribute('data-ndt-rec'))!;
+  await lot.locator(`[data-ndt-result-go="${tr}"]`).click();
+  dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Result').selectOption('reject');
+  await dlg.getByLabel('Report number').fill('RT-003');
+  await dlg.getByRole('button', { name: 'Result' }).click();
+  await expect(page.getByText('Rejected: 1 more welds called')).toBeVisible();
+  await expect(lot.locator('[data-ndt-reason="full"]')).toHaveCount(1);
+  /* the repair is re-examined and accepted: the weld is welded again */
+  await page.locator(`[data-repaired="${picked}"]`).click();
+  await expect(page.getByText('Re-examination asked')).toBeVisible();
+  await lot.locator(`[data-ndt-reason="repair"] >> nth=0`).locator('button').first().click();
+  dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Report number').fill('RT-002-R1');
+  await dlg.getByRole('button', { name: 'Result' }).click();
+  await expect(page.locator(`[data-weld="${picked}"] [data-weld-state]`)).toHaveAttribute('data-weld-state', 'welded');
+  await expect(page.locator('[data-rate="W-07"]')).toHaveAttribute('data-warn', '1');
+  await expect(page.locator('[data-rate="W-07"]')).toContainText('2 of 2 rejected (100 %)');
+});

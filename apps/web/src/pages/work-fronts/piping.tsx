@@ -5,7 +5,7 @@
    with their standing today, and a weld recorded with its welder and process (the server refuses an unqualified welder,
    a process outside the class, a lapsed continuity and a second record). The server decides every rule. */
 import { useMemo, useState } from 'react';
-import { AlertTriangle, ClipboardPaste, Flame, Plus, UserCheck } from 'lucide-react';
+import { AlertTriangle, ClipboardPaste, Flame, Plus, ScanSearch, UserCheck, Wrench } from 'lucide-react';
 import { Badge, Button, cn, EmptyState, Panel } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
@@ -83,6 +83,7 @@ export function PipingPage({ projectId }: { projectId: string }) {
                 </div>
               </Panel>}
               {c.revisions[0] && <p className="mt-3 text-sm" data-weld-diff>{fill(W.revisionN, { n: fmt.num(c.revisions[0].revision) })}{c.revisions[0].docRef ? <> · <bdi dir="ltr">{c.revisions[0].docRef}</bdi></> : null} · {fill(W.diffSummary, { a: fmt.num(c.revisions[0].diff?.added.length ?? 0), r: fmt.num(c.revisions[0].diff?.removed.length ?? 0), c: fmt.num(c.revisions[0].diff?.changed.length ?? 0) })}</p>}
+              <NdtPanel projectId={projectId} workItemId={w} welds={c.items} />
               <Panel flush title={fill(PW.weldsN, { n: fmt.num(c.items.filter((x) => x.active).length) })} className="mt-3">
                 {c.items.length === 0 ? <EmptyState icon={<Flame className="size-5" />} title={PW.noWelds} /> : (
                   <div className="overflow-x-auto"><table className="w-full min-w-[46rem] text-sm" data-welds>
@@ -224,6 +225,72 @@ function RecordDialog({ weld, s, onClose }: { weld: Weld; s: Setup; onClose: () 
         <SelectField label={PW.stamp} value={stamp} onChange={setStamp} options={s.welders.filter((x) => x.active).map((x) => ({ value: x.stamp, label: `${x.stamp} · ${x.name}` }))} />
         <SelectField label={PW.process} value={proc} onChange={setProc} options={(cls?.processes ?? []).map((p) => ({ value: p, label: p }))} />
       </div>
+    </FormDialog>
+  );
+}
+
+interface NdtRec { id: string; tag: string; reason: string; for: string | null; result: string | null; reportRef: string | null; testedOn: string | null; replacedFrom: string | null; replaceReason: string | null }
+interface Ndt { lots: { lot: string; cls: string; stamp: string; kind: string; pct: number; eligible: number; quota: number; records: NdtRec[] }[]; repair: { stamp: string; tested: number; rejected: number; rate: number; warn: boolean }[]; repairLimit: number; can: { plan: boolean; report: boolean } }
+/* §4 (E19, E20): the welds chosen for examination in each lot (class, root welder, kind), their results; a reject calls
+   its follow-up by itself; a repaired weld asks for its re-examination; a choice is replaced only with a reason */
+function NdtPanel({ projectId, workItemId, welds }: { projectId: string; workItemId: string; welds: Weld[] }) {
+  const { t, fmt } = useT();
+  const PW = t.wf.piping;
+  const toast = useToast();
+  const r = useResource((signal) => api<Ndt>('GET', `/site/projects/${projectId}/ndt?workItemId=${workItemId}`, { signal }), [projectId, workItemId], ['workfronts']);
+  const [dlg, setDlg] = useState<null | { kind: 'result' | 'sub'; rec: NdtRec; lot: string }>(null);
+  const n = r.data;
+  if (!n || (n.lots.length === 0 && !welds.some((w) => w.state !== 'planned'))) return null;
+  const inRepair = welds.filter((w) => w.state === 'repair');
+  const act = async (f: () => Promise<unknown>, ok: string) => { try { await f(); toast(ok); invalidate('workfronts'); } catch (e) { toast(errorText(t, e), 'danger'); } };
+  return (
+    <Panel title={PW.ndt} className="mt-4" actions={n.can.plan ? <Button size="sm" variant="secondary" onClick={() => act(async () => { const x = await api<{ added: unknown[] }>('POST', `/site/projects/${projectId}/ndt/select`, { body: { workItemId } }); return x; }, PW.selected)} data-ndt-select><ScanSearch className="size-3.5" />{PW.select}</Button> : undefined}>
+      <div className="grid gap-3" data-ndt>
+        <p className="text-2xs text-fg-2">{PW.ndtHelp}</p>
+        {n.lots.map((l) => (
+          <div key={l.lot} className="grid gap-1" data-lot={l.lot}>
+            <p className="text-sm font-medium"><bdi dir="ltr">{l.cls} · {l.stamp} · {l.kind}</bdi> · {fill(PW.lotLine, { e: fmt.num(l.eligible), p: fmt.qty(l.pct), q: fmt.num(l.quota) })}</p>
+            <div className="flex flex-wrap gap-1">{l.records.map((x) => (
+              <span key={x.id} className="inline-flex items-center gap-1 rounded-md border border-line px-1.5 py-0.5 text-xs" data-ndt-rec={x.tag} data-ndt-reason={x.reason} data-ndt-result={x.result ?? 'open'}>
+                <bdi dir="ltr">{x.tag}</bdi><span className="text-fg-2">{(PW.reasons as Record<string, string>)[x.reason] ?? x.reason}{x.reason === 'repair' && x.for ? ` ${x.for}` : ''}</span>
+                {x.result ? <Badge tone={x.result === 'accept' ? 'success' : 'danger'}>{(PW.results as Record<string, string>)[x.result]}</Badge> : <>
+                  {n.can.report && <Button size="sm" variant="ghost" onClick={() => setDlg({ kind: 'result', rec: x, lot: l.lot })} data-ndt-result-go={x.tag}>{PW.result}</Button>}
+                  {n.can.plan && x.reason === 'random' && <Button size="sm" variant="ghost" onClick={() => setDlg({ kind: 'sub', rec: x, lot: l.lot })} data-ndt-sub={x.tag}>{PW.substitute}</Button>}
+                </>}
+                {x.replacedFrom && <span className="text-2xs text-fg-2" title={x.replaceReason ?? ''}>{fill(PW.replaced, { t: x.replacedFrom })}</span>}
+              </span>))}</div>
+          </div>))}
+        {inRepair.length > 0 && <div className="flex flex-wrap items-center gap-1 text-xs" data-in-repair><Wrench className="size-3.5" />{PW.inRepair}: {inRepair.map((w) => <Button key={w.id} size="sm" variant="ghost" onClick={() => act(() => api('POST', `/site/welds/${w.id}/repaired`), PW.repairAsked)} data-repaired={w.tag}><bdi dir="ltr">{w.tag}</bdi> · {PW.repaired}</Button>)}</div>}
+        {n.repair.length > 0 && <ul className="text-xs" data-repair-rate>{n.repair.map((x) => <li key={x.stamp} className={x.warn ? 'text-danger' : 'text-fg-2'} data-rate={x.stamp} data-warn={x.warn ? '1' : '0'}><bdi dir="ltr">{x.stamp}</bdi>: {fill(PW.rateLine, { r: fmt.num(x.rejected), t: fmt.num(x.tested), p: fmt.qty(x.rate) })}{x.warn ? ` · ${fill(PW.rateWarn, { l: fmt.qty(n.repairLimit) })}` : ''}</li>)}</ul>}
+      </div>
+      {dlg?.kind === 'result' && <ResultDialog rec={dlg.rec} onClose={() => setDlg(null)} />}
+      {dlg?.kind === 'sub' && <SubDialog rec={dlg.rec} options={welds.filter((w) => w.state !== 'planned' && !n.lots.find((l) => l.lot === dlg.lot)!.records.some((x) => x.tag === w.tag)).map((w) => w.tag)} onClose={() => setDlg(null)} />}
+    </Panel>
+  );
+}
+function ResultDialog({ rec, onClose }: { rec: NdtRec; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const PW = t.wf.piping;
+  const toast = useToast();
+  const [res, setRes] = useState<'accept' | 'reject'>('accept'); const [ref, setRef] = useState('');
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={fill(PW.resultTitle, { t: rec.tag })} description={PW.resultHelp} submitLabel={PW.result} canSubmit={ref.trim().length >= 2}
+      onSubmit={async () => { const r = await api<{ result: string; added: unknown[] }>('POST', `/site/ndt/${rec.id}/result`, { body: { result: res, reportRef: ref.trim() } }); toast(res === 'accept' ? PW.accepted : fill(PW.rejected, { n: fmt.num(r.added.length) }), res === 'accept' ? 'success' : 'danger'); invalidate('workfronts'); }}>
+      <SelectField label={PW.result} value={res} onChange={(v) => setRes(v as 'accept' | 'reject')} options={[{ value: 'accept', label: PW.results.accept }, { value: 'reject', label: PW.results.reject }]} />
+      <TextField label={PW.reportRef} value={ref} onChange={setRef} dir="ltr" maxLength={80} />
+    </FormDialog>
+  );
+}
+function SubDialog({ rec, options, onClose }: { rec: NdtRec; options: string[]; onClose: () => void }) {
+  const { t } = useT();
+  const PW = t.wf.piping;
+  const toast = useToast();
+  const [tag, setTag] = useState(options[0] ?? ''); const [why, setWhy] = useState('');
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={fill(PW.subTitle, { t: rec.tag })} description={PW.subHelp} submitLabel={PW.substitute} canSubmit={!!tag && why.trim().length >= 10}
+      onSubmit={async () => { await api('POST', `/site/ndt/${rec.id}/substitute`, { body: { tag, reason: why.trim() } }); toast(PW.substituted); invalidate('workfronts'); }}>
+      <SelectField label={t.wf.tag} value={tag} onChange={setTag} options={options.map((x) => ({ value: x, label: x }))} />
+      <TextField label={PW.subWhy} value={why} onChange={setWhy} maxLength={300} />
     </FormDialog>
   );
 }

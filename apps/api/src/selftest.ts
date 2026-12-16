@@ -6893,6 +6893,44 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
     record('work fronts (WF-4a, 3, E23): a daily report ticking the weld part of a weld not recorded is refused, and goes for the recorded one; revision 2 of the ISO adds A1-1002-W02 and makes the welded A1-1001-W01 8": it is red',
       notRec === 'weld-steps' && sentW === 'ok' && wr2.revision === 2 && wr2.diff.added.join() === 'A1-1002-W02' && wr2.diff.changed.map((x) => `${x.tag}:${x.red}`).join() === 'A1-1001-W01:true' && red1.red && red1.size === 8,
       JSON.stringify({ notRec, sentW, diff: wr2.diff, red1 }));
+
+    /* WF-4b (WORK-FRONTS-WF4.md §4, §7.2, §7.3; E19, E20): W-07 welds 23 more butt welds on A1-1002 (24 in its lot with
+       A1-1001-W01): 10 % → 3 chosen; a choice is replaced only by a weld of the same lot, with a reason; a reject sends
+       its weld to repair and calls two tracers by itself; a rejected tracer calls the whole lot; the repair is
+       re-examined and the weld is welded again; W-07's repair rate is 2 of 3 */
+    const more = Array.from({ length: 23 }, (_, i) => wrow(`A1-1002-W${String(10 + i).padStart(2, '0')}`, 'A1-1002', 6));
+    await wld.importWelds(ctxOf(to), pA, { workItemId: w7, docRef: 'ISO A1-1002 rev 1', rows: [wrow('A1-1001-W01', 'A1-1001', 8), wrow('A1-1001-W02', 'A1-1001', 1), wrow('A1-1001-W03', 'A1-1001', 6), wrow('A1-1002-W01', 'A1-1002', 2), wrow('A1-1002-W02', 'A1-1002', 2), ...more] });
+    const wl3 = (await wld.welds(ctxOf(to), pA, w7)).items;
+    for (const m of more) await wld.recordWeld(ctxOf(admin), wl3.find((x) => x.tag === m.tag)!.id, { welders: [{ stamp: 'W-07', process: 'GTAW' }] });
+    const sel1 = await wld.select(ctxOf(to), pA, w7);
+    const lotOf = async () => (await wld.ndt(ctxOf(to), pA, w7)).lots.find((l) => l.lot === 'A1|W-07|BW')!;
+    let lot7 = await lotOf();
+    const chosenTags = new Set(lot7.records.map((r) => r.tag));
+    const spare = more.map((m) => m.tag).find((t) => !chosenTags.has(t))!;
+    const shortWhy = await slug(wld.substitute(ctxOf(to), lot7.records[0]!.id, { tag: spare, reason: 'access' }));
+    const otherLot = await slug(wld.substitute(ctxOf(to), lot7.records[0]!.id, { tag: 'A1-1002-W01', reason: 'Radiography access blocked by scaffold' }));
+    const sub = await wld.substitute(ctxOf(to), lot7.records[0]!.id, { tag: spare, reason: 'Radiography access blocked by scaffold' });
+    lot7 = await lotOf();
+    const [n1, n2] = lot7.records;
+    await wld.recordNdt(ctxOf(admin), n1!.id, { result: 'accept', reportRef: 'RT-001' });
+    const rej = await wld.recordNdt(ctxOf(admin), n2!.id, { result: 'reject', reportRef: 'RT-002' });
+    const againN = await slug(wld.recordNdt(ctxOf(admin), n2!.id, { result: 'accept', reportRef: 'RT-002b' }));
+    lot7 = await lotOf();
+    const tracer = lot7.records.find((r) => r.reason === 'tracer')!;
+    const esc = await wld.recordNdt(ctxOf(admin), tracer.id, { result: 'reject', reportRef: 'RT-003' });
+    const w2id = wl3.find((x) => x.tag === n2!.tag)!.id;
+    const rep = await wld.repairDone(ctxOf(admin), w2id);
+    const repTwice = await slug(wld.repairDone(ctxOf(admin), w2id));
+    await wld.recordNdt(ctxOf(admin), rep.id, { result: 'accept', reportRef: 'RT-002-R1' });
+    const after2 = (await wld.welds(ctxOf(to), pA, w7)).items.find((x) => x.tag === n2!.tag)!;
+    const view = await wld.ndt(ctxOf(to), pA, w7);
+    const rr = view.repair.find((x) => x.stamp === 'W-07')!;
+    record('work fronts (WF-4b, 4, 7.2, 7.3, E19, E20): 24 butt welds of W-07 at 10 % give 3 chosen; a substitution needs a reason and a weld of the same lot; a reject sends the weld to repair and calls 2 tracers by itself, its result cannot be changed; a rejected tracer calls the other 19 welds of the lot; the repair is re-examined (R1) and the weld is welded again; W-07 repairs 2 of 3 (66.67 %, above 5 %)',
+      sel1.added.filter((x) => x.lot === 'A1|W-07|BW').length === 3 && shortWhy === 'required' && otherLot === 'not-in-lot' && sub.tag === spare && lot7.records.some((r) => r.replacedFrom && r.tag === spare)
+        && rej.added.map((x) => x.reason).join() === 'tracer,tracer' && rej.added.every((x) => x.for === n2!.tag) && againN === 'ndt-done'
+        && esc.added.length === 19 && esc.added.every((x) => x.reason === 'full') && rep.repair === 1 && repTwice === 'ndt-pending' && after2.state === 'welded'
+        && rr.tested === 3 && rr.rejected === 2 && rr.rate === 66.67 && rr.warn,
+      JSON.stringify({ sel1: sel1.added.length, shortWhy, otherLot, sub, rej: rej.added, againN, esc: esc.added.length, rep, repTwice, after2: after2.state, rr }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

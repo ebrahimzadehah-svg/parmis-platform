@@ -24,7 +24,7 @@ function fresh() {
       { id: 'wp-2', projectId: P1, code: 'WF-0002', title: 'سینی‌کشی ردیف ۳', discipline: 'electrical', crewId: 'cr-1', weekStart: today(), status: 'released', suspended: false, suspendedReason: null, atRisk: false, estMh: 60, rev: 2, version: 3, riskRequestedBy: null, riskReason: null, cells: [cell('T3')] },
     ],
     /* WF-1c (§9.7): five packages released for the week before last; four closed complete in it, one with "materials" */
-    norms: [], cables: [], revisions: [], cutPlans: [], cutDone: [], cableSettings: null, cableDone: {}, cableTests: {}, pipe: { classes: [], lines: [], welders: [], welds: [], revisions: [], settings: { weldComponentId: null, continuityMonths: 6 } },
+    norms: [], cables: [], revisions: [], cutPlans: [], cutDone: [], cableSettings: null, cableDone: {}, cableTests: {}, pipe: { classes: [], lines: [], welders: [], welds: [], revisions: [], settings: { weldComponentId: null, continuityMonths: 6 }, ndt: [] },
     past: ['a', 'b', 'c', 'd', 'e'].map((x, i) => ({ id: `wp-past-${x}`, weekStart: addDays(today(), -14), closedOn: addDays(today(), -12), complete: i < 4, missReason: i < 4 ? null : 'materials' })),
     constraints: [{ id: 'k-1', packageId: 'wp-1', kind: 'scaffold', title: 'داربست مسیر ۵', source: 'manual', mandatory: true, alwaysBlocking: false, state: 'manual-unconfirmed', evidence: null, validUntil: null, cells: [`${W1}|-|C7`, `${W1}|-|C15`], version: 1 }],
   };
@@ -41,6 +41,12 @@ const ACCEPTED = new Set(Array.from({ length: 10 }, (_, i) => `pt-tray|C${i + 1}
 const DOCS = [{ number: 'E-2104', title: 'Cable schedule unit 100', usable: true, reason: null }, { number: 'E-2105', title: 'Tray layout unit 100', usable: false, reason: 'awaiting-client' }];
 /* WF-4a: the last weld of each welder per process, from the recorded welds only */
 const lastWelds = () => { const out = {}; for (const w of S.pipe.welds) if (w.state === 'welded') for (const x of w.welders) { const m = (out[x.stamp] ??= {}); if (!m[x.process] || m[x.process] < w.weldedOn) m[x.process] = w.weldedOn; } return out; };
+/* WF-4b: the lots (class, root welder, kind) of the recorded welds, and the picks the rules call for */
+const pipeLots = () => { const out = new Map(); for (const w of S.pipe.welds.filter((x) => x.active && x.state !== 'planned')) { const c = S.pipe.classes.find((k) => k.code === S.pipe.lines.find((l) => l.line === w.line)?.classCode); const st = w.welders[0]?.stamp; if (!c || !st) continue;
+  const kind = w.type === 'BW' ? 'BW' : 'OT'; const lot = `${c.code}|${st}|${kind}`; const x = out.get(lot) ?? { lot, cls: c.code, stamp: st, kind, pct: (kind === 'BW' ? c.ndtBw : c.ndtOther) ?? 0, tags: [] }; x.tags.push(w.tag); out.set(lot, x); } return out; };
+const ndtPick = (only) => { const added = []; for (const l of pipeLots().values()) { if (only && l.lot !== only) continue;
+  const sel = dom.ndtSelect(l.lot, l.pct, l.tags, S.pipe.ndt.filter((r) => r.lot === l.lot && r.reason !== 'repair').map((r) => ({ tag: r.tag, reason: r.reason, for: r.for, result: r.result })));
+  for (const p of sel.picks) { S.pipe.ndt.push({ id: nid('nd'), tag: p.tag, lot: l.lot, reason: p.reason, for: p.for ?? null, result: null, reportRef: null, testedOn: null, replacedFrom: null, replaceReason: null }); added.push({ ...p, lot: l.lot }); } } return added; };
 const capacity = (c) => dom.crewCapacity(c.members, c.weekHours, c.availability);
 const view = (p) => { const r = dom.packageReadiness(consOf(p).map(domC), p.weekStart ?? today(), today());
   const { cells, ...rest } = p; return { ...rest, cells: cells.length, ready: r.ready, openConstraints: r.blocking.length, lateConstraints: r.late.length }; };
@@ -177,6 +183,22 @@ export function workFrontsRoutes() {
       const bad = b.welders.map((x) => { const f = S.pipe.welders.find((y) => y.stamp === x.stamp); return dom.qualCheck(f ? { ...f, lastWeld: lw[f.stamp] ?? {} } : null, { process: x.process, material: w.material, size: w.size, on: today() }, S.pipe.settings.continuityMonths); }).filter(Boolean);
       if (bad.length) return problem(409, 'welder-not-qualified', bad.join());
       Object.assign(w, { state: 'welded', weldedOn: today(), welders: b.welders }); return [200, { on: today(), welders: b.welders }]; }],
+    /* WF-4b: NDT by lot with the real rules (ndtSelect, repairRate) */
+    ['GET', /^\/site\/projects\/[^/]+\/ndt\?/, () => { const ls = pipeLots();
+      return [200, { lots: [...ls.values()].map((l) => ({ ...l, eligible: l.tags.length, quota: l.pct > 0 && l.tags.length ? Math.max(1, Math.ceil(l.tags.length * l.pct / 100 - 1e-9)) : 0, records: S.pipe.ndt.filter((r) => r.lot === l.lot) })),
+        repair: dom.repairRate(S.pipe.ndt.filter((r) => r.result && r.reason !== 'repair').map((r) => ({ stamp: r.lot.split('|')[1], result: r.result })), 5), repairLimit: 5, rule: dom.DEFAULT_NDT_RULE, can: { plan: true, report: true } }]; }],
+    ['POST', /^\/site\/projects\/[^/]+\/ndt\/select$/, () => [200, { added: ndtPick() }]],
+    ['POST', /^\/site\/ndt\/[^/]+\/result$/, (u, raw) => { const b = body(raw); const r = S.pipe.ndt.find((x) => x.id === u.split('/')[3]); if (r.result) return problem(409, 'ndt-done', 'Done');
+      Object.assign(r, { result: b.result, reportRef: b.reportRef, testedOn: today() }); const w = S.pipe.welds.find((x) => x.tag === r.tag);
+      if (b.result === 'reject') { w.state = 'repair'; w.repairs = (w.repairs ?? 0) + 1; } else if (r.reason === 'repair') w.state = 'welded';
+      return [200, { result: b.result, added: b.result === 'reject' && r.reason !== 'repair' ? ndtPick(r.lot) : [] }]; }],
+    ['POST', /^\/site\/ndt\/[^/]+\/substitute$/, (u, raw) => { const b = body(raw); const r = S.pipe.ndt.find((x) => x.id === u.split('/')[3]);
+      if (r.result || r.reason !== 'random') return problem(409, 'not-substitutable', 'No'); const l = pipeLots().get(r.lot);
+      if (!l.tags.includes(b.tag) || S.pipe.ndt.some((x) => x.lot === r.lot && x.tag === b.tag)) return problem(409, 'not-in-lot', 'No');
+      Object.assign(r, { replacedFrom: r.tag, replaceReason: b.reason, tag: b.tag }); return [200, { tag: b.tag }]; }],
+    ['POST', /^\/site\/welds\/[^/]+\/repaired$/, (u) => { const w = S.pipe.welds.find((x) => x.id === u.split('/')[3]); if (w.state !== 'repair') return problem(409, 'not-in-repair', 'No');
+      if (S.pipe.ndt.some((x) => x.tag === w.tag && x.reason === 'repair' && !x.result)) return problem(409, 'ndt-pending', 'No');
+      const last = [...S.pipe.ndt].reverse().find((x) => x.tag === w.tag); const r = { id: nid('nd'), tag: w.tag, lot: last.lot, reason: 'repair', for: `R${w.repairs}`, result: null, reportRef: null, testedOn: null, replacedFrom: null, replaceReason: null }; S.pipe.ndt.push(r); return [200, { id: r.id, repair: w.repairs }]; }],
     /* WF-3e (§9.3): four packages of 4×16 need 4,450 m against 3,900 m free; drums of 1,000 m; the item's lead time 21 days */
     ['GET', /^\/site\/projects\/[^/]+\/cables\/shortage\?/, () => { const pks = [['WF-0011', 9, 1200], ['WF-0012', 16, 1100], ['WF-0013', 23, 1050], ['WF-0014', 30, 1100]].map(([code, d, length]) => ({ id: `pk-${code}`, code, start: addDays(today(), d), length }));
       const sh = dom.shortage(pks, 3900, 1000, 21, today());

@@ -51,7 +51,7 @@ export class WorkFrontsController {
   @Put('projects/:id/piping/lines') @Authenticated() @HttpCode(200)
   pipeLines(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ rows: z.array(z.strictObject({ line: z.string().trim().min(1).max(60), classCode: z.string().trim().min(1).max(20), system: text(60).nullable().optional() })).min(1).max(5000) }))) b: Parameters<WeldingService['saveLines']>[2]) { return this.weld.saveLines(ctx, id, b); }
   @Put('projects/:id/welds/settings') @Authenticated() @HttpCode(204)
-  async weldSettings(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ workItemId: uuid, weldComponentId: uuid.nullable(), continuityMonths: z.number().int().min(1).max(36) }))) b: Parameters<WeldingService['saveSettings']>[2]) { await this.weld.saveSettings(ctx, id, b); }
+  async weldSettings(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ workItemId: uuid, weldComponentId: uuid.nullable(), continuityMonths: z.number().int().min(1).max(36), ndtExtra: z.number().int().min(0).max(20).optional(), ndtEscalate: z.boolean().optional(), repairLimit: z.number().min(0).max(100).optional() }))) b: Parameters<WeldingService['saveSettings']>[2]) { await this.weld.saveSettings(ctx, id, b); }
   @Post('projects/:id/welds/import') @Authenticated() @HttpCode(201)
   importWelds(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ workItemId: uuid, docRef: text(120).nullable().optional(),
     rows: z.array(z.strictObject({ tag: z.string().trim().min(1).max(80), line: z.string().trim().min(1).max(60), spool: text(60).nullable().optional(), type: z.string().trim().min(1).max(4), size: z.number().min(0).max(200), schedule: text(20).nullable().optional(), material: z.string().trim().max(20), field: z.boolean().optional(), pwht: z.boolean().optional() })).min(1).max(20_000) }))) b: Parameters<WeldingService['importWelds']>[2]) { return this.weld.importWelds(ctx, id, b); }
@@ -63,6 +63,17 @@ export class WorkFrontsController {
   welderQual(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ id: uuid.nullable().optional(), process: z.string().trim().min(2).max(10), material: z.string().trim().min(1).max(20), sizeMin: z.number().min(0).max(200), sizeMax: z.number().min(0).max(200), testedOn: date, certRef: text(80).nullable().optional(), suspended: z.boolean().optional() }))) b: Parameters<WeldingService['saveQual']>[2]) { return this.weld.saveQual(ctx, id, b); }
   @Post('welds/:id/record') @Authenticated() @HttpCode(200)
   recordWeld(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ on: date.nullable().optional(), welders: z.array(z.strictObject({ stamp: z.string().trim().min(1).max(20), process: z.string().trim().min(2).max(10) })).min(1).max(4) }))) b: Parameters<WeldingService['recordWeld']>[2]) { return this.weld.recordWeld(ctx, id, b); }
+  /* WF-4b: NDT by lot: the picks, a result (a reject calls its follow-up by itself), a repair's re-examination, a substitution */
+  @Get('projects/:id/ndt') @Authenticated()
+  ndt(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Query(new ZodPipe(z.strictObject({ workItemId: uuid }))) q: { workItemId: string }) { return this.weld.ndt(ctx, id, q.workItemId); }
+  @Post('projects/:id/ndt/select') @Authenticated() @HttpCode(200)
+  ndtSelect(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ workItemId: uuid }))) b: { workItemId: string }) { return this.weld.select(ctx, id, b.workItemId); }
+  @Post('ndt/:id/result') @Authenticated() @HttpCode(200)
+  ndtResult(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ result: z.enum(['accept', 'reject']), reportRef: z.string().trim().min(2).max(80) }))) b: { result: 'accept' | 'reject'; reportRef: string }) { return this.weld.recordNdt(ctx, id, b); }
+  @Post('ndt/:id/substitute') @Authenticated() @HttpCode(200)
+  ndtSubstitute(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ tag: z.string().trim().min(1).max(80), reason: z.string().trim().min(10).max(300) }))) b: { tag: string; reason: string }) { return this.weld.substitute(ctx, id, b); }
+  @Post('welds/:id/repaired') @Authenticated() @HttpCode(200)
+  weldRepaired(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.weld.repairDone(ctx, id); }
   @Get('work-packages/:id/cut-plan') @Authenticated()
   proposePlan(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.cab.proposePlan(ctx, id); }
   @Get('work-packages/:id/cut-plans') @Authenticated()

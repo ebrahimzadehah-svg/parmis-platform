@@ -8,7 +8,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { checkWeldList, diameterInches, diffWelds, localDay, qualCheck, type WelderFacts, type WeldRow } from '@pax/domain';
+import { checkWeldList, diameterInches, diffWelds, localDay, ndtSelect, qualCheck, repairRate, type NdtRecord, type WelderFacts, type WeldRow } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -105,13 +105,13 @@ export class WeldingService {
     await this.audit.record(db, ctx, { action: 'site.pipe-lines.saved', objectModule: 'site', objectType: 'project', objectId: p.id, projectId: p.id, changes: { lines: b.rows.length } });
     return { lines: b.rows.length };
   }
-  async saveSettings(ctx: RequestContext, projectId: string, b: { workItemId: string; weldComponentId: string | null; continuityMonths: number }) {
+  async saveSettings(ctx: RequestContext, projectId: string, b: { workItemId: string; weldComponentId: string | null; continuityMonths: number; ndtExtra?: number; ndtEscalate?: boolean; repairLimit?: number }) {
     const { p } = await this.rightAt(ctx, projectId, 'plan');
     const me = this.me(ctx);
     const db = this.db(ctx);
     const m = await this.tagged(db, projectId, b.workItemId);
     if (b.weldComponentId && !m.components.some((c) => c.id === b.weldComponentId)) throw invalid('weldComponentId', 'unknown-component', 'Not a part of this work');
-    const vals = { weld_component_id: b.weldComponentId ? toBin(b.weldComponentId) : null, continuity_months: b.continuityMonths, updated_by: toBin(me) };
+    const vals = { weld_component_id: b.weldComponentId ? toBin(b.weldComponentId) : null, continuity_months: b.continuityMonths, ...(b.ndtExtra !== undefined ? { ndt_extra: b.ndtExtra } : {}), ...(b.ndtEscalate !== undefined ? { ndt_escalate: b.ndtEscalate } : {}), ...(b.repairLimit !== undefined ? { repair_limit: String(b.repairLimit) } : {}), updated_by: toBin(me) };
     const have = await db.selectFrom('site_weld_settings').select('id').where('project_id', '=', toBin(projectId)).where('work_item_id', '=', toBin(b.workItemId)).executeTakeFirst() as Row | undefined;
     const id = have ? fromBin(have.id) : uuidv7();
     if (have) await db.updateTable('site_weld_settings').set((eb) => ({ ...vals, version: eb('version', '+', 1) })).where('id', '=', have.id).execute();
@@ -120,7 +120,8 @@ export class WeldingService {
   }
   private async settingsOf(db: Kysely<any>, projectId: string, workItemId: string) {
     const r = await db.selectFrom('site_weld_settings').selectAll().where('project_id', '=', toBin(projectId)).where('work_item_id', '=', toBin(workItemId)).executeTakeFirst() as Row | undefined;
-    return { weldComponentId: r?.weld_component_id ? fromBin(r.weld_component_id) : null, continuityMonths: r ? Number(r.continuity_months) : 6 };
+    return { weldComponentId: r?.weld_component_id ? fromBin(r.weld_component_id) : null, continuityMonths: r ? Number(r.continuity_months) : 6,
+      ndt: { extra: r ? Number(r.ndt_extra) : 2, escalateAll: r ? Boolean(r.ndt_escalate) : true }, repairLimit: r ? n(r.repair_limit) : 5 };
   }
 
   /* ---------------------------------------------------------------- welders and their qualifications */
@@ -260,5 +261,130 @@ export class WeldingService {
     if (!lines.length) return [];
     const welds = await db.selectFrom('site_welds').select(['tag', 'state']).where('tag_id', 'in', lines.map((l) => l.tag_id)).execute() as Row[];
     return welds.filter((x) => x.state === 'planned').map((x) => ({ path: `welds.${x.tag as string}`, code: 'weld-not-recorded' }));
+  }
+
+  /* ---------------------------------------------------------------- §4 NDT (WF-4b, E19, E20) */
+  /* the lots of a work: the welds recorded, by class, root welder and kind (butt welds, others), with the class's share */
+  private async lots(db: Kysely<any>, projectId: string, workItemId: string) {
+    const welds = await db.selectFrom('site_welds').selectAll().where('project_id', '=', toBin(projectId)).where('work_item_id', '=', toBin(workItemId)).where('active', '=', true).where('state', '!=', 'planned').execute() as Row[];
+    const classes = await db.selectFrom('site_pipe_lines as l').innerJoin('site_pipe_classes as c', 'c.id', 'l.class_id').select(['l.line', 'c.code', 'c.ndt_bw', 'c.ndt_other', 'c.ndt_method']).where('l.project_id', '=', toBin(projectId)).execute() as Row[];
+    const byLine = new Map(classes.map((c) => [c.line as string, c]));
+    const lots = new Map<string, { lot: string; cls: string; stamp: string; kind: 'BW' | 'OT'; pct: number; method: string | null; welds: Row[] }>();
+    for (const w of welds) {
+      const c = byLine.get(w.line as string);
+      const stamp = json<{ stamp: string }[]>(w.welders, [])[0]?.stamp;
+      if (!c || !stamp) continue;
+      const kind = w.weld_type === 'BW' ? 'BW' as const : 'OT' as const;
+      const lot = `${c.code as string}|${stamp}|${kind}`;
+      const x = lots.get(lot) ?? { lot, cls: c.code as string, stamp, kind, pct: n(kind === 'BW' ? c.ndt_bw : c.ndt_other), method: (c.ndt_method ?? null) as string | null, welds: [] };
+      x.welds.push(w); lots.set(lot, x);
+    }
+    return lots;
+  }
+  private async records(db: Kysely<any>, projectId: string, lots: string[]) {
+    if (!lots.length) return [] as Row[];
+    return db.selectFrom('site_ndt').selectAll().where('project_id', '=', toBin(projectId)).where('lot', 'in', lots).orderBy('created_at').execute() as Promise<Row[]>;
+  }
+  /* choose what the rules call for in each lot (random share, tracers, the whole lot) and keep it; returns what was added */
+  private async selectIn(db: Kysely<any>, projectId: string, workItemId: string, me: string, only?: string) {
+    const st = await this.settingsOf(db, projectId, workItemId);
+    const lots = await this.lots(db, projectId, workItemId);
+    const recs = await this.records(db, projectId, [...lots.keys()]);
+    const added: { tag: string; reason: string; for?: string; lot: string }[] = [];
+    for (const l of lots.values()) {
+      if (only && l.lot !== only) continue;
+      const mine: NdtRecord[] = recs.filter((r) => r.lot === l.lot && r.reason !== 'repair').map((r) => ({ tag: r.tag as string, reason: r.reason as NdtRecord['reason'], for: (r.for_tag ?? null) as string | null, result: (r.result ?? null) as NdtRecord['result'] }));
+      const sel = ndtSelect(l.lot, l.pct, l.welds.map((w) => w.tag as string), mine, st.ndt);
+      for (const p of sel.picks) {
+        const w = l.welds.find((x) => x.tag === p.tag)!;
+        await db.insertInto('site_ndt').values({ id: toBin(uuidv7()), project_id: toBin(projectId), weld_id: w.id, tag: p.tag, lot: l.lot, reason: p.reason, for_tag: p.for ?? null, method: l.method, result: null, created_by: toBin(me), updated_by: toBin(me) }).execute();
+        added.push({ ...p, lot: l.lot });
+      }
+    }
+    return added;
+  }
+  async ndt(ctx: RequestContext, projectId: string, workItemId: string) {
+    const { can } = await this.rightAt(ctx, projectId, 'view');
+    const db = this.db(ctx);
+    const st = await this.settingsOf(db, projectId, workItemId);
+    const lots = await this.lots(db, projectId, workItemId);
+    const recs = await this.records(db, projectId, [...lots.keys()]);
+    const results = recs.filter((r) => r.result && r.reason !== 'repair').map((r) => ({ stamp: String(r.lot).split('|')[1]!, result: r.result as 'accept' | 'reject' }));
+    return {
+      lots: [...lots.values()].sort((a, b) => a.lot.localeCompare(b.lot)).map((l) => ({ lot: l.lot, cls: l.cls, stamp: l.stamp, kind: l.kind, pct: l.pct, eligible: l.welds.length,
+        quota: l.pct > 0 && l.welds.length ? Math.max(1, Math.ceil(l.welds.length * l.pct / 100 - 1e-9)) : 0,
+        records: recs.filter((r) => r.lot === l.lot).map((r) => ({ id: fromBin(r.id), tag: r.tag as string, reason: r.reason as string, for: (r.for_tag ?? null) as string | null, result: (r.result ?? null) as string | null, reportRef: (r.report_ref ?? null) as string | null, testedOn: day(r.tested_on), replacedFrom: (r.replaced_from ?? null) as string | null, replaceReason: (r.replace_reason ?? null) as string | null })) })),
+      repair: repairRate(results, st.repairLimit), rule: st.ndt, repairLimit: st.repairLimit,
+      can: { plan: await can('plan'), report: await can('report') },
+    };
+  }
+  async select(ctx: RequestContext, projectId: string, workItemId: string) {
+    const { p } = await this.rightAt(ctx, projectId, 'plan');
+    const me = this.me(ctx);
+    const db = this.db(ctx);
+    const added = await db.transaction().execute((trx) => this.selectIn(trx, projectId, workItemId, me));
+    await this.audit.record(db, ctx, { action: 'site.ndt.selected', objectModule: 'site', objectType: 'work-item', objectId: workItemId, projectId: p.id, changes: { added: added.length, tags: added.map((x) => `${x.tag}:${x.reason}`).slice(0, 200) } });
+    return { added };
+  }
+  private async ndtRow(db: Kysely<any>, id: string) {
+    const r = await db.selectFrom('site_ndt as n').innerJoin('site_welds as w', 'w.id', 'n.weld_id').select(['n.id', 'n.project_id', 'n.lot', 'n.tag', 'n.reason', 'n.result', 'n.version', 'w.id as weld_id', 'w.work_item_id', 'w.state']).where('n.id', '=', toBin(id)).executeTakeFirst() as Row | undefined;
+    if (!r) throw new ProblemException(404, 'not-found', 'Not found');
+    return r;
+  }
+  /* a result (E20): a reject sends the weld to repair and calls, by itself, the tracers (or the whole lot) of the rule */
+  async recordNdt(ctx: RequestContext, ndtId: string, b: { result: 'accept' | 'reject'; reportRef: string }) {
+    const db = this.db(ctx);
+    const r = await this.ndtRow(db, ndtId);
+    const projectId = fromBin(r.project_id);
+    const { p, can } = await this.rightAt(ctx, projectId, 'view');
+    if (!(await can('report'))) throw denied('Needs site.report.create');
+    const me = this.me(ctx);
+    if (r.result) throw new ProblemException(409, 'ndt-done', 'This examination already has its result', {}, [{ path: 'result', message: 'ndt-done' }]);
+    if (r.reason === 'repair' ? false : r.state === 'repair') throw new ProblemException(409, 'ndt-done', 'This weld is under repair', {}, [{ path: 'result', message: 'repair' }]);
+    const today = await this.today(db, p.legalEntityId);
+    const out = await db.transaction().execute(async (trx) => {
+      await trx.updateTable('site_ndt').set((eb) => ({ result: b.result, report_ref: b.reportRef.trim(), tested_on: today, tested_by: toBin(me), updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+      if (b.result === 'reject') await trx.updateTable('site_welds').set((eb) => ({ state: 'repair', repairs: eb('repairs', '+', 1), updated_by: toBin(me) })).where('id', '=', r.weld_id).execute();
+      else if (r.reason === 'repair') await trx.updateTable('site_welds').set({ state: 'welded', updated_by: toBin(me) }).where('id', '=', r.weld_id).execute();
+      /* a rejected repair is repaired again; a reject of a chosen weld calls the follow-up of the rule */
+      const added = b.result === 'reject' && r.reason !== 'repair' ? await this.selectIn(trx, projectId, fromBin(r.work_item_id), me, r.lot as string) : [];
+      return { added };
+    });
+    await this.audit.record(db, ctx, { action: 'site.ndt.result', objectModule: 'site', objectType: 'weld', objectId: fromBin(r.weld_id), projectId: p.id, changes: { tag: r.tag, reason: r.reason, result: b.result, report: b.reportRef, added: out.added.map((x) => `${x.tag}:${x.reason}`) } });
+    return { result: b.result, added: out.added };
+  }
+  /* a repaired weld asks for its re-examination (the repair counts R1, R2 on the weld) */
+  async repairDone(ctx: RequestContext, weldId: string) {
+    const db = this.db(ctx);
+    const w = await db.selectFrom('site_welds').selectAll().where('id', '=', toBin(weldId)).executeTakeFirst() as Row | undefined;
+    if (!w) throw new ProblemException(404, 'not-found', 'Not found');
+    const { p, can } = await this.rightAt(ctx, fromBin(w.project_id), 'view');
+    if (!(await can('report'))) throw denied('Needs site.report.create');
+    const me = this.me(ctx);
+    if (w.state !== 'repair') throw new ProblemException(409, 'not-in-repair', 'This weld is not under repair', {}, [{ path: 'weld', message: 'not-in-repair' }]);
+    const open = await db.selectFrom('site_ndt').select('id').where('weld_id', '=', w.id).where('reason', '=', 'repair').where('result', 'is', null).executeTakeFirst();
+    if (open) throw new ProblemException(409, 'ndt-pending', 'The repair already waits for its examination', {}, [{ path: 'weld', message: 'ndt-pending' }]);
+    const last = await db.selectFrom('site_ndt').select(['lot', 'method']).where('weld_id', '=', w.id).orderBy('created_at', 'desc').executeTakeFirst() as Row | undefined;
+    const id = uuidv7();
+    await db.insertInto('site_ndt').values({ id: toBin(id), project_id: w.project_id, weld_id: w.id, tag: w.tag, lot: last?.lot ?? '-', reason: 'repair', for_tag: `R${Number(w.repairs)}`, method: last?.method ?? null, result: null, created_by: toBin(me), updated_by: toBin(me) }).execute();
+    await this.audit.record(db, ctx, { action: 'site.weld.repaired', objectModule: 'site', objectType: 'weld', objectId: weldId, projectId: p.id, changes: { tag: w.tag, repair: Number(w.repairs) } });
+    return { id, repair: Number(w.repairs) };
+  }
+  /* E19: a weld chosen at random is replaced only by another of the same lot not yet chosen, with the reason, kept */
+  async substitute(ctx: RequestContext, ndtId: string, b: { tag: string; reason: string }) {
+    const db = this.db(ctx);
+    const r = await this.ndtRow(db, ndtId);
+    const projectId = fromBin(r.project_id);
+    const { p } = await this.rightAt(ctx, projectId, 'plan');
+    const me = this.me(ctx);
+    if (r.result || r.reason !== 'random') throw new ProblemException(409, 'not-substitutable', 'Only a random choice not yet examined is replaced', {}, [{ path: 'ndt', message: 'not-substitutable' }]);
+    if (b.reason.trim().length < 10) throw invalid('reason', 'required', 'Say why (at least 10 characters)');
+    const lot = (await this.lots(db, projectId, fromBin(r.work_item_id))).get(r.lot as string);
+    const chosen = new Set((await this.records(db, projectId, [r.lot as string])).map((x) => x.tag as string));
+    const w = lot?.welds.find((x) => x.tag === b.tag.trim());
+    if (!w || chosen.has(w.tag as string)) throw new ProblemException(409, 'not-in-lot', 'Pick a weld of the same lot not yet chosen', {}, [{ path: 'tag', message: 'not-in-lot' }]);
+    await db.updateTable('site_ndt').set((eb) => ({ weld_id: w.id, tag: w.tag, replaced_from: r.tag, replace_reason: b.reason.trim(), updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
+    await this.audit.record(db, ctx, { action: 'site.ndt.substituted', objectModule: 'site', objectType: 'weld', objectId: fromBin(w.id), projectId: p.id, changes: { from: r.tag, to: w.tag, reason: b.reason.trim() } });
+    return { tag: w.tag as string };
   }
 }
