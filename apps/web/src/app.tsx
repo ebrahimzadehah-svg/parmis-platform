@@ -59,6 +59,7 @@ import { InventoryDocumentPage, InventoryPage, StockCardPage, WarehousePage } fr
 import { InventoryUnitPage } from './pages/inventory/units';
 import { CablesPage } from './pages/work-fronts/cables';
 import { PipingPage } from './pages/work-fronts/piping';
+import { SteelPage } from './pages/work-fronts/steel';
 import { OrderPage, ProcurementPage, RequisitionPage } from './pages/procurement/procurement';
 import { EquipmentPage, MachinePage } from './pages/equipment/equipment';
 import { WorkPackagePage } from './pages/work-fronts/work-fronts';
@@ -184,6 +185,7 @@ function Router() {
           /* inventory P0 (INVENTORY-PURCHASING.md): warehouses and items, a warehouse, the stock card, a stock document */
           case 'cables': return second ? <CablesPage key={second} projectId={second} /> : <NotFound />;
           case 'piping': return second ? <PipingPage key={second} projectId={second} /> : <NotFound />;
+          case 'steel': return second ? <SteelPage key={second} projectId={second} /> : <NotFound />;
           case 'inventory': {
             const rid = route.segments[2];
             if (second === 'w' && rid && route.segments[3] === 'card' && route.segments[4]) return <StockCardPage key={`${rid}:${route.segments[4]}`} warehouseId={rid} itemId={route.segments[4]} />;

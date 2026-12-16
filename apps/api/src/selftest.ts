@@ -6982,6 +6982,42 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
       mixed === 'mixed-pressure' && notReady === 'pack-not-ready' && !pk0.ready && pk0.gaps.length === 2 && pk0.gaps.every((g) => g.gap === 'not-welded') && pk1.ready && pk1.testBar === 15
         && low === 'low-pressure' && passed.state === 'passed' && twiceP === 'pack-tested',
       JSON.stringify({ mixed, notReady, pk0: pk0.gaps, pk1: { ready: pk1.ready, testBar: pk1.testBar }, low, passed, twiceP }));
+
+    /* WF-4d (WORK-FRONTS-WF4.md §10): plates and profiles. Stock: 6 m bars, 3 mm saw, 500 mm remnant; sheets 3000 × 1500
+       with no kerf. IPE200 S275: 2 × 2500, 3 × 1800, 2 × 900 → 3 bars, 91 mm waste, yield 67.78 %; PL10 S275: four
+       1500 × 1000 → 2 sheets (66.67 %). A mark twice is refused; who prepared the plan cannot approve it; a plan of an
+       older cut list is refused; prepared again, another person approves it */
+    const { SteelService } = await import('./modules/site/application/steel.service');
+    const stl = app.get(SteelService);
+    const w9 = uuidv7();
+    await site.saveItems(ctxOf(sm), pA, { items: [
+      { id: w1, number: 'C-100', title: 'Cable pulling, unit 100', unit: 'm', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w2, number: 'C-200', title: 'Cable pulling, unit 200', unit: 'm', quantity: null, activityId: aWork, weight: 1, unitId: null, active: true },
+      { id: w3, number: 'C-300', title: 'Cable pulling by tag', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w4, number: 'C-400', title: 'Tray and pulling by tag', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w5, number: 'C-500', title: 'Power cables', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w6, number: 'C-600', title: 'Feeder cables', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w7, number: 'P-100', title: 'Piping welds', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w8, number: 'P-200', title: 'Piping welds, area 2', unit: 'pc', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+      { id: w9, number: 'S-100', title: 'Steel structure', unit: 't', quantity: null, activityId: null, weight: 1, unitId: null, active: true },
+    ] } as never);
+    await stl.saveSettings(ctxOf(to), pA, { kerf: 3, minRemnant: 500, barLength: 6000, sheetW: 3000, sheetH: 1500, plateKerf: 0 });
+    const prof = (mark: string, length: number, qty: number) => ({ mark, kind: 'profile' as const, section: 'IPE200', grade: 'S275', length, qty });
+    const plate = { mark: 'P1', kind: 'plate' as const, section: 'PL10', grade: 'S275', w: 1500, h: 1000, qty: 4 };
+    const dupMark = await slug(stl.importParts(ctxOf(to), pA, { workItemId: w9, rows: [prof('A1', 2500, 2), prof('A1', 1800, 3)] }));
+    await stl.importParts(ctxOf(to), pA, { workItemId: w9, rows: [prof('A1', 2500, 2), prof('B1', 1800, 3), prof('C1', 900, 2), plate] });
+    const sv = await stl.view(ctxOf(to), pA, w9);
+    const gP = sv.proposal.groups.find((g) => g.kind === 'profile')!; const gL = sv.proposal.groups.find((g) => g.kind === 'plate')!;
+    const sp1 = await stl.savePlan(ctxOf(to), pA, w9);
+    const selfOk = await slug(stl.approvePlan(ctxOf(to), sp1.id, { expectedVersion: 1 }));
+    await stl.importParts(ctxOf(to), pA, { workItemId: w9, rows: [prof('A1', 2500, 2), prof('B1', 1800, 3), prof('C1', 900, 3), plate] });
+    const stale = await slug(stl.approvePlan(ctxOf(admin), sp1.id, { expectedVersion: 1 }));
+    const sp2 = await stl.savePlan(ctxOf(to), pA, w9);
+    const ap2 = await stl.approvePlan(ctxOf(admin), sp2.id, { expectedVersion: 1 });
+    record('work fronts (WF-4d, 10): a cut list with a mark twice is refused; IPE200 S275 (2 × 2500, 3 × 1800, 2 × 900) takes 3 bars of 6 m with 91 mm waste (67.78 %), PL10 S275 four 1500 × 1000 parts 2 sheets (66.67 %), and both are to buy; who prepared the plan cannot approve it; after the cut list changed the old plan is refused; prepared again, another person approves it',
+      dupMark === 'cut-list-errors' && gP.opened === 3 && 'waste' in gP && gP.waste === 91 && gP.yield === 67.78 && gL.opened === 2 && gL.yield === 66.67
+        && sv.proposal.buy.map((x) => `${x.key}:${x.count}`).join() === 'plate:PL10 S275:2,profile:IPE200 S275:3' && selfOk === 'permission-denied' && stale === 'stale-plan' && sp2.revision === 2 && ap2.state === 'approved',
+      JSON.stringify({ dupMark, gP: { opened: gP.opened, yield: gP.yield }, gL: { opened: gL.opened, yield: gL.yield }, buy: sv.proposal.buy, selfOk, stale, sp2, ap2 }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

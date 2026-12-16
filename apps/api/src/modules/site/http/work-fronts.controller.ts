@@ -8,6 +8,7 @@ import { Ctx } from '../../../kernel/request-context';
 import { ZodPipe } from '../../../kernel/validation';
 import { WorkFrontsService } from '../application/work-fronts.service';
 import { WeldingService } from '../application/welding.service';
+import { SteelService } from '../application/steel.service';
 import { CablesService } from '../application/cables.service';
 
 const uuid = z.string().uuid();
@@ -18,7 +19,7 @@ const kind = z.enum(['drawings', 'materials-list', 'materials', 'tools', 'scaffo
 
 @Controller('site')
 export class WorkFrontsController {
-  constructor(@Inject(WorkFrontsService) private readonly wf: WorkFrontsService, @Inject(CablesService) private readonly cab: CablesService, @Inject(WeldingService) private readonly weld: WeldingService) {}
+  constructor(@Inject(WorkFrontsService) private readonly wf: WorkFrontsService, @Inject(CablesService) private readonly cab: CablesService, @Inject(WeldingService) private readonly weld: WeldingService, @Inject(SteelService) private readonly steel: SteelService) {}
 
   @Get('projects/:id/work-fronts') @Authenticated()
   board(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Query(new ZodPipe(z.strictObject({ from: date, weeks: z.coerce.number().int().min(1).max(12).default(4) }))) q: { from: string; weeks: number }) { return this.wf.board(ctx, id, q); }
@@ -83,6 +84,17 @@ export class WorkFrontsController {
   packTest(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ bar: z.number().positive().max(10_000), minutes: z.number().int().min(1).max(10_000), gaugeRef: z.string().trim().min(2).max(80), calibRef: z.string().trim().min(2).max(80), passed: z.boolean() }))) b: Parameters<WeldingService['recordPackTest']>[2]) { return this.weld.recordPackTest(ctx, id, b); }
   @Post('welds/:id/pwht') @Authenticated() @HttpCode(200)
   weldPwht(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ chartRef: z.string().trim().min(2).max(80), holdC: z.number().min(100).max(1200) }))) b: { chartRef: string; holdC: number }) { return this.weld.recordPwht(ctx, id, b); }
+  /* WF-4d: plates and profiles: the cut list, the stock settings, the plan (prepared by one, approved by another) */
+  @Get('projects/:id/steel') @Authenticated()
+  steelView(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Query(new ZodPipe(z.strictObject({ workItemId: uuid }))) q: { workItemId: string }) { return this.steel.view(ctx, id, q.workItemId); }
+  @Put('projects/:id/steel/settings') @Authenticated() @HttpCode(204)
+  async steelSettings(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ kerf: z.number().min(0).max(50), minRemnant: z.number().min(0).max(20_000), barLength: z.number().positive().max(30_000), sheetW: z.number().positive().max(30_000), sheetH: z.number().positive().max(30_000), plateKerf: z.number().min(0).max(50) }))) b: Parameters<SteelService['saveSettings']>[2]) { await this.steel.saveSettings(ctx, id, b); }
+  @Post('projects/:id/steel/import') @Authenticated() @HttpCode(201)
+  steelImport(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ workItemId: uuid, rows: z.array(z.strictObject({ mark: z.string().trim().min(1).max(60), kind: z.enum(['profile', 'plate']), section: z.string().trim().max(40), grade: text(20).nullable().optional(), length: z.number().min(0).max(30_000).nullable().optional(), w: z.number().min(0).max(30_000).nullable().optional(), h: z.number().min(0).max(30_000).nullable().optional(), qty: z.number().int().min(0).max(10_000) })).min(1).max(5000) }))) b: Parameters<SteelService['importParts']>[2]) { return this.steel.importParts(ctx, id, b); }
+  @Post('projects/:id/steel/plans') @Authenticated() @HttpCode(201)
+  steelPlan(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ workItemId: uuid }))) b: { workItemId: string }) { return this.steel.savePlan(ctx, id, b.workItemId); }
+  @Post('steel-plans/:id/approve') @Authenticated() @HttpCode(200)
+  steelApprove(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ expectedVersion: version }))) b: { expectedVersion: number }) { return this.steel.approvePlan(ctx, id, b); }
   @Get('work-packages/:id/cut-plan') @Authenticated()
   proposePlan(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.cab.proposePlan(ctx, id); }
   @Get('work-packages/:id/cut-plans') @Authenticated()

@@ -24,7 +24,7 @@ function fresh() {
       { id: 'wp-2', projectId: P1, code: 'WF-0002', title: 'سینی‌کشی ردیف ۳', discipline: 'electrical', crewId: 'cr-1', weekStart: today(), status: 'released', suspended: false, suspendedReason: null, atRisk: false, estMh: 60, rev: 2, version: 3, riskRequestedBy: null, riskReason: null, cells: [cell('T3')] },
     ],
     /* WF-1c (§9.7): five packages released for the week before last; four closed complete in it, one with "materials" */
-    norms: [], cables: [], revisions: [], cutPlans: [], cutDone: [], cableSettings: null, cableDone: {}, cableTests: {}, pipe: { classes: [], lines: [], welders: [], welds: [], revisions: [], settings: { weldComponentId: null, continuityMonths: 6 }, ndt: [], packs: [] },
+    norms: [], cables: [], revisions: [], cutPlans: [], cutDone: [], cableSettings: null, cableDone: {}, cableTests: {}, pipe: { classes: [], lines: [], welders: [], welds: [], revisions: [], settings: { weldComponentId: null, continuityMonths: 6 }, ndt: [], packs: [] }, steel: { parts: [], rev: 0, settings: null, plans: [] },
     past: ['a', 'b', 'c', 'd', 'e'].map((x, i) => ({ id: `wp-past-${x}`, weekStart: addDays(today(), -14), closedOn: addDays(today(), -12), complete: i < 4, missReason: i < 4 ? null : 'materials' })),
     constraints: [{ id: 'k-1', packageId: 'wp-1', kind: 'scaffold', title: 'داربست مسیر ۵', source: 'manual', mandatory: true, alwaysBlocking: false, state: 'manual-unconfirmed', evidence: null, validUntil: null, cells: [`${W1}|-|C7`, `${W1}|-|C15`], version: 1 }],
   };
@@ -51,6 +51,13 @@ const ndtPick = (only) => { const added = []; for (const l of pipeLots().values(
 const packView = (p) => { const welds = S.pipe.welds.filter((w) => w.active && p.lines.includes(w.line)); const cls = p.lines.map((l) => S.pipe.classes.find((c) => c.code === S.pipe.lines.find((x) => x.line === l)?.classCode)).filter(Boolean);
   const rd = dom.packReadiness(welds.map((w) => ({ tag: w.tag, state: w.state, missing: [], ndtOpen: S.pipe.ndt.some((r) => r.tag === w.tag && !r.result), pwhtNeeded: !!w.pwht, pwhtDone: !!w.pwhtOn })), 0);
   return { id: p.id, code: p.code, lines: p.lines, state: p.state, welds: welds.length, ...rd, testBar: cls[0]?.testBar ?? null, holdMin: cls[0]?.holdMin ?? null, test: p.test }; };
+/* WF-4d: the plan of the current cut list by section and grade */
+const steelPlan = () => { const st = { kerf: 3, minRemnant: 500, barLength: 12000, sheetW: 6000, sheetH: 2000, plateKerf: 4, set: false, ...(S.steel.settings ? { ...S.steel.settings, set: true } : {}) };
+  const groups = new Map(); for (const r of S.steel.parts) { const k = `${r.kind}|${r.section}${r.grade ? ` ${r.grade}` : ''}`; groups.set(k, [...(groups.get(k) ?? []), r]); }
+  const out = [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([k, rs]) => { const [kind, key] = k.split('|'); const ex = rs.flatMap((r) => Array.from({ length: r.qty }, (_, i) => ({ r, mark: r.qty > 1 ? `${r.mark}#${i + 1}` : r.mark })));
+    return kind === 'profile' ? { kind, key, ...dom.planBars(ex.map((x) => ({ mark: x.mark, length: x.r.length })), [], st.barLength, { kerf: st.kerf, minRemnant: st.minRemnant }) }
+      : { kind, key, ...dom.planPlates(ex.map((x) => ({ mark: x.mark, w: x.r.w, h: x.r.h })), [], { w: st.sheetW, h: st.sheetH }, st.plateKerf) }; });
+  return { groups: out, buy: dom.stockToBuy(out.map((g) => ({ key: `${g.kind}:${g.key}`, opened: g.opened }))), settings: st }; };
 const capacity = (c) => dom.crewCapacity(c.members, c.weekHours, c.availability);
 const view = (p) => { const r = dom.packageReadiness(consOf(p).map(domC), p.weekStart ?? today(), today());
   const { cells, ...rest } = p; return { ...rest, cells: cells.length, ready: r.ready, openConstraints: r.blocking.length, lateConstraints: r.late.length }; };
@@ -213,6 +220,16 @@ export function workFrontsRoutes() {
       const pv = dom.pressureVerdict({ testBar: v.testBar, holdMin: v.holdMin }, { bar: b.bar, minutes: b.minutes }); if (pv) return problem(409, pv, pv);
       p.state = b.passed ? 'passed' : 'failed'; p.test = { bar: b.bar, minutes: b.minutes, on: today() }; return [200, { state: p.state, ncr: null }]; }],
     ['POST', /^\/site\/welds\/[^/]+\/pwht$/, (u) => { const w = S.pipe.welds.find((x) => x.id === u.split('/')[3]); if (!w.pwht) return problem(409, 'pwht-not-needed', 'No'); if (w.state !== 'welded') return problem(409, 'not-welded', 'No'); w.pwhtOn = today(); return [200, { on: today() }]; }],
+    /* WF-4d: plates and profiles with the real rules (planBars, planPlates, stockToBuy) */
+    ['GET', /^\/site\/projects\/[^/]+\/steel\?/, () => [200, { parts: S.steel.parts, proposal: steelPlan(), plans: S.steel.plans, can: { plan: true }, me: me() }]],
+    ['PUT', /^\/site\/projects\/[^/]+\/steel\/settings$/, (u, raw) => { S.steel.settings = body(raw); return [204, null]; }],
+    ['POST', /^\/site\/projects\/[^/]+\/steel\/import$/, (u, raw) => { const b = body(raw); const seen = new Set(); const errors = [];
+      b.rows.forEach((r, i) => { if (seen.has(r.mark)) errors.push({ path: `row.${i + 2}.mark`, message: `${r.mark}:duplicate` }); seen.add(r.mark); });
+      if (errors.length) return [422, { type: 'https://pax/problems/cut-list-errors', title: 'Cut list', status: 422, slug: 'cut-list-errors', errors }];
+      S.steel.rev += 1; S.steel.parts = b.rows.map((r) => ({ ...r, section: r.section.toUpperCase(), grade: r.grade ? r.grade.toUpperCase() : null, length: r.length ?? null, w: r.w ?? null, h: r.h ?? null })); return [201, { revision: S.steel.rev, parts: b.rows.length }]; }],
+    ['POST', /^\/site\/projects\/[^/]+\/steel\/plans$/, () => { const p = { id: nid('sp'), revision: S.steel.plans.length + 1, partsRevision: S.steel.rev, state: 'draft', preparedBy: me(), approvedBy: null, version: 1 }; S.steel.plans.unshift(p); return [201, { id: p.id, revision: p.revision }]; }],
+    ['POST', /^\/site\/steel-plans\/[^/]+\/approve$/, (u) => { const p = S.steel.plans.find((x) => x.id === u.split('/')[3]); if (p.preparedBy === me()) return problem(403, 'permission-denied', 'Other person');
+      if (p.partsRevision !== S.steel.rev) return problem(409, 'stale-plan', 'Stale'); p.state = 'approved'; p.version += 1; return [200, { state: 'approved' }]; }],
     /* WF-3e (§9.3): four packages of 4×16 need 4,450 m against 3,900 m free; drums of 1,000 m; the item's lead time 21 days */
     ['GET', /^\/site\/projects\/[^/]+\/cables\/shortage\?/, () => { const pks = [['WF-0011', 9, 1200], ['WF-0012', 16, 1100], ['WF-0013', 23, 1050], ['WF-0014', 30, 1100]].map(([code, d, length]) => ({ id: `pk-${code}`, code, start: addDays(today(), d), length }));
       const sh = dom.shortage(pks, 3900, 1000, 21, today());
