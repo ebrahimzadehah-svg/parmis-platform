@@ -55,9 +55,13 @@ const packView = (p) => { const welds = S.pipe.welds.filter((w) => w.active && p
 const steelPlan = () => { const st = { kerf: 3, minRemnant: 500, barLength: 12000, sheetW: 6000, sheetH: 2000, plateKerf: 4, set: false, ...(S.steel.settings ? { ...S.steel.settings, set: true } : {}) };
   const groups = new Map(); for (const r of S.steel.parts) { const k = `${r.kind}|${r.section}${r.grade ? ` ${r.grade}` : ''}`; groups.set(k, [...(groups.get(k) ?? []), r]); }
   const out = [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([k, rs]) => { const [kind, key] = k.split('|'); const ex = rs.flatMap((r) => Array.from({ length: r.qty }, (_, i) => ({ r, mark: r.qty > 1 ? `${r.mark}#${i + 1}` : r.mark })));
-    return kind === 'profile' ? { kind, key, ...dom.planBars(ex.map((x) => ({ mark: x.mark, length: x.r.length })), [], st.barLength, { kerf: st.kerf, minRemnant: st.minRemnant }) }
-      : { kind, key, ...dom.planPlates(ex.map((x) => ({ mark: x.mark, w: x.r.w, h: x.r.h })), [], { w: st.sheetW, h: st.sheetH }, st.plateKerf) }; });
-  return { groups: out, buy: dom.stockToBuy(out.map((g) => ({ key: `${g.kind}:${g.key}`, opened: g.opened }))), settings: st }; };
+    /* RD-1: the weight from the shared reference, as the service does */
+    if (kind === 'profile') { const plan = dom.planBars(ex.map((x) => ({ mark: x.mark, length: x.r.length })), [], st.barLength, { kerf: st.kerf, minRemnant: st.minRemnant }); const c = dom.parseDesignation(rs[0].section); const per = c.length === 1 ? dom.kgPerMetre(c[0].subject) : null;
+      const net = rs.reduce((t, r) => t + r.length * r.qty, 0) / 1000; return { kind, key, ...plan, weight: { perUnit: per, label: c[0]?.label ?? null, issue: per ? null : c.length ? 'ambiguous' : 'unknown', candidates: c.length > 1 ? c.map((x) => x.label) : [], kgNet: per ? Math.round(net * Number(per) * 10) / 10 : null, kgBuy: per ? Math.round(plan.opened * st.barLength / 1000 * Number(per) * 10) / 10 : null } }; }
+    const plan = dom.planPlates(ex.map((x) => ({ mark: x.mark, w: x.r.w, h: x.r.h })), [], { w: st.sheetW, h: st.sheetH }, st.plateKerf); const m = /^(?:PL|ورق)\s*-?\s*(\d+(?:\.\d+)?)/i.exec(rs[0].section); const per = m ? dom.kgPerSquareMetre({ kind: 'plate', t: Number(m[1]) }) : null;
+    const net = rs.reduce((t, r) => t + r.w * r.h / 1e6 * r.qty, 0); return { kind, key, ...plan, weight: { perUnit: per, label: m ? `PL ${m[1]}` : null, issue: per ? null : 'unknown', candidates: [], kgNet: per ? Math.round(net * Number(per) * 10) / 10 : null, kgBuy: per ? Math.round(plan.opened * st.sheetW * st.sheetH / 1e6 * Number(per) * 10) / 10 : null } }; });
+  const kgBuy = out.every((g) => g.weight.kgBuy !== null) ? Math.round(out.reduce((t, g) => t + g.weight.kgBuy, 0) * 10) / 10 : null;
+  return { groups: out, buy: dom.stockToBuy(out.map((g) => ({ key: `${g.kind}:${g.key}`, opened: g.opened }))), kgBuy, settings: st }; };
 const capacity = (c) => dom.crewCapacity(c.members, c.weekHours, c.availability);
 const view = (p) => { const r = dom.packageReadiness(consOf(p).map(domC), p.weekStart ?? today(), today());
   const { cells, ...rest } = p; return { ...rest, cells: cells.length, ready: r.ready, openConstraints: r.blocking.length, lateConstraints: r.late.length }; };

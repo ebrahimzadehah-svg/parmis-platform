@@ -7014,10 +7014,10 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
     const stale = await slug(stl.approvePlan(ctxOf(admin), sp1.id, { expectedVersion: 1 }));
     const sp2 = await stl.savePlan(ctxOf(to), pA, w9);
     const ap2 = await stl.approvePlan(ctxOf(admin), sp2.id, { expectedVersion: 1 });
-    record('work fronts (WF-4d, 10): a cut list with a mark twice is refused; IPE200 S275 (2 × 2500, 3 × 1800, 2 × 900) takes 3 bars of 6 m with 91 mm waste (67.78 %), PL10 S275 four 1500 × 1000 parts 2 sheets (66.67 %), and both are to buy; who prepared the plan cannot approve it; after the cut list changed the old plan is refused; prepared again, another person approves it',
+    record('work fronts (WF-4d, 10): a cut list with a mark twice is refused; IPE200 S275 (2 × 2500, 3 × 1800, 2 × 900) takes 3 bars of 6 m with 91 mm waste (67.78 %), PL10 S275 four 1500 × 1000 parts 2 sheets (66.67 %), and both are to buy; weights from the reference (RD-1): IPE200 22.36 kg/m, parts 272.8 kg, bars 402.5 kg; PL10 parts 471 kg, sheets 706.5 kg; 1,109 kg to buy; who prepared the plan cannot approve it; after the cut list changed the old plan is refused; prepared again, another person approves it',
       dupMark === 'cut-list-errors' && gP.opened === 3 && 'waste' in gP && gP.waste === 91 && gP.yield === 67.78 && gL.opened === 2 && gL.yield === 66.67
-        && sv.proposal.buy.map((x) => `${x.key}:${x.count}`).join() === 'plate:PL10 S275:2,profile:IPE200 S275:3' && selfOk === 'permission-denied' && stale === 'stale-plan' && sp2.revision === 2 && ap2.state === 'approved',
-      JSON.stringify({ dupMark, gP: { opened: gP.opened, yield: gP.yield }, gL: { opened: gL.opened, yield: gL.yield }, buy: sv.proposal.buy, selfOk, stale, sp2, ap2 }));
+        && sv.proposal.buy.map((x) => `${x.key}:${x.count}`).join() === 'plate:PL10 S275:2,profile:IPE200 S275:3' && gP.weight.perUnit === '22.360' && gP.weight.kgNet === 272.8 && gP.weight.kgBuy === 402.5 && gL.weight.kgNet === 471 && gL.weight.kgBuy === 706.5 && sv.proposal.kgBuy === 1109 && selfOk === 'permission-denied' && stale === 'stale-plan' && sp2.revision === 2 && ap2.state === 'approved',
+      JSON.stringify({ dupMark, gP: { opened: gP.opened, yield: gP.yield, w: gP.weight }, gL: { opened: gL.opened, yield: gL.yield, w: gL.weight }, kgBuy: sv.proposal.kgBuy, buy: sv.proposal.buy, selfOk, stale, sp2, ap2 }));
 
     /* WF-4e (WORK-FRONTS-WF4.md §11): the norm of C-300 shows what its closed package taught (one package: too few to
        propose a figure); the 3D viewer address must be https with {ref}; a tag not of the project is refused; K1's object

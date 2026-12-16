@@ -572,6 +572,11 @@ test('WF-4d (WORK-FRONTS-WF4.md §10): the stock is set (6 m bars, 3 mm saw, 500
   await expect(plan.locator('[data-group="IPE200 S275"]')).toContainText('91 mm waste');
   await expect(plan.locator('[data-group="PL10 S275"]')).toHaveAttribute('data-yield', '66.67');
   await expect(plan.locator('[data-steel-buy]')).toContainText('PL10 S275 × 2');
+  /* RD-1: weights from the shared reference: IPE200 22.36 kg/m, plates 78.5 kg/m² */
+  await expect(plan.locator('[data-group="IPE200 S275"] [data-weight]')).toHaveAttribute('data-weight', '272.8');
+  await expect(plan.locator('[data-group="IPE200 S275"] [data-weight]')).toContainText('IPE 200: 22.360 kg/m · parts 272.8 kg · to buy 402.5 kg');
+  await expect(plan.locator('[data-group="PL10 S275"] [data-weight]')).toHaveAttribute('data-weight', '471');
+  await expect(plan.locator('[data-kg-buy]')).toHaveAttribute('data-kg-buy', '1109');
   await page.locator('[data-steel-save]').click();
   await expect(page.locator('[data-steel-approve]')).toBeDisabled();
   await paste.fill(list.replace('900\t2', '900\t3'));
@@ -588,6 +593,11 @@ test('WF-4d (WORK-FRONTS-WF4.md §10): the stock is set (6 m bars, 3 mm saw, 500
   await page.locator('[data-steel-approve]').click();
   await expect(page.getByText('Plan approved')).toBeVisible();
   await expect(plan.locator('[data-steel-approved]')).toContainText('plan 2 approved');
+  /* a section the reference does not know gets no weight, and the total to buy is not given */
+  await paste.fill(`${list}\nZ1\tXYZ123\tS275\t1000\t1`);
+  await page.locator('[data-steel-import-go]').click();
+  await expect(plan.locator('[data-group="XYZ123 S275"] [data-weight-issue]')).toHaveAttribute('data-weight-issue', 'unknown');
+  await expect(plan.locator('[data-kg-buy]')).toHaveCount(0);
 });
 
 test('WF-4e (WORK-FRONTS-WF4.md §11): the norm shows what the closed packages taught (one outlier set aside) and it is adopted; with two packages it teaches nothing yet; a 3D viewer address must be https with {ref}; a tag of the package then opens its object', async ({ page, request, baseURL }) => {

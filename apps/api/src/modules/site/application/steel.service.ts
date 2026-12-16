@@ -5,7 +5,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { planBars, planPlates, stockToBuy } from '@pax/domain';
+import { kgPerMetre, kgPerSquareMetre, parseDesignation, planBars, planPlates, stockToBuy, STEEL_SECTIONS_VERSION, type Subject } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -100,15 +100,21 @@ export class SteelService {
     for (const r of rows) groups.set(`${r.kind as string}|${key(r)}`, [...(groups.get(`${r.kind as string}|${key(r)}`) ?? []), r]);
     const out = [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([k, rs]) => {
       const [kind, label] = k.split('|') as ['profile' | 'plate', string];
+      const w = this.weightOf(kind, rs[0]!.section as string);
       const expand = <T>(f: (r: Row, i: number) => T) => rs.flatMap((r) => Array.from({ length: Number(r.qty) }, (_, i) => f(r, i)));
       if (kind === 'profile') {
         const plan = planBars(expand((r, i) => ({ mark: Number(r.qty) > 1 ? `${r.mark as string}#${i + 1}` : r.mark as string, length: n(r.length) })), [], st.barLength, { kerf: st.kerf, minRemnant: st.minRemnant });
-        return { kind, key: label, stock: st.barLength, ...plan };
+        const kgm = w.perUnit === null ? null : Number(w.perUnit);
+        const netM = rs.reduce((t, r) => t + n(r.length) * Number(r.qty), 0) / 1000;
+        return { kind, key: label, stock: st.barLength, ...plan, weight: { ...w, kgNet: kgm === null ? null : Math.round(netM * kgm * 10) / 10, kgBuy: kgm === null ? null : Math.round(plan.opened * (st.barLength / 1000) * kgm * 10) / 10 } };
       }
       const plan = planPlates(expand((r, i) => ({ mark: Number(r.qty) > 1 ? `${r.mark as string}#${i + 1}` : r.mark as string, w: n(r.w), h: n(r.h) })), [], { w: st.sheetW, h: st.sheetH }, st.plateKerf);
-      return { kind, key: label, stock: [st.sheetW, st.sheetH], ...plan };
+      const kgm2 = w.perUnit === null ? null : Number(w.perUnit);
+      const netM2 = rs.reduce((t, r) => t + (n(r.w) * n(r.h) / 1e6) * Number(r.qty), 0);
+      return { kind, key: label, stock: [st.sheetW, st.sheetH], ...plan, weight: { ...w, kgNet: kgm2 === null ? null : Math.round(netM2 * kgm2 * 10) / 10, kgBuy: kgm2 === null ? null : Math.round(plan.opened * (st.sheetW * st.sheetH / 1e6) * kgm2 * 10) / 10 } };
     });
-    return { groups: out, buy: stockToBuy(out.map((g) => ({ key: `${g.kind}:${g.key}`, opened: g.opened }))), settings: st, partsRevision: rows.length ? Number(rows[0]!.revision) : 0 };
+    const kgBuy = out.every((g) => g.weight.kgBuy !== null) ? Math.round(out.reduce((t, g) => t + (g.weight.kgBuy ?? 0), 0) * 10) / 10 : null;
+    return { groups: out, buy: stockToBuy(out.map((g) => ({ key: `${g.kind}:${g.key}`, opened: g.opened }))), kgBuy, sectionsVersion: STEEL_SECTIONS_VERSION, settings: st, partsRevision: rows.length ? Number(rows[0]!.revision) : 0 };
   }
   async view(ctx: RequestContext, projectId: string, workItemId: string) {
     const { can } = await this.rightAt(ctx, projectId, 'view');
@@ -152,5 +158,20 @@ export class SteelService {
     await db.updateTable('site_steel_plans').set({ state: 'superseded' }).where('project_id', '=', x.project_id).where('work_item_id', '=', x.work_item_id).where('state', '=', 'approved').where('id', '!=', x.id).execute();
     await this.audit.record(db, ctx, { action: 'site.steel.plan-approved', objectModule: 'site', objectType: 'steel-plan', objectId: planId, projectId: p.id, changes: { revision: Number(x.revision), buy: json(x.plan, { buy: [] }).buy } });
     return { state: 'approved' };
+  }
+
+  /* RD-1: the weight of a section from the shared reference (@pax/domain quantities): a profile by its market name, only
+     when the name means exactly one section (never a guess); a plate by its thickness ("PL10", "PL 10 mm", "ورق ۱۰") */
+  private weightOf(kind: 'profile' | 'plate', section: string): { perUnit: string | null; label: string | null; issue: 'unknown' | 'ambiguous' | null; candidates: string[] } {
+    if (kind === 'plate') {
+      const m = /^(?:PL|ورق)\s*-?\s*([0-9۰-۹]+(?:[.,٫][0-9۰-۹]+)?)\s*(?:MM)?$/i.exec(section.trim());
+      const t = m ? Number(m[1]!.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[,٫]/, '.')) : NaN;
+      if (!(t > 0)) return { perUnit: null, label: null, issue: 'unknown', candidates: [] };
+      const subject: Subject = { kind: 'plate', t };
+      return { perUnit: kgPerSquareMetre(subject), label: `PL ${t}`, issue: null, candidates: [] };
+    }
+    const c = parseDesignation(section).filter((x) => x.subject.kind !== 'plate');
+    if (c.length !== 1) return { perUnit: null, label: null, issue: c.length ? 'ambiguous' : 'unknown', candidates: c.map((x) => x.label) };
+    return { perUnit: kgPerMetre(c[0]!.subject), label: c[0]!.label, issue: null, candidates: [] };
   }
 }

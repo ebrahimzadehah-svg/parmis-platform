@@ -15,8 +15,8 @@ import { useSite } from '../site/site';
 
 interface Bar { id: string; length: number; pieces: string[]; left: number; usable: boolean; waste: number }
 interface SheetP { id: string; w: number; h: number; parts: { mark: string; x: number; y: number; w: number; h: number; rotated: boolean }[]; used: number }
-interface Group { kind: 'profile' | 'plate'; key: string; opened: number; unplaced: string[]; yield: number; bars?: Bar[]; sheets?: SheetP[]; waste?: number }
-interface Steel { parts: { mark: string; kind: string; section: string; grade: string | null; length: number | null; w: number | null; h: number | null; qty: number }[]; proposal: { groups: Group[]; buy: { key: string; count: number }[]; settings: { kerf: number; minRemnant: number; barLength: number; sheetW: number; sheetH: number; plateKerf: number; set: boolean } }; plans: { id: string; revision: number; state: string; preparedBy: string; version: number }[]; can: { plan: boolean }; me: string | null }
+interface Group { kind: 'profile' | 'plate'; key: string; opened: number; unplaced: string[]; yield: number; bars?: Bar[]; sheets?: SheetP[]; waste?: number; weight?: { perUnit: string | null; label: string | null; issue: 'unknown' | 'ambiguous' | null; candidates: string[]; kgNet: number | null; kgBuy: number | null } }
+interface Steel { parts: { mark: string; kind: string; section: string; grade: string | null; length: number | null; w: number | null; h: number | null; qty: number }[]; proposal: { groups: Group[]; buy: { key: string; count: number }[]; kgBuy?: number | null; settings: { kerf: number; minRemnant: number; barLength: number; sheetW: number; sheetH: number; plateKerf: number; set: boolean } }; plans: { id: string; revision: number; state: string; preparedBy: string; version: number }[]; can: { plan: boolean }; me: string | null }
 
 const num = (v: string) => Number(v.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/٫/g, '.').replace(/[,٬\s]/g, ''));
 /* a pasted row: mark, section, grade, length or W×H (mm), quantity (tab or comma; a header row is skipped) */
@@ -67,10 +67,13 @@ export function SteelPage({ projectId }: { projectId: string }) {
               </div> : undefined}>
                 <div className="grid gap-4" data-steel-plan>
                   {c.plans.find((x) => x.state === 'approved') && <p className="text-xs text-success" data-steel-approved>{fill(W.approvedRev, { n: fmt.num(c.plans.find((x) => x.state === 'approved')!.revision) })}</p>}
-                  {c.proposal.buy.length > 0 && <p className="text-sm" data-steel-buy>{SW.buy}: {c.proposal.buy.map((b) => `${b.key.split(':')[1]} × ${fmt.num(b.count)}`).join('، ')}</p>}
+                  {c.proposal.buy.length > 0 && <p className="text-sm" data-steel-buy>{SW.buy}: {c.proposal.buy.map((b) => `${b.key.split(':')[1]} × ${fmt.num(b.count)}`).join('، ')}{c.proposal.kgBuy !== null && c.proposal.kgBuy !== undefined ? <span data-kg-buy={c.proposal.kgBuy}> · {fill(SW.kgTotal, { n: fmt.qty(c.proposal.kgBuy) })}</span> : null}</p>}
                   {c.proposal.groups.map((g) => (
                     <div key={`${g.kind}-${g.key}`} className="grid gap-1" data-group={g.key} data-yield={g.yield}>
                       <p className="text-sm font-medium"><bdi dir="ltr">{g.key}</bdi> · {fill(g.kind === 'profile' ? SW.barsLine : SW.sheetsLine, { n: fmt.num(g.opened), y: fmt.qty(g.yield) })}{g.kind === 'profile' && g.waste !== undefined ? ` · ${fill(SW.wasteMm, { n: fmt.qty(g.waste) })}` : ''}</p>
+                      {g.weight && (g.weight.perUnit !== null
+                        ? <p className="text-xs text-fg-2" data-weight={g.weight.kgNet ?? ''}>{fill(g.kind === 'profile' ? SW.weightLineM : SW.weightLineM2, { s: g.weight.label ?? g.key, u: g.weight.perUnit, n: fmt.qty(g.weight.kgNet ?? 0), b: fmt.qty(g.weight.kgBuy ?? 0) })}</p>
+                        : <p className="text-xs text-warning" data-weight-issue={g.weight.issue ?? ''}>{g.weight.issue === 'ambiguous' ? fill(SW.weightAmbiguous, { c: g.weight.candidates.join('، ') }) : SW.weightUnknown}</p>)}
                       {g.bars?.map((b) => (
                         <div key={b.id} className="flex h-5 overflow-hidden rounded-md border border-line bg-surface-2" role="img" aria-label={`${b.id}: ${b.pieces.join(', ')}`} data-bar={b.id}>
                           {b.pieces.map((p, i) => <span key={p} className={cn('flex items-center justify-center border-e border-surface text-[10px]', i % 2 ? 'bg-accent/30' : 'bg-accent/50')} style={{ flex: 1 }} dir="ltr">{p}</span>)}
