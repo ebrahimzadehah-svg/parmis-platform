@@ -51,3 +51,47 @@ describe('pipe welding WF-4a (WORK-FRONTS-WF4.md §2, §3, §7.1, §7.5; E16-E18
     expect(diameterInches([])).toEqual({ total: 0, done: 0, percent: 0 });
   });
 });
+
+describe('NDT selection WF-4b (WORK-FRONTS-WF4.md §4, §7.2, §7.3; E19, E20)', async () => {
+  const { ndtSelect, ndtOrder, repairRate } = await import('../src/pipe-welding');
+  const lot = 'A1|W-07|BW';
+  const welds = (n: number) => Array.from({ length: n }, (_, i) => `W-07-${String(i + 1).padStart(2, '0')}`);
+  it('§7.2 / E19: 23 welds at 10 % → 3 picked, always the same three; up to 30 none more; the 31st adds one', () => {
+    const a = ndtSelect(lot, 10, welds(23), []);
+    expect(a.quota).toBe(3);
+    expect(a.picks.every((p) => p.reason === 'random')).toBe(true);
+    expect(ndtSelect(lot, 10, [...welds(23)].reverse(), []).picks).toEqual(a.picks);
+    const rec = a.picks.map((p) => ({ tag: p.tag, reason: 'random' as const, result: null }));
+    expect(ndtSelect(lot, 10, welds(30), rec).picks).toEqual([]);
+    const b = ndtSelect(lot, 10, welds(31), rec);
+    expect(b.quota).toBe(4);
+    expect(b.picks).toHaveLength(1);
+    expect(rec.map((r) => r.tag)).not.toContain(b.picks[0]!.tag);
+    /* another lot orders the same tags differently */
+    expect(ndtOrder('A1|W-12|BW', welds(23))).not.toEqual(ndtOrder(lot, welds(23)));
+  });
+  it('at least one weld per lot; no share, none; 100 % takes all', () => {
+    expect(ndtSelect(lot, 5, welds(3), []).quota).toBe(1);
+    expect(ndtSelect(lot, 0, welds(10), []).picks).toEqual([]);
+    expect(ndtSelect(lot, 100, welds(4), []).picks).toHaveLength(4);
+    expect(ndtSelect(lot, 10, [], []).quota).toBe(0);
+  });
+  it('§7.3 / E20: a rejected random weld calls two tracers of the same lot; a rejected tracer calls the whole lot', () => {
+    const first = ndtSelect(lot, 10, welds(23), []).picks.map((p) => ({ tag: p.tag, reason: 'random' as const, result: 'accept' as 'accept' | 'reject' }));
+    first[1]!.result = 'reject';
+    const t = ndtSelect(lot, 10, welds(23), first);
+    expect(t.picks.map((p) => p.reason)).toEqual(['tracer', 'tracer']);
+    expect(t.picks.every((p) => p.for === first[1]!.tag)).toBe(true);
+    const withTracers = [...first, ...t.picks.map((p, i) => ({ tag: p.tag, reason: 'tracer' as const, for: p.for, result: (i === 0 ? 'accept' : 'reject') as 'accept' | 'reject' }))];
+    expect(ndtSelect(lot, 10, welds(23), [...first, ...t.picks.map((p) => ({ tag: p.tag, reason: 'tracer' as const, for: p.for, result: null }))]).picks).toEqual([]);
+    const all = ndtSelect(lot, 10, welds(23), withTracers);
+    expect(all.escalated).toBe(true);
+    expect(all.picks).toHaveLength(23 - 5);
+    expect(all.picks.every((p) => p.reason === 'full')).toBe(true);
+    expect(ndtSelect(lot, 10, welds(23), withTracers, { extra: 2, escalateAll: false }).picks).toEqual([]);
+  });
+  it('§7.3: repair rate by count; 1 of 3 is 33.33 %, above 5 % warns', () => {
+    expect(repairRate([{ stamp: 'W-07', result: 'accept' }, { stamp: 'W-07', result: 'reject' }, { stamp: 'W-07', result: 'accept' }, { stamp: 'W-12', result: 'accept' }], 5))
+      .toEqual([{ stamp: 'W-07', tested: 3, rejected: 1, rate: 33.33, warn: true }, { stamp: 'W-12', tested: 1, rejected: 0, rate: 0, warn: false }]);
+  });
+});

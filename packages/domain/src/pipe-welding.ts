@@ -77,3 +77,45 @@ export function qualCheck(w: WelderFacts | null, weld: { process: string; materi
   const ok = live.some((q) => { const last = [q.testedOn, w.lastWeld[weld.process] ?? ''].sort().pop()!; return addMonths(last, continuityMonths) >= weld.on; });
   return ok ? null : 'continuity';
 }
+
+/* ---------------------------------------------------------------- §4 NDT: selection and follow-up (WF-4b) */
+/** the share examined and what follows a reject: project data (defaults: two more welds of the same lot per reject, then
+    the whole lot when one of those is rejected too) */
+export interface NdtRule { extra: number; escalateAll: boolean }
+export const DEFAULT_NDT_RULE: NdtRule = { extra: 2, escalateAll: true };
+export type NdtReason = 'random' | 'tracer' | 'full';
+export interface NdtRecord { tag: string; reason: NdtReason; /* the reject a tracer follows */ for?: string | null; result: 'accept' | 'reject' | null }
+
+/* FNV-1a: a fixed, reproducible order of the welds of a lot (nobody picks the "good" weld; an auditor rebuilds it) */
+const fnv = (s: string) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h; };
+export const ndtOrder = (lot: string, tags: readonly string[]) => [...tags].sort((a, b) => fnv(`${lot}|${a}`) - fnv(`${lot}|${b}`) || a.localeCompare(b));
+
+/** §4.1-4.2: the welds of a lot (class + welder + kind, visually accepted) to examine now. The random share is
+    ⌈eligible × pct⌉ (at least one when any), less those already chosen at random; each reject of a random weld calls
+    `extra` tracers of the same lot not yet examined; a rejected tracer calls the whole lot (when the rule says so).
+    Deterministic: the same lot and records give the same picks. */
+export function ndtSelect(lot: string, pct: number, eligible: readonly string[], records: readonly NdtRecord[], rule: NdtRule = DEFAULT_NDT_RULE) {
+  const chosen = new Set(records.map((r) => r.tag));
+  const free = () => ndtOrder(lot, eligible.filter((t) => !chosen.has(t)));
+  const picks: { tag: string; reason: NdtReason; for?: string }[] = [];
+  const take = (tag: string, reason: NdtReason, f?: string) => { chosen.add(tag); picks.push(f ? { tag, reason, for: f } : { tag, reason }); };
+  const quota = pct > 0 && eligible.length ? Math.max(1, Math.ceil(eligible.length * pct / 100 - 1e-9)) : 0;
+  const random = records.filter((r) => r.reason === 'random').length;
+  if (records.some((r) => r.reason === 'tracer' && r.result === 'reject') && rule.escalateAll) {
+    for (const t of free()) take(t, 'full');
+    return { quota, picks, escalated: true };
+  }
+  for (const t of free().slice(0, Math.max(0, quota - random))) take(t, 'random');
+  for (const r of records.filter((x) => x.reason === 'random' && x.result === 'reject')) {
+    const have = records.filter((x) => x.reason === 'tracer' && x.for === r.tag).length;
+    for (const t of free().slice(0, Math.max(0, rule.extra - have))) take(t, 'tracer', r.tag);
+  }
+  return { quota, picks, escalated: false };
+}
+
+/** §4.2: a welder's repair rate: welds rejected ÷ welds examined (by count); above the project's limit a warning */
+export function repairRate(results: readonly { stamp: string; result: 'accept' | 'reject' }[], limitPct: number) {
+  const by = new Map<string, { tested: number; rejected: number }>();
+  for (const r of results) { const x = by.get(r.stamp) ?? { tested: 0, rejected: 0 }; x.tested++; if (r.result === 'reject') x.rejected++; by.set(r.stamp, x); }
+  return [...by].map(([stamp, x]) => { const rate = x.tested ? Math.round((x.rejected / x.tested) * 10_000) / 100 : 0; return { stamp, ...x, rate, warn: rate > limitPct }; }).sort((a, b) => a.stamp.localeCompare(b.stamp));
+}
