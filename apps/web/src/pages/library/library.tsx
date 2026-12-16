@@ -12,6 +12,7 @@ import { navigate, useRoute } from '@/lib/router';
 import { Alert, FormDialog, TextField, useToast } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
 import { Loaded, PageHeader } from '../common';
+import { ReferenceView } from './reference';
 
 type L3 = { fa: string; en: string; fr: string };
 type ShownValidity = 'draft' | 'source-read' | 'tested' | 'specialist-confirmed' | 'confirmed-with-remarks' | 'rejected' | 'review-due' | 'expired';
@@ -68,14 +69,14 @@ export function LibraryPage() {
   const { t } = useT();
   const L = t.library;
   const route = useRoute();
-  const view = route.query.get('view') === 'mine' ? 'mine' : 'offered';
+  const view = route.query.get('view') === 'mine' ? 'mine' : route.query.get('view') === 'reference' ? 'reference' : 'offered';
   return (
     <Shell crumbs={[{ label: L.title }]}>
       <PageHeader title={L.title} sub={L.sub} icon={<Library />}>
-        <Segmented ariaLabel={L.title} value={view} onChange={(v) => navigate('/library', { view: v === 'mine' ? 'mine' : undefined, category: route.query.get('category') ?? undefined }, { replace: true })}
-          options={[{ value: 'offered', label: L.tabs.offered }, { value: 'mine', label: L.tabs.mine }]} />
+        <Segmented ariaLabel={L.title} value={view} onChange={(v) => navigate('/library', { view: v === 'offered' ? undefined : v, category: route.query.get('category') ?? undefined }, { replace: true })}
+          options={[{ value: 'offered', label: L.tabs.offered }, { value: 'mine', label: L.tabs.mine }, { value: 'reference', label: L.tabs.reference }]} />
       </PageHeader>
-      {view === 'mine' ? <MineView /> : <OfferedView />}
+      {view === 'mine' ? <MineView /> : view === 'reference' ? <ReferenceView /> : <OfferedView />}
     </Shell>
   );
 }
