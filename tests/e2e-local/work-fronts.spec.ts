@@ -589,3 +589,38 @@ test('WF-4d (WORK-FRONTS-WF4.md §10): the stock is set (6 m bars, 3 mm saw, 500
   await expect(page.getByText('Plan approved')).toBeVisible();
   await expect(plan.locator('[data-steel-approved]')).toContainText('plan 2 approved');
 });
+
+test('WF-4e (WORK-FRONTS-WF4.md §11): the norm shows what the closed packages taught (one outlier set aside) and it is adopted; with two packages it teaches nothing yet; a 3D viewer address must be https with {ref}; a tag of the package then opens its object', async ({ page, request, baseURL }) => {
+  await request.post(api(baseURL, '/__e2e/wf/learned'), { data: { samples: [{ id: 'a', hours: 140, cells: 10 }, { id: 'b', hours: 150, cells: 10 }, { id: 'c', hours: 130, cells: 10 }, { id: 'd', hours: 75, cells: 5 }, { id: 'x', hours: 200, cells: 4 }] } });
+  await request.put(api(baseURL, `/site/projects/${P1}/norms`), { data: { workItemId: 'wi-3', componentId: 'cp-m', mhPerCell: 14, factor: 1, sample: true } });
+  await page.goto(`/?lang=en#/p/${P1}?tab=fronts`);
+  await page.locator('[data-propose]').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Work').selectOption('wi-3');
+  await dlg.getByLabel('Part').selectOption('cp-m');
+  await expect(dlg.locator('[data-learned]')).toContainText('Learned from this project: 14.14 man-hours a cell (4 closed packages, 1 set aside)');
+  await dlg.locator('[data-adopt-learned]').click();
+  await expect(dlg.locator('[data-norm]')).toContainText('14.14');
+  await expect(dlg.locator('[data-norm]')).not.toContainText('sample');
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  await request.post(api(baseURL, '/__e2e/wf/learned'), { data: { samples: [{ id: 'a', hours: 140, cells: 10 }, { id: 'b', hours: 150, cells: 10 }] } });
+  await page.reload();
+  await page.locator('[data-propose]').click();
+  await dlg.getByLabel('Work').selectOption('wi-3');
+  await dlg.getByLabel('Part').selectOption('cp-m');
+  await expect(dlg.locator('[data-learned]')).toContainText('Learned so far from 2 closed packages: at least three are needed');
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  /* the 3D model link */
+  await page.locator('[data-model-link]').click();
+  const m = page.getByRole('dialog');
+  await m.getByLabel('Viewer address').fill('http://viewer.example/{ref}');
+  await m.getByRole('button', { name: 'Save' }).click();
+  await expect(m.getByText('An https address with {ref} where the object goes.')).toBeVisible();
+  await m.getByLabel('Viewer address').fill('https://viewer.example/m?select={ref}');
+  await m.locator('[data-model-rows]').fill('C1, 3f2a-c1\nC2, 3f2a-c2');
+  await m.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('2 tags linked')).toBeVisible();
+  await page.goto('/?lang=en#/wp/wp-1');
+  await expect(page.locator('[data-model-tag="C1"]')).toHaveAttribute('href', 'https://viewer.example/m?select=3f2a-c1');
+  await expect(page.locator('[data-model-tag="C3"]')).toHaveCount(0);
+});

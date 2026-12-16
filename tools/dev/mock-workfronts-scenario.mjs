@@ -24,7 +24,7 @@ function fresh() {
       { id: 'wp-2', projectId: P1, code: 'WF-0002', title: 'سینی‌کشی ردیف ۳', discipline: 'electrical', crewId: 'cr-1', weekStart: today(), status: 'released', suspended: false, suspendedReason: null, atRisk: false, estMh: 60, rev: 2, version: 3, riskRequestedBy: null, riskReason: null, cells: [cell('T3')] },
     ],
     /* WF-1c (§9.7): five packages released for the week before last; four closed complete in it, one with "materials" */
-    norms: [], cables: [], revisions: [], cutPlans: [], cutDone: [], cableSettings: null, cableDone: {}, cableTests: {}, pipe: { classes: [], lines: [], welders: [], welds: [], revisions: [], settings: { weldComponentId: null, continuityMonths: 6 }, ndt: [], packs: [] }, steel: { parts: [], rev: 0, settings: null, plans: [] },
+    norms: [], cables: [], revisions: [], cutPlans: [], cutDone: [], cableSettings: null, cableDone: {}, cableTests: {}, pipe: { classes: [], lines: [], welders: [], welds: [], revisions: [], settings: { weldComponentId: null, continuityMonths: 6 }, ndt: [], packs: [] }, steel: { parts: [], rev: 0, settings: null, plans: [] }, model: { url: null, links: {} }, learnedSamples: [],
     past: ['a', 'b', 'c', 'd', 'e'].map((x, i) => ({ id: `wp-past-${x}`, weekStart: addDays(today(), -14), closedOn: addDays(today(), -12), complete: i < 4, missReason: i < 4 ? null : 'materials' })),
     constraints: [{ id: 'k-1', packageId: 'wp-1', kind: 'scaffold', title: 'داربست مسیر ۵', source: 'manual', mandatory: true, alwaysBlocking: false, state: 'manual-unconfirmed', evidence: null, validUntil: null, cells: [`${W1}|-|C7`, `${W1}|-|C15`], version: 1 }],
   };
@@ -251,7 +251,13 @@ export function workFrontsRoutes() {
       if (p.preparedBy === me()) return problem(403, 'permission-denied', 'The plan is approved by someone other than who prepared it');
       p.state = 'approved'; p.approvedBy = me(); p.version += 1; return [200, { reservations: 2 }]; }],
     /* WF-2: norms and the proposal (the tag work wi-3 of the site mock: PT-101..PT-130), with the real packing rule */
-    ['GET', /^\/site\/projects\/[^/]+\/norms$/, () => [200, { items: S.norms, can: { plan: S.role === 'planner' || S.role === 'manager' } }]],
+    /* WF-4e: each norm with what the closed packages taught (the real learnNorm over the samples a test sets) */
+    ['GET', /^\/site\/projects\/[^/]+\/norms$/, () => [200, { items: S.norms.map((x) => ({ ...x, learned: S.learnedSamples.length ? { ...dom.learnNorm(S.learnedSamples), packages: S.learnedSamples.length } : null })), can: { plan: S.role === 'planner' || S.role === 'manager' } }]],
+    ['POST', /^\/__e2e\/wf\/learned$/, (u, raw) => { S.learnedSamples = body(raw).samples; return [204, null]; }],
+    ['GET', /^\/site\/projects\/[^/]+\/model-links$/, () => [200, { viewerUrl: S.model.url, links: S.model.links, can: { plan: true } }]],
+    ['PUT', /^\/site\/projects\/[^/]+\/model-links$/, (u, raw) => { const b = body(raw);
+      if (b.viewerUrl !== undefined && b.viewerUrl !== null && (!/^https:\/\/\S+$/.test(b.viewerUrl) || !b.viewerUrl.includes('{ref}'))) return problem(422, 'viewer-url', 'Bad');
+      if (b.viewerUrl) S.model.url = b.viewerUrl; for (const r of b.rows ?? []) S.model.links[r.tag] = r.ref; return [200, { linked: (b.rows ?? []).length }]; }],
     ['PUT', /^\/site\/projects\/[^/]+\/norms$/, (u, raw) => { const b = body(raw); S.norms = S.norms.filter((x) => !(x.workItemId === b.workItemId && x.componentId === (b.componentId ?? null)));
       S.norms.push({ workItemId: b.workItemId, componentId: b.componentId ?? null, mhPerCell: b.mhPerCell, factor: b.factor ?? 1, sample: !!b.sample }); return [204, null]; }],
     ['POST', /^\/site\/projects\/[^/]+\/work-fronts\/propose$/, (u, raw) => { const b = body(raw);

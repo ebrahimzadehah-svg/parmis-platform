@@ -168,3 +168,16 @@ describe('WF-1b readiness from other modules', () => {
     expect(packageProductivity([{ date: '2026-12-06', lines: [{ hours: 5, people: 10 }], cells: 10, mine: 2 }], 14).days[0]!.flag).toBe(true);
   });
 });
+
+describe('learned norm WF-4e', async () => {
+  const { learnNorm } = await import('../src/work-fronts');
+  it('present hours ÷ cells done over the closed packages, weighted by cells; an outlier package is dropped; fewer than three teach nothing', () => {
+    const s = [{ id: 'a', hours: 140, cells: 10 }, { id: 'b', hours: 150, cells: 10 }, { id: 'c', hours: 130, cells: 10 }, { id: 'd', hours: 75, cells: 5 }, { id: 'x', hours: 200, cells: 4 }];
+    const r = learnNorm(s);
+    expect(r.dropped).toEqual(['x']);
+    expect(r.norm).toBe(14.14);
+    expect(r.used).toBe(4);
+    expect(learnNorm(s.slice(0, 2))).toMatchObject({ norm: null, used: 2 });
+    expect(learnNorm([{ id: 'a', hours: 0, cells: 3 }, { id: 'b', hours: 10, cells: 0 }, { id: 'c', hours: 14, cells: 1 }]).norm).toBeNull();
+  });
+});

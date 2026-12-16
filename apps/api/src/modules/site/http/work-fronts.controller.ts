@@ -95,6 +95,11 @@ export class WorkFrontsController {
   steelPlan(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ workItemId: uuid }))) b: { workItemId: string }) { return this.steel.savePlan(ctx, id, b.workItemId); }
   @Post('steel-plans/:id/approve') @Authenticated() @HttpCode(200)
   steelApprove(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ expectedVersion: version }))) b: { expectedVersion: number }) { return this.steel.approvePlan(ctx, id, b); }
+  /* WF-4e: the 3D model link (viewer address and each tag's object) */
+  @Get('projects/:id/model-links') @Authenticated()
+  modelLinks(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.wf.modelLinks(ctx, id); }
+  @Put('projects/:id/model-links') @Authenticated() @HttpCode(200)
+  saveModelLinks(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ viewerUrl: z.string().trim().max(500).nullable().optional(), rows: z.array(z.strictObject({ tag: z.string().trim().min(1).max(80), ref: z.string().trim().min(1).max(120) })).max(20_000).optional() }))) b: { viewerUrl?: string | null; rows?: { tag: string; ref: string }[] }) { return this.wf.saveModelLinks(ctx, id, b); }
   @Get('work-packages/:id/cut-plan') @Authenticated()
   proposePlan(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.cab.proposePlan(ctx, id); }
   @Get('work-packages/:id/cut-plans') @Authenticated()

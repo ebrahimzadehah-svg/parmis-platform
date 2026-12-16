@@ -3,7 +3,7 @@
    readiness with evidence, release, at risk, split, suspension, close). Moves go through the "Move to…" menu, which works
    with a mouse, a keyboard and touch (UW-09). The server decides every rule (@pax/domain work-fronts.ts). */
 import { useState } from 'react';
-import { AlertTriangle, Cable, CalendarRange, Plus, Printer, ShieldAlert, Split, Users, Wand2, Flame, Grid3x3 } from 'lucide-react';
+import { AlertTriangle, Cable, CalendarRange, Plus, Printer, ShieldAlert, Split, Users, Wand2, Flame, Grid3x3, Box } from 'lucide-react';
 import { Badge, Button, CaseHero, cn, EmptyState, KpiTile, Panel, ProgressBar, type Tone } from '@pax/ui';
 import { expandTagRange, RNC_REASONS, type RncReason } from '@pax/domain';
 import { api } from '@/lib/api';
@@ -63,7 +63,7 @@ export function WorkFrontsBoard({ projectId }: { projectId: string }) {
               {fill(W.backlogOf, { d: x.discipline ?? W.allDisciplines, w: x.weeks === null ? '—' : fmt.qty(x.weeks) })}</span>)}
             <span className="text-fg-3">{W.backlogHint}</span>
           </div>}
-          {b.can.plan && <div className="mt-3 flex flex-wrap gap-2"><Button size="sm" onClick={() => setDlg('propose')} data-propose><Wand2 className="size-3.5" />{W.propose}</Button><Button size="sm" variant="secondary" onClick={() => setDlg('package')} data-new-package><Plus className="size-3.5" />{W.newPackage}</Button><Button size="sm" variant="ghost" onClick={() => navigate(`/cables/${projectId}`)} data-cables-link><Cable className="size-3.5" />{W.cables}</Button><Button size="sm" variant="ghost" onClick={() => navigate(`/piping/${projectId}`)} data-piping-link><Flame className="size-3.5" />{W.piping.title}</Button><Button size="sm" variant="ghost" onClick={() => navigate(`/steel/${projectId}`)} data-steel-link><Grid3x3 className="size-3.5" />{W.steel.title}</Button><Button size="sm" variant="secondary" onClick={() => setDlg('crew')} data-new-crew><Users className="size-3.5" />{W.newCrew}</Button></div>}
+          {b.can.plan && <div className="mt-3 flex flex-wrap gap-2"><Button size="sm" onClick={() => setDlg('propose')} data-propose><Wand2 className="size-3.5" />{W.propose}</Button><Button size="sm" variant="secondary" onClick={() => setDlg('package')} data-new-package><Plus className="size-3.5" />{W.newPackage}</Button><Button size="sm" variant="ghost" onClick={() => navigate(`/cables/${projectId}`)} data-cables-link><Cable className="size-3.5" />{W.cables}</Button><Button size="sm" variant="ghost" onClick={() => navigate(`/piping/${projectId}`)} data-piping-link><Flame className="size-3.5" />{W.piping.title}</Button><Button size="sm" variant="ghost" onClick={() => navigate(`/steel/${projectId}`)} data-steel-link><Grid3x3 className="size-3.5" />{W.steel.title}</Button><ModelButton projectId={projectId} /><Button size="sm" variant="secondary" onClick={() => setDlg('crew')} data-new-crew><Users className="size-3.5" />{W.newCrew}</Button></div>}
           <div className="mt-3 overflow-x-auto scroll-thin">
             <table className="w-full min-w-[56rem] border-separate border-spacing-1 text-sm" data-board>
               <thead><tr className="text-2xs text-fg-2"><th className="w-40 text-start font-medium">{W.crew}</th><th className="text-start font-medium">{W.bank}</th>{weeks.map((w) => <th key={w} className="text-start font-medium" data-week={w}>{fill(W.weekOf, { d: fmt.date(w) })}</th>)}</tr></thead>
@@ -118,7 +118,7 @@ function ProposeDialog({ projectId, crews, weeks, onClose }: { projectId: string
   const toast = useToast();
   const site = useSite(projectId);
   const meas = useResource((signal) => api<{ items: MeasureItem[] }>('GET', `/site/projects/${projectId}/measurement`, { signal }), [projectId]);
-  const norms = useResource((signal) => api<{ items: { workItemId: string; componentId: string | null; mhPerCell: number; factor: number; sample: boolean }[] }>('GET', `/site/projects/${projectId}/norms`, { signal }), [projectId], ['workfronts']);
+  const norms = useResource((signal) => api<{ items: { workItemId: string; componentId: string | null; mhPerCell: number; factor: number; sample: boolean; learned?: { norm: number | null; used: number; packages: number; dropped: string[] } | null }[] }>('GET', `/site/projects/${projectId}/norms`, { signal }), [projectId], ['workfronts']);
   const keyed = (meas.data?.items ?? []).filter((m) => m.trackedBy !== 'quantity');
   const names = new Map((site.data?.items ?? []).map((i) => [i.id, `${i.number} · ${i.title}`]));
   const [work, setWork] = useState(''); const [part, setPart] = useState(''); const [crew, setCrew] = useState(crews[0]?.id ?? ''); const [week, setWeek] = useState(weeks[0] ?? '');
@@ -148,6 +148,7 @@ function ProposeDialog({ projectId, crews, weeks, onClose }: { projectId: string
             <div className="grid gap-2 sm:grid-cols-2"><TextField label={W.mhPerCell} value={mh} onChange={setMh} inputMode="numeric" dir="ltr" /><TextField label={W.factor} value={factor} onChange={setFactor} inputMode="numeric" dir="ltr" /></div>
             <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={sample} onChange={(e) => setSample(e.target.checked)} data-norm-sample /><span>{W.sampleHint}</span></label>
           </div>)}
+      {work && norm?.learned && <p className="text-xs" data-learned={norm.learned.norm ?? ''}>{norm.learned.norm !== null ? <>{fill(W.learnedIs, { n: fmt.num(norm.learned.norm), p: fmt.num(norm.learned.used), d: fmt.num(norm.learned.dropped.length) })} <Button size="sm" variant="ghost" onClick={async () => { await api('PUT', `/site/projects/${projectId}/norms`, { body: { workItemId: work, componentId: part || null, mhPerCell: norm.learned!.norm!, factor: 1, sample: false, note: 'learned from closed packages' } }); invalidate('workfronts'); }} data-adopt-learned>{W.adoptLearned}</Button></> : fill(W.learnedFew, { p: fmt.num(norm.learned.packages) })}</p>}
     </FormDialog>
   );
 }
@@ -251,7 +252,7 @@ export function WorkPackagePage({ id }: { id: string }) {
               <div className="mt-4 grid gap-4 lg:grid-cols-2">
                 <Panel flush title={fill(W.scopeN, { n: fmt.num(c.cells.length) })} actions={c.can.plan && p.status === 'preparing' ? <Button size="sm" variant="ghost" onClick={() => setDlg('scope')} data-set-scope>{W.setScope}</Button> : undefined}>
                   {c.cells.length === 0 ? <EmptyState icon={<CalendarRange className="size-5" />} title={W.noScope} /> : (
-                    <p className="px-4 py-3 text-sm" data-scope><span className="num">{c.cells.length}</span> · {c.cells.slice(0, 12).map((x) => x.placeKey).join('، ')}{c.cells.length > 12 ? '…' : ''}{p.estMh ? <span className="block text-2xs text-fg-2">{fill(W.mhN, { n: fmt.qty(p.estMh) })}</span> : null}</p>
+                    <p className="px-4 py-3 text-sm" data-scope><span className="num">{c.cells.length}</span> · <ScopeTags projectId={p.projectId ?? ""} keys={c.cells.slice(0, 12).map((x) => x.placeKey)} />{c.cells.length > 12 ? '…' : ''}{p.estMh ? <span className="block text-2xs text-fg-2">{fill(W.mhN, { n: fmt.qty(p.estMh) })}</span> : null}</p>
                   )}
                 </Panel>
                 <Panel flush title={W.readiness} actions={c.can.plan && ['preparing', 'released', 'in-progress'].includes(p.status) ? <Button size="sm" variant="ghost" onClick={() => setDlg('constraint')} data-add-constraint><Plus className="size-3.5" />{W.addConstraint}</Button> : undefined}>
@@ -416,4 +417,30 @@ function ReasonDialog({ title, label, min, hint, onClose, onSubmit }: { title: s
       <TextField label={label} value={reason} onChange={setReason} maxLength={1000} hint={hint} />
     </FormDialog>
   );
+}
+
+/* WF-4e: the project's 3D model link: the viewer address with {ref} and the tags' objects (pasted: tag, object id) */
+function ModelButton({ projectId }: { projectId: string }) {
+  const { t, fmt } = useT();
+  const W = t.wf;
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const r = useResource((signal) => (open ? api<{ viewerUrl: string | null; links: Record<string, string> }>('GET', `/site/projects/${projectId}/model-links`, { signal }) : Promise.resolve(null)), [projectId, open], ['workfronts']);
+  const [url, setUrl] = useState(''); const [rows, setRows] = useState('');
+  const parsed = rows.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => l.split(l.includes('\t') ? '\t' : /[,;]/).map((x) => x.trim())).filter((c) => c.length >= 2 && c[0] && c[1]).map((c) => ({ tag: c[0]!, ref: c[1]! }));
+  return <>
+    <Button size="sm" variant="ghost" onClick={() => setOpen(true)} data-model-link><Box className="size-3.5" />{W.model}</Button>
+    {open && <FormDialog open onOpenChange={(o) => { if (!o) setOpen(false); }} title={W.model} description={W.modelHelp} submitLabel={W.saveSettings} canSubmit={!!url.trim() || parsed.length > 0}
+      onSubmit={async () => { const x = await api<{ linked: number }>('PUT', `/site/projects/${projectId}/model-links`, { body: { ...(url.trim() ? { viewerUrl: url.trim() } : {}), ...(parsed.length ? { rows: parsed } : {}) } }); toast(fill(W.modelSaved, { n: fmt.num(x.linked) })); invalidate('workfronts'); }}>
+      {r.data && <p className="text-xs text-fg-2" data-model-state>{r.data.viewerUrl ? <bdi dir="ltr">{r.data.viewerUrl}</bdi> : W.modelNoUrl} · {fill(W.modelLinked, { n: fmt.num(Object.keys(r.data.links).length) })}</p>}
+      <TextField label={W.viewerUrl} value={url} onChange={setUrl} dir="ltr" placeholder="https://…?select={ref}" maxLength={500} />
+      <textarea className="min-h-24 w-full rounded-lg border border-line-input bg-surface p-2 font-mono text-xs" dir="ltr" value={rows} onChange={(e) => setRows(e.target.value)} aria-label={W.modelRows} placeholder="K1, 3f2a-…" data-model-rows />
+    </FormDialog>}
+  </>;
+}
+/* the scope's tags, each opening its object in the 3D viewer when the project has the link */
+function ScopeTags({ projectId, keys }: { projectId: string; keys: string[] }) {
+  const r = useResource((signal) => (projectId ? api<{ viewerUrl: string | null; links: Record<string, string> }>('GET', `/site/projects/${projectId}/model-links`, { signal, quiet: true }).catch(() => null) : Promise.resolve(null)), [projectId], ['workfronts']);
+  const m = r.data;
+  return <>{keys.map((k, i) => { const ref = m?.viewerUrl ? m.links[k] : undefined; return <span key={k}>{i > 0 ? '، ' : ''}{ref ? <a href={m!.viewerUrl!.replace('{ref}', encodeURIComponent(ref))} target="_blank" rel="noopener noreferrer" className="underline" dir="ltr" data-model-tag={k}>{k}</a> : <bdi dir="ltr">{k}</bdi>}</span>; })}</>;
 }

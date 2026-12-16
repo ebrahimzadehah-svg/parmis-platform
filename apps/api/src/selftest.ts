@@ -7018,6 +7018,20 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
       dupMark === 'cut-list-errors' && gP.opened === 3 && 'waste' in gP && gP.waste === 91 && gP.yield === 67.78 && gL.opened === 2 && gL.yield === 66.67
         && sv.proposal.buy.map((x) => `${x.key}:${x.count}`).join() === 'plate:PL10 S275:2,profile:IPE200 S275:3' && selfOk === 'permission-denied' && stale === 'stale-plan' && sp2.revision === 2 && ap2.state === 'approved',
       JSON.stringify({ dupMark, gP: { opened: gP.opened, yield: gP.yield }, gL: { opened: gL.opened, yield: gL.yield }, buy: sv.proposal.buy, selfOk, stale, sp2, ap2 }));
+
+    /* WF-4e (WORK-FRONTS-WF4.md §11): the norm of C-300 shows what its closed package taught (one package: too few to
+       propose a figure); the 3D viewer address must be https with {ref}; a tag not of the project is refused; K1's object
+       is kept */
+    const nl = (await wf.norms(ctxOf(to), pA)).items.find((x) => x.workItemId === w3 && x.componentId === null)!;
+    const badUrl = await slug(wf.saveModelLinks(ctxOf(to), pA, { viewerUrl: 'http://viewer.example/{ref}' }));
+    const noRef = await slug(wf.saveModelLinks(ctxOf(to), pA, { viewerUrl: 'https://viewer.example/model' }));
+    const badMTag = await slug(wf.saveModelLinks(ctxOf(to), pA, { rows: [{ tag: 'NO-SUCH-TAG', ref: 'G1' }] }));
+    const ml = await wf.saveModelLinks(ctxOf(to), pA, { viewerUrl: 'https://viewer.example/model?select={ref}', rows: [{ tag: 'K1', ref: '3f2a-K1' }, { tag: 'A1-1001-W01', ref: '9b1c-W01' }] });
+    const mv = await wf.modelLinks(ctxOf(to), pA);
+    record('work fronts (WF-4e, 11): the C-300 norm carries what its one closed package taught (no figure from fewer than three); a viewer address not https or without {ref} is refused; a tag not of the project is refused; K1 and A1-1001-W01 keep their model objects',
+      !!nl.learned && nl.learned.packages === 1 && nl.learned.norm === null && badUrl === 'viewer-url' && noRef === 'viewer-url' && badMTag === 'unknown-tag' && ml.linked === 2
+        && mv.viewerUrl === 'https://viewer.example/model?select={ref}' && mv.links.K1 === '3f2a-K1' && mv.links['A1-1001-W01'] === '9b1c-W01',
+      JSON.stringify({ learned: nl.learned, badUrl, noRef, badMTag, ml, mv: { url: mv.viewerUrl, k1: mv.links.K1 } }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

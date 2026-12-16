@@ -9,7 +9,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { autoResume, crewCapacity, drawingsVerdict, holdPointsVerdict, predecessorsVerdict, type WfSourceVerdict, crewLoad, isMet, localDay, manualState, mustSuspend, packagePlans, packageReadiness, ppc, productivity, packageProductivity, proposePackages, readyBacklog, releaseIssue, RNC_REASONS, type RncReason, type WeeklyPlan, scopeCellKey, splitBlocked, type ScopeCell, type WfConstraint, type WfConstraintKind } from '@pax/domain';
+import { autoResume, crewCapacity, drawingsVerdict, holdPointsVerdict, predecessorsVerdict, type WfSourceVerdict, crewLoad, isMet, localDay, manualState, mustSuspend, packagePlans, packageReadiness, ppc, productivity, packageProductivity, learnNorm, proposePackages, readyBacklog, releaseIssue, RNC_REASONS, type RncReason, type WeeklyPlan, scopeCellKey, splitBlocked, type ScopeCell, type WfConstraint, type WfConstraintKind } from '@pax/domain';
 import { hasEntitlement, systemContext, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -177,8 +177,59 @@ export class WorkFrontsService {
   /* §7: man-hours per cell of a work and part, with the conditions' factor; a sample norm is shown as such */
   async norms(ctx: RequestContext, projectId: string) {
     const s = await this.needRight(ctx, projectId, 'view');
-    const rows = await this.db(ctx).selectFrom('site_norms').selectAll().where('project_id', '=', toBin(projectId)).execute() as Row[];
-    return { items: rows.map((r) => ({ id: fromBin(r.id), workItemId: fromBin(r.work_item_id), componentId: r.component_id ? fromBin(r.component_id) : null, mhPerCell: n(r.mh_per_cell), factor: n(r.factor), sample: Boolean(r.sample), note: (r.note ?? null) as string | null })), can: { plan: await s.can('plan') } };
+    const db = this.db(ctx);
+    const rows = await db.selectFrom('site_norms').selectAll().where('project_id', '=', toBin(projectId)).execute() as Row[];
+    const learned = await this.learned(db, projectId);
+    return { items: rows.map((r) => ({ id: fromBin(r.id), workItemId: fromBin(r.work_item_id), componentId: r.component_id ? fromBin(r.component_id) : null, mhPerCell: n(r.mh_per_cell), factor: n(r.factor), sample: Boolean(r.sample), note: (r.note ?? null) as string | null,
+      learned: learned.get(`${fromBin(r.work_item_id)}|${r.component_key as string}`) ?? null })), can: { plan: await s.can('plan') } };
+  }
+  /* WF-4e: the 3D model link: the viewer address with {ref} (https only, so a link never runs a script) and each tag's
+     object identifier; a tag not of the project is refused by row */
+  async modelLinks(ctx: RequestContext, projectId: string) {
+    const s = await this.needRight(ctx, projectId, 'view');
+    const db = this.db(ctx);
+    const st = await db.selectFrom('site_model_settings').select('viewer_url').where('project_id', '=', toBin(projectId)).executeTakeFirst() as Row | undefined;
+    const links = await db.selectFrom('site_model_links as l').innerJoin('site_tags as t', 't.id', 'l.tag_id').select(['t.tag', 'l.model_ref']).where('l.project_id', '=', toBin(projectId)).limit(50_000).execute() as Row[];
+    return { viewerUrl: (st?.viewer_url ?? null) as string | null, links: Object.fromEntries(links.map((l) => [l.tag as string, l.model_ref as string])), can: { plan: await s.can('plan') } };
+  }
+  async saveModelLinks(ctx: RequestContext, projectId: string, b: { viewerUrl?: string | null; rows?: { tag: string; ref: string }[] }) {
+    await this.needRight(ctx, projectId, 'plan');
+    const me = this.me(ctx);
+    const db = this.db(ctx);
+    if (b.viewerUrl !== undefined && b.viewerUrl !== null) {
+      const u = b.viewerUrl.trim();
+      if (!/^https:\/\/[^\s]+$/.test(u) || !u.includes('{ref}')) throw invalid('viewerUrl', 'viewer-url', 'An https address with {ref} where the object goes');
+      const have = await db.selectFrom('site_model_settings').select('id').where('project_id', '=', toBin(projectId)).executeTakeFirst() as Row | undefined;
+      if (have) await db.updateTable('site_model_settings').set((eb) => ({ viewer_url: u, updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', have.id).execute();
+      else await db.insertInto('site_model_settings').values({ id: toBin(uuidv7()), project_id: toBin(projectId), viewer_url: u, created_by: toBin(me), updated_by: toBin(me) }).execute();
+    }
+    let linked = 0;
+    if (b.rows?.length) {
+      const tags = new Map((await db.selectFrom('site_tags').select(['id', 'tag']).where('project_id', '=', toBin(projectId)).where('tag', 'in', b.rows.map((r) => r.tag.trim())).where('state', '!=', 'void').execute() as Row[]).map((t) => [t.tag as string, t.id as Buffer]));
+      const unknown = b.rows.map((r, i) => ({ i, tag: r.tag.trim() })).filter((x) => !tags.has(x.tag));
+      if (unknown.length) throw new ProblemException(422, 'unknown-tag', `${unknown.length} tag(s) are not of this project`, {}, unknown.slice(0, 100).map((x) => ({ path: `rows.${x.i}`, message: x.tag })));
+      await db.transaction().execute(async (trx) => {
+        for (const r of b.rows!) {
+          const tagId = tags.get(r.tag.trim())!;
+          const u = await trx.updateTable('site_model_links').set({ model_ref: r.ref.trim(), updated_by: toBin(me) }).where('project_id', '=', toBin(projectId)).where('tag_id', '=', tagId).executeTakeFirst();
+          if (!Number(u.numUpdatedRows)) await trx.insertInto('site_model_links').values({ id: toBin(uuidv7()), project_id: toBin(projectId), tag_id: tagId, model_ref: r.ref.trim(), created_by: toBin(me), updated_by: toBin(me) }).execute();
+          linked++;
+        }
+      });
+    }
+    await this.audit.record(db, ctx, { action: 'site.workfront.model-links', objectModule: 'site', objectType: 'project', objectId: projectId, projectId, changes: { viewerUrl: b.viewerUrl ?? undefined, linked } });
+    return { linked };
+  }
+  /* WF-4e: per work and part, the man-hours a cell took in the project's closed packages (present hours ÷ cells done,
+     outliers dropped): a proposal beside the norm (the earned cells come back from earned ÷ the norm used then) */
+  private async learned(db: Kysely<any>, projectId: string) {
+    const closed = await db.selectFrom('site_work_packages').selectAll().where('project_id', '=', toBin(projectId)).where('status', '=', 'closed').where('released_at', 'is not', null).orderBy('closed_at', 'desc').limit(200).execute() as Row[];
+    const samples = new Map<string, { id: string; hours: number; cells: number }[]>();
+    for (const p of closed) {
+      const pr = await this.productivityOf(db, projectId, p, await this.cells(db, p.id), day(p.closed_at)!);
+      for (const g of pr?.groups ?? []) if (g.mh > 0 && g.actual > 0) samples.set(g.key, [...(samples.get(g.key) ?? []), { id: p.code as string, hours: g.actual, cells: Math.round((g.earned / g.mh) * 100) / 100 }]);
+    }
+    return new Map([...samples].map(([k, v]) => [k, { ...learnNorm(v), packages: v.length }]));
   }
   async saveNorm(ctx: RequestContext, projectId: string, b: { workItemId: string; componentId?: string | null; mhPerCell: number; factor?: number; sample?: boolean; note?: string | null }) {
     await this.needRight(ctx, projectId, 'plan');
@@ -686,6 +737,7 @@ export class WorkFrontsService {
       g.places.add(String(r.cell_key).split('|').slice(2).join('|')); if (r.est_mh !== null) g.est.push(n(r.est_mh)); groups.set(k, g);
     }
     const all: ReturnType<typeof packageProductivity>[] = [];
+    const byGroup: { key: string; mh: number; earned: number; actual: number }[] = [];
     for (const g of groups.values()) {
       const norm = await db.selectFrom('site_norms').select(['mh_per_cell', 'factor']).where('project_id', '=', toBin(projectId)).where('work_item_id', '=', toBin(g.w)).where('component_key', '=', g.comp ?? '-').executeTakeFirst() as Row | undefined;
       const mh = norm ? n(norm.mh_per_cell) * n(norm.factor) : g.est.length ? g.est.reduce((t, x) => t + x, 0) / g.est.length : 0;
@@ -704,10 +756,12 @@ export class WorkFrontsService {
           .filter((l) => l.workItemId === g.w && (l.componentId ?? null) === g.comp);
         return { date: e.date, lines, cells: e.places.size, mine: [...e.places].filter((x) => g.places.has(x)).length };
       }).sort((a, b) => a.date.localeCompare(b.date));
-      all.push(packageProductivity(days, mh));
+      const res = packageProductivity(days, mh);
+      all.push(res);
+      byGroup.push({ key: `${g.w}|${g.comp ?? '-'}`, mh, earned: res.earned, actual: res.actual });
     }
     const earned = Math.round(all.reduce((t, x) => t + x.earned, 0) * 100) / 100; const actual = Math.round(all.reduce((t, x) => t + x.actual, 0) * 100) / 100;
-    return { earned, actual, ...productivity(earned, actual), days: all.flatMap((x) => x.days).sort((a, b) => a.date.localeCompare(b.date)) };
+    return { earned, actual, ...productivity(earned, actual), days: all.flatMap((x) => x.days).sort((a, b) => a.date.localeCompare(b.date)), groups: byGroup };
   }
   /* E15 (§10, the package card's "print"): what the printed work sheet names beside the card: the project and its legal
      entity (the letterhead), the crew, and each work of the scope by number, title and unit */

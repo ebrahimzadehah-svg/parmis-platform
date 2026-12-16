@@ -222,3 +222,19 @@ export function packageProductivity(days: readonly WfDayShare[], mhPerCell: numb
   const actual = Math.round(rows.reduce((t, r) => t + r.actual, 0) * 100) / 100;
   return { earned, actual, ...productivity(earned, actual), days: rows };
 }
+
+/* ---------------------------------------------------------------- WF-4e: a norm learned from closed packages */
+/** the man-hours a cell actually took, learned from the project's closed packages of a work and part: each package's
+    present hours ÷ its cells done, the packages outside 1.5 × the interquartile range dropped (a day badly reported
+    must not teach), then weighted by cells. Fewer than `min` packages teach nothing. The learned figure is a proposal
+    next to the current norm; a person adopts it. */
+export function learnNorm(samples: readonly { id: string; hours: number; cells: number }[], min = 3) {
+  const rates = samples.filter((s) => s.cells > 0 && s.hours > 0).map((s) => ({ ...s, rate: s.hours / s.cells })).sort((a, b) => a.rate - b.rate);
+  if (rates.length < min) return { norm: null, used: rates.length, dropped: [] as string[], p25: null, p75: null };
+  const q = (p: number) => { const i = (rates.length - 1) * p; const lo = Math.floor(i); const hi = Math.ceil(i); return rates[lo]!.rate + (rates[hi]!.rate - rates[lo]!.rate) * (i - lo); };
+  const p25 = q(0.25); const p75 = q(0.75); const k = 1.5 * (p75 - p25);
+  const kept = rates.filter((r) => r.rate >= p25 - k - 1e-9 && r.rate <= p75 + k + 1e-9);
+  const cells = kept.reduce((t, r) => t + r.cells, 0);
+  const norm = Math.round((kept.reduce((t, r) => t + r.hours, 0) / cells) * 100) / 100;
+  return { norm, used: kept.length, dropped: rates.filter((r) => !kept.includes(r)).map((r) => r.id), p25: Math.round(p25 * 100) / 100, p75: Math.round(p75 * 100) / 100 };
+}
