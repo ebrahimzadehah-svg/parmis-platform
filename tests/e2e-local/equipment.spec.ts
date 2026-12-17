@@ -415,3 +415,40 @@ test('external hire: the term on a service PO line, the idle alert, and hours re
   await dlg.getByRole('button', { name: 'Preview' }).click();
   await expect(dlg.locator('[data-receipt-nothing]')).toBeVisible();
 });
+
+/* AUD #32: a kind no safety permission covers (a gas detector's calibration): HSE ticks it; the permission is then refused
+   and the machine stays blocked; taking it off asks why */
+test('a certificate kind never covered by a safety permission: HSE sets it, the permission is refused', async ({ page, request, baseURL }) => {
+  await page.goto('/?lang=en#/equipment');
+  await page.locator('[data-eqp-settings]').click();
+  let dlg = page.getByRole('dialog');
+  await dlg.locator('[data-cert-kinds]').fill('بازرسی فنی بالابر\nبیمه');
+  await expect(dlg.locator('[data-no-permit-kinds]')).toHaveCount(0); /* the manager does not set it */
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await request.post(api(baseURL, '/__e2e/eqp/role'), { data: { role: 'hse' } });
+  await page.goto('/?lang=en#/equipment');
+  await page.locator('[data-eqp-settings]').click();
+  dlg = page.getByRole('dialog');
+  await expect(dlg.locator('[data-no-permit-kinds]')).toContainText('Never covered by a safety permission');
+  await dlg.locator('[data-no-permit-kind="بازرسی فنی بالابر"]').check();
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  /* the crane's expired lifting inspection can no longer be covered */
+  await page.goto('/?lang=en#/equipment/m-cr');
+  await page.locator('[data-permit]').click();
+  dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Why may it work?').fill('Inspection booked for next week, crane under supervision');
+  await dlg.getByLabel('Until').fill(new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10));
+  await dlg.getByRole('button', { name: 'Safety permission' }).click();
+  await expect(dlg.getByText(/never lets a safety permission cover/)).toBeVisible();
+  await dlg.getByRole('button', { name: /Cancel/ }).click();
+  /* taking the kind off asks why */
+  await page.goto('/?lang=en#/equipment');
+  await page.locator('[data-eqp-settings]').click();
+  dlg = page.getByRole('dialog');
+  await dlg.locator('[data-no-permit-kind="بازرسی فنی بالابر"]').uncheck();
+  await expect(dlg.getByLabel('Why may this kind again be covered by a safety permission?')).toBeVisible();
+  await expect(dlg.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await request.post(api(baseURL, '/__e2e/eqp/role'), { data: { role: 'manager' } });
+});

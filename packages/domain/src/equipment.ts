@@ -59,7 +59,16 @@ export function currentCerts<T extends { kind: string; validUntil: string }>(cer
   for (const c of certs) { const k = c.kind.trim().toLowerCase(); const cur = by.get(k); if (!cur || c.validUntil > cur.validUntil) by.set(k, c); }
   return [...by.values()];
 }
-export const assignBlocked = (certs: readonly { kind: string; validUntil: string }[], day: string, safetyPermission: boolean) => !safetyPermission && currentCerts(certs).some((c) => certState(c.validUntil, day) === 'expired');
+/* EQP-03 with AUD #32: a safety permission covers an expired certificate, except a kind the entity lists as never covered
+   (a gas detector's calibration): that one blocks whatever permission exists, until a renewed certificate */
+export const expiredKinds = (certs: readonly { kind: string; validUntil: string }[], day: string) => currentCerts(certs).filter((c) => certState(c.validUntil, day) === 'expired').map((c) => c.kind);
+export function assignBlocked(certs: readonly { kind: string; validUntil: string }[], day: string, safetyPermission: boolean, noPermitKinds: readonly string[] = []): boolean {
+  const expired = expiredKinds(certs, day);
+  if (!expired.length) return false;
+  const never = new Set(noPermitKinds.map((k) => k.trim().toLowerCase()));
+  if (expired.some((k) => never.has(k.trim().toLowerCase()))) return true;
+  return !safetyPermission;
+}
 /* EQP-03: a safety permission lasts at most this many days */
 export const PERMIT_MAX_DAYS = 30;
 /* EQP-04: a machine's status from the facts: down while a corrective order is open; assigned while an assignment covers

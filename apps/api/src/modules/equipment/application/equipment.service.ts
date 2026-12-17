@@ -99,16 +99,18 @@ export class EquipmentService {
   }
   /* EQP-01, 02, 03: on a day, is the machine blocked by an expired certificate (each kind by its latest), unless a
      permission covers that day */
-  private blockedOn(m: Row, certs: Row[], d: string) {
+  private async blockedOn(db: Kysely<any>, m: Row, certs: Row[], d: string) {
+    /* AUD #32: a kind the entity never lets a permission cover blocks whatever permission exists */
+    const never = (await this.settingsRow(db, fromBin(m.legal_entity_id))).noPermitKinds;
     /* EQP-R3: a permission covers the days from its grant to its end */
     const permit = m.permit_until && day(m.permit_until)! >= d && (!m.permit_from || day(m.permit_from)! <= d) ? String(m.permit_reason) : null;
-    return { blocked: assignBlocked(certs.map((c) => ({ kind: String(c.kind), validUntil: day(c.valid_until)! })), d, !!permit), permit, permitUntil: m.permit_until ? day(m.permit_until) : null };
+    return { blocked: assignBlocked(certs.map((c) => ({ kind: String(c.kind), validUntil: day(c.valid_until)! })), d, !!permit, never), never: assignBlocked(certs.map((c) => ({ kind: String(c.kind), validUntil: day(c.valid_until)! })), d, true, never), permit, permitUntil: m.permit_until ? day(m.permit_until) : null };
   }
 
   /* ---------------------------------------------------------------- settings per legal entity */
   private async settingsRow(db: Kysely<any>, le: string) {
     const x = await db.selectFrom('eqp_settings').selectAll().where('legal_entity_id', '=', toBin(le)).executeTakeFirst() as Row | undefined;
-    return { certKinds: x ? json<string[]>(x.cert_kinds, []) : [], permitMaxDays: x ? Number(x.permit_max_days) : PERMIT_MAX_DAYS, checklists: x ? json<Record<string, InspectionItem[]>>(x.checklists, {}) : {}, requireCheck: x ? Boolean(x.require_check) : false, version: x ? Number(x.version) : 0 };
+    return { certKinds: x ? json<string[]>(x.cert_kinds, []) : [], permitMaxDays: x ? Number(x.permit_max_days) : PERMIT_MAX_DAYS, checklists: x ? json<Record<string, InspectionItem[]>>(x.checklists, {}) : {}, requireCheck: x ? Boolean(x.require_check) : false, noPermitKinds: x ? json<string[]>(x.no_permit_kinds, []) : [], version: x ? Number(x.version) : 0 };
   }
   async settings(ctx: RequestContext, le: string) {
     const r = await this.can(ctx, le, null);
@@ -116,7 +118,7 @@ export class EquipmentService {
     return { ...(await this.settingsRow(r.db, le)), can: { kinds: r.can.manage, permit: r.can.permit } };
   }
   /* the equipment manager keeps the list of certificate kinds; the HSE officer the longest permission (1 to 90 days) */
-  async saveSettings(ctx: RequestContext, le: string, b: { certKinds?: string[]; permitMaxDays?: number; reason?: string | null; checklists?: Record<string, InspectionItem[]>; requireCheck?: boolean; expectedVersion: number }) {
+  async saveSettings(ctx: RequestContext, le: string, b: { certKinds?: string[]; permitMaxDays?: number; reason?: string | null; checklists?: Record<string, InspectionItem[]>; requireCheck?: boolean; noPermitKinds?: string[]; expectedVersion: number }) {
     const r = await this.can(ctx, le, null);
     if ((b.certKinds !== undefined || b.checklists !== undefined || b.requireCheck !== undefined) && !r.can.manage) throw denied(`Needs ${P.manage}`);
     /* E-07: a checklist per machine class (its key, lower case), items with unique ids and a text */
@@ -125,6 +127,9 @@ export class EquipmentService {
       if (v.some((i) => !i.id || i.text.length < 2) || new Set(v.map((i) => i.id)).size !== v.length) throw invalid(`checklists.${k}`, 'items', 'Each item has its own id and a text');
     }
     if (b.permitMaxDays !== undefined && !r.can.permit) throw denied(`Needs ${P.permit}`);
+    /* AUD #32: the one who grants safety permissions says which certificate kinds none may cover (a gas detector's
+       calibration); each is a kind of the list; taking a kind off says why (kept in the audit) */
+    if (b.noPermitKinds !== undefined && !r.can.permit) throw denied(`Needs ${P.permit}`);
     /* duplicates (in any case) merged, the first spelling kept */
     const kinds = b.certKinds === undefined ? undefined : b.certKinds.map((k) => k.trim()).filter(Boolean).filter((k, i, all) => all.findIndex((y) => y.toLowerCase() === k.toLowerCase()) === i);
     if (b.permitMaxDays !== undefined && !(Number.isInteger(b.permitMaxDays) && b.permitMaxDays >= 1 && b.permitMaxDays <= 90)) throw invalid('permitMaxDays', 'range', 'Between 1 and 90 days');
@@ -132,14 +137,23 @@ export class EquipmentService {
     if (b.permitMaxDays !== undefined && b.permitMaxDays > PERMIT_MAX_DAYS && (b.reason?.trim().length ?? 0) < 10) throw invalid('reason', 'required', `Above ${PERMIT_MAX_DAYS} days, say why (at least 10 characters)`);
     const cur = await r.db.selectFrom('eqp_settings').select(['id', 'version']).where('legal_entity_id', '=', toBin(le)).executeTakeFirst() as Row | undefined;
     if ((cur ? Number(cur.version) : 0) !== b.expectedVersion) throw conflict('version-conflict', 'Changed meanwhile; reload');
+    let never: string[] | undefined;
+    if (b.noPermitKinds !== undefined) {
+      const was = await this.settingsRow(r.db, le);
+      const listed = kinds ?? was.certKinds;
+      never = b.noPermitKinds.map((k) => k.trim()).filter(Boolean).map((k) => listed.find((y) => y.toLowerCase() === k.toLowerCase()) ?? '').filter((k, i, all) => all.indexOf(k) === i);
+      if (never.some((k) => !k)) throw invalid('noPermitKinds', 'not-listed', 'Each kind is one of the certificate kinds of the list');
+      const dropped = was.noPermitKinds.filter((k) => !never!.some((y) => y.toLowerCase() === k.toLowerCase()));
+      if (dropped.length && (b.reason?.trim().length ?? 0) < 10) throw invalid('reason', 'required', 'Say why a kind may again be covered by a safety permission (at least 10 characters)');
+    }
     /* EQP2-04: two first saves at once: the second is told to reload, not a server error */
-    if (!cur) await r.db.insertInto('eqp_settings').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), cert_kinds: JSON.stringify(kinds ?? []), permit_max_days: b.permitMaxDays ?? PERMIT_MAX_DAYS, checklists: JSON.stringify(lists ?? {}), require_check: b.requireCheck ?? false, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute()
+    if (!cur) await r.db.insertInto('eqp_settings').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), cert_kinds: JSON.stringify(kinds ?? []), permit_max_days: b.permitMaxDays ?? PERMIT_MAX_DAYS, checklists: JSON.stringify(lists ?? {}), require_check: b.requireCheck ?? false, no_permit_kinds: JSON.stringify(never ?? []), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute()
       .catch((e: { code?: string }) => { if (e?.code === 'ER_DUP_ENTRY') throw conflict('version-conflict', 'Changed meanwhile; reload'); throw e; });
     else {
-      const u = await r.db.updateTable('eqp_settings').set((eb) => ({ ...(kinds !== undefined ? { cert_kinds: JSON.stringify(kinds) } : {}), ...(b.permitMaxDays !== undefined ? { permit_max_days: b.permitMaxDays } : {}), ...(lists !== undefined ? { checklists: JSON.stringify(lists) } : {}), ...(b.requireCheck !== undefined ? { require_check: b.requireCheck } : {}), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', cur.id).where('version', '=', b.expectedVersion).executeTakeFirst();
+      const u = await r.db.updateTable('eqp_settings').set((eb) => ({ ...(kinds !== undefined ? { cert_kinds: JSON.stringify(kinds) } : {}), ...(b.permitMaxDays !== undefined ? { permit_max_days: b.permitMaxDays } : {}), ...(lists !== undefined ? { checklists: JSON.stringify(lists) } : {}), ...(b.requireCheck !== undefined ? { require_check: b.requireCheck } : {}), ...(never !== undefined ? { no_permit_kinds: JSON.stringify(never) } : {}), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', cur.id).where('version', '=', b.expectedVersion).executeTakeFirst();
       if (!Number(u.numUpdatedRows)) throw conflict('version-conflict', 'Changed meanwhile; reload');
     }
-    await this.audit.record(r.db, ctx, { action: 'equipment.settings.saved', objectModule: 'equipment', objectType: 'settings', objectId: le, changes: { certKinds: kinds, permitMaxDays: b.permitMaxDays, reason: b.reason?.trim() || null } });
+    await this.audit.record(r.db, ctx, { action: 'equipment.settings.saved', objectModule: 'equipment', objectType: 'settings', objectId: le, changes: { certKinds: kinds, permitMaxDays: b.permitMaxDays, noPermitKinds: never, reason: b.reason?.trim() || null } });
   }
 
   /* ---------------------------------------------------------------- the register */
@@ -278,6 +292,10 @@ export class EquipmentService {
     const maxDays = (await this.settingsRow(r.db, fromBin(m.legal_entity_id))).permitMaxDays;
     const max = new Date(Date.parse(`${T}T00:00:00Z`) + maxDays * 86_400_000).toISOString().slice(0, 10);
     if (b.until > max) throw invalid('until', 'too-long', `A permission lasts at most ${maxDays} days`);
+    /* AUD #32: a permission cannot cover a kind the company never lets one cover; only a renewed certificate restores it */
+    const pc = await r.db.selectFrom('eqp_certificates').select(['kind', 'valid_until']).where('machine_id', '=', m.id).execute() as Row[];
+    const never = (await this.settingsRow(r.db, fromBin(m.legal_entity_id))).noPermitKinds;
+    if (assignBlocked(pc.map((c) => ({ kind: String(c.kind), validUntil: day(c.valid_until)! })), T, true, never)) throw conflict('certificate-no-permit', 'An expired certificate of a kind no safety permission may cover: only a renewed certificate restores the machine', ['certificate-no-permit']);
     await r.db.updateTable('eqp_machines').set((eb) => ({ permit_reason: b.reason.trim(), permit_by: toBin(r.me), permit_from: T, permit_until: b.until, version: eb('version', '+', 1) })).where('id', '=', m.id).execute();
     await this.audit.record(r.db, ctx, { action: 'equipment.machine.safety-permitted', objectModule: 'equipment', objectType: 'machine', objectId: machineId, changes: { reason: b.reason.trim(), until: b.until } });
   }
@@ -295,7 +313,8 @@ export class EquipmentService {
       /* EQP-01, 02: judged on the later of the start and today, each kind by its latest certificate */
       const judged = b.from > T ? b.from : T;
       const certs = await trx.selectFrom('eqp_certificates').select(['kind', 'valid_until']).where('machine_id', '=', m.id).execute() as Row[];
-      const chk = this.blockedOn(m, certs, judged);
+      const chk = await this.blockedOn(trx, m, certs, judged);
+      if (chk.blocked && chk.never) throw conflict('certificate-no-permit', 'A certificate this company never lets a safety permission cover has expired: only a renewed certificate restores the machine', ['certificate-no-permit']);
       if (chk.blocked) throw conflict('certificate-expired', 'A certificate of this machine has expired: renew it, or the HSE officer records a safety permission', ['certificate-expired']);
       /* EQP-03: under a permission the assignment ends when the permission does */
       let to = b.to || null;
@@ -352,7 +371,7 @@ export class EquipmentService {
       if (!asg.some((a) => day(a.from_day)! <= b.day && (day(a.to_day) ?? '9999-12-31') >= b.day)) throw conflict('not-assigned', 'The machine was not assigned to this project that day', ['not-assigned']);
       /* EQP-03: no hours on a day the machine had an expired certificate and no permission covering it */
       const certsU = await trx.selectFrom('eqp_certificates').select(['kind', 'valid_until']).where('machine_id', '=', m.id).execute() as Row[];
-      if (this.blockedOn(m, certsU, b.day).blocked) throw conflict('certificate-expired', 'A certificate of this machine had expired that day, with no safety permission', ['certificate-expired']);
+      if ((await this.blockedOn(trx, m, certsU, b.day)).blocked) throw conflict('certificate-expired', 'A certificate of this machine had expired that day, with no safety permission', ['certificate-expired']);
       /* E07-01: no work on a day the machine was stopped (down hours stay allowed) */
       if (Number(b.work) > 0 && !(await this.checkedOn(trx, m, b.day))) throw conflict('no-check', 'The company requires the daily check before work hours: no passing check that day', ['no-check']);
       if (Number(b.work) > 0 && await this.downOn(trx, m.id, b.day)) throw conflict('machine-down', 'The machine was stopped that day (an open corrective work order): only down hours', ['machine-down']);
@@ -420,7 +439,7 @@ export class EquipmentService {
         const there = await trx.selectFrom('eqp_assignments').select('id').where('machine_id', '=', m.id).where('project_id', '=', u.project_id).where('state', '!=', 'cancelled').where('from_day', '<=', d).where((eb) => eb.or([eb('to_day', 'is', null), eb('to_day', '>=', d)])).executeTakeFirst();
         if (!there) throw conflict('not-assigned', 'The machine was not assigned to this project that day', ['not-assigned']);
         const certs = await trx.selectFrom('eqp_certificates').select(['kind', 'valid_until']).where('machine_id', '=', m.id).execute() as Row[];
-        if (this.blockedOn(m, certs, d).blocked) throw conflict('certificate-expired', 'A certificate of this machine had expired that day, with no safety permission', ['certificate-expired']);
+        if ((await this.blockedOn(trx, m, certs, d)).blocked) throw conflict('certificate-expired', 'A certificate of this machine had expired that day, with no safety permission', ['certificate-expired']);
         if (n(u.work_hours) > 0 && !(await this.checkedOn(trx, m, d))) throw conflict('no-check', 'The company requires the daily check before work hours: no passing check that day', ['no-check']);
         if (n(u.work_hours) > 0 && await this.downOn(trx, m.id, d)) throw conflict('machine-down', 'The machine was stopped that day (an open corrective work order): these hours cannot be accepted', ['machine-down']);
         const same = await trx.selectFrom('eqp_usage').select(['id', 'source_ref', 'work_hours', 'idle_hours', 'down_hours']).where('machine_id', '=', m.id).where('day', '=', d).where('state', '=', 'accepted').where('id', '!=', u.id).execute() as Row[];

@@ -18,7 +18,7 @@ interface Band { from: string; rate: number; idlePct: number }
 interface Rate { id: string; forMachine: boolean; machineClass: string | null; projectId: string; project: string | null; unit: string; bands: Band[]; minimumUnits: number | null; state: string; mine: boolean; version: number }
 interface Hire { rate: { id: string; unit: string; bands: Band[] } | null; amount: number | null; lines: { from: string; work: number; idle: number; rate: number; idleRate: number; amount: number }[]; unrated: number }
 interface InspItem { id: string; text: string; critical: boolean }
-interface Settings { certKinds: string[]; permitMaxDays: number; checklists?: Record<string, InspItem[]>; requireCheck?: boolean; version: number; can: { kinds: boolean; permit: boolean } }
+interface Settings { certKinds: string[]; noPermitKinds?: string[]; permitMaxDays: number; checklists?: Record<string, InspItem[]>; requireCheck?: boolean; version: number; can: { kinds: boolean; permit: boolean } }
 interface Can { view: boolean; manage: boolean; usage: boolean; maint: boolean; rate: boolean; permit: boolean; inspect?: boolean }
 interface Machine { id: string; legalEntityId: string; code: string; name: string; machineClass: string; maker: string | null; model: string | null; plate: string | null; ownership: string; meterUnit: string; meter: number; fuelNorm?: number | null; idleDays?: number | null; status: string; certificate?: CertState | null; permit?: { reason: string | null; until: string } | null; version: number }
 interface Places { settingsEntities?: { id: string; name: string }[]; hireEntities?: { id: string; name: string }[]; entities: { id: string; name: string }[]; projects: { id: string; code: string; name: string; legalEntityId: string }[] }
@@ -523,7 +523,7 @@ function SettingsDialog({ entities, onClose }: { entities: { id: string; name: s
   return st.data ? <SettingsForm key={`${le}-${st.data.version}`} le={le} entities={entities} setLe={setLe} st={st.data} onClose={onClose} /> : null;
 }
 function SettingsForm({ le, entities, setLe, st, onClose }: { le: string; entities: { id: string; name: string }[]; setLe: (v: string) => void; st: Settings; onClose: () => void }) {
-    const { t } = useT();
+    const { t, fmt } = useT();
     const E = t.eqp;
     const [kinds, setKinds] = useState(st.certKinds.join('\n')); const [days, setDays] = useState(String(st.permitMaxDays)); const [reason, setReason] = useState('');
     /* E-07: the daily checklist of a machine class, one item a line, "!" first for a critical item */
@@ -533,9 +533,16 @@ function SettingsForm({ le, entities, setLe, st, onClose }: { le: string; entiti
     const [lines, setLines] = useState(toLines(Object.keys(st.checklists ?? {})[0] ?? ''));
     const parsed = lines.split('\n').map((l) => l.trim()).filter(Boolean).map((l, i) => ({ id: `i${i + 1}`, text: l.replace(/^!\s*/, '').trim(), critical: l.startsWith('!') }));
     const d = Number(days);
+    /* AUD #32: the kinds no safety permission may cover (a gas detector's calibration), set by the one who grants them */
+    const listedKinds = (st.can.kinds ? kinds.split('\n') : st.certKinds).map((k) => k.trim()).filter(Boolean);
+    const [never, setNever] = useState<string[]>(st.noPermitKinds ?? []);
+    const isNever = (k: string) => never.some((x) => x.toLowerCase() === k.toLowerCase());
+    const neverNow = listedKinds.filter(isNever);
+    const dropped = (st.noPermitKinds ?? []).some((k) => !neverNow.some((x) => x.toLowerCase() === k.toLowerCase()));
+    const needReason = d > 30 || dropped;
     return (
-      <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.settings} submitLabel={t.common.save} canSubmit={!st.can.permit || (Number.isInteger(d) && d >= 1 && d <= 90 && (d <= 30 || reason.trim().length >= 10))}
-        onSubmit={async () => { await api('PUT', `/equipment/settings/${le}`, { body: { ...(st.can.kinds ? { certKinds: kinds.split('\n').map((k) => k.trim()).filter(Boolean), ...(cls.trim() ? { checklists: { ...(st.checklists ?? {}), [cls.trim().toLowerCase()]: parsed } } : {}), requireCheck: req } : {}), ...(st.can.permit ? { permitMaxDays: d, reason: d > 30 ? reason.trim() : null } : {}), expectedVersion: st.version } }); invalidate('equipment'); }}>
+      <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={E.settings} submitLabel={t.common.save} canSubmit={!st.can.permit || (Number.isInteger(d) && d >= 1 && d <= 90 && (!needReason || reason.trim().length >= 10))}
+        onSubmit={async () => { await api('PUT', `/equipment/settings/${le}`, { body: { ...(st.can.kinds ? { certKinds: kinds.split('\n').map((k) => k.trim()).filter(Boolean), ...(cls.trim() ? { checklists: { ...(st.checklists ?? {}), [cls.trim().toLowerCase()]: parsed } } : {}), requireCheck: req } : {}), ...(st.can.permit ? { permitMaxDays: d, noPermitKinds: neverNow, reason: needReason ? reason.trim() : null } : {}), expectedVersion: st.version } }); invalidate('equipment'); }}>
         {entities.length > 1 && <SelectField label={E.entity} value={le} onChange={setLe} options={entities.map((e) => ({ value: e.id, label: e.name }))} />}
         {st.can.kinds && <label className="block text-sm"><span className="mb-1 block font-medium">{E.certKinds}</span>
           <textarea className="min-h-28 w-full rounded-md border border-line bg-surface p-2 text-sm" value={kinds} onChange={(e) => setKinds(e.target.value)} data-cert-kinds />
@@ -549,7 +556,13 @@ function SettingsForm({ le, entities, setLe, st, onClose }: { le: string; entiti
         </div>}
         {st.can.permit ? <TextField label={E.permitMaxDays} value={days} onChange={setDays} inputMode="numeric" dir="ltr" hint={E.permitMaxHelp} />
           : <p className="text-sm text-fg-2">{fill(E.permitMaxIs, { n: String(st.permitMaxDays) })}</p>}
-        {st.can.permit && d > 30 && <TextField label={E.permitMaxReason} value={reason} onChange={setReason} maxLength={500} hint={E.permitMaxReasonHelp} />}
+        {st.can.permit && listedKinds.length > 0 && <fieldset className="rounded-md border border-line p-3" data-no-permit-kinds>
+          <legend className="px-1 text-sm font-medium">{E.noPermitKinds}</legend>
+          <span className="mb-2 block text-2xs text-fg-2">{E.noPermitKindsHelp}</span>
+          {listedKinds.map((k) => <label key={k} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={isNever(k)} onChange={(e) => setNever(e.target.checked ? [...never.filter((x) => x.toLowerCase() !== k.toLowerCase()), k] : never.filter((x) => x.toLowerCase() !== k.toLowerCase()))} data-no-permit-kind={k} />{k}</label>)}
+        </fieldset>}
+        {!st.can.permit && (st.noPermitKinds?.length ?? 0) > 0 && <p className="text-sm text-fg-2" data-no-permit-list>{fill(E.noPermitKindsAre, { k: st.noPermitKinds!.join(fmt.sep) })}</p>}
+        {st.can.permit && needReason && <TextField label={dropped ? E.noPermitDropReason : E.permitMaxReason} value={reason} onChange={setReason} maxLength={500} hint={E.permitMaxReasonHelp} />}
       </FormDialog>
     );
 }

@@ -18,7 +18,7 @@ function fresh() {
       { id: 'm-cr', legalEntityId: LE, code: 'CR-02', name: 'جرثقیل ۲۵ تن', machineClass: 'crane', maker: 'Tadano', model: null, plate: null, ownership: 'own', meterUnit: 'hour', meter: 5300, status: 'available', permit: null, version: 1 },
       { id: 'm-hr', legalEntityId: LE, code: 'LD-05', name: 'لودر کرایه‌ای', machineClass: 'loader', maker: 'CAT', model: '950', plate: null, ownership: 'hired', meterUnit: 'hour', meter: 800, status: 'available', permit: null, version: 1 },
     ],
-    assignments: [], readings: [], wos: [], settings: { certKinds: [], permitMaxDays: 30, checklists: {}, version: 0 }, hirePosted: {}, inspections: [], fuel: [], extTerms: [], extReceipts: [],
+    assignments: [], readings: [], wos: [], settings: { certKinds: [], noPermitKinds: [], permitMaxDays: 30, checklists: {}, version: 0 }, hirePosted: {}, inspections: [], fuel: [], extTerms: [], extReceipts: [],
     serviceLines: [{ orderId: 'po-s', lineId: 'pl-s', number: 'PO-0007', supplier: 'کرایه‌ی البرز', currency: 'IRR', description: 'Loader hire with operator', unit: 'h', unitPrice: 2000, qty: 200, left: 200 }],
     /* P1: an hour line proposed by the daily report, and a draft rate written by someone else */
     usage: [{ id: 'u0', machineId: 'm-ex', projectId: P1, day: '2026-11-20', work: 8, idle: 1, down: 0, state: 'proposed', source: 'daily-report', splitReason: null, version: 1 }],
@@ -66,6 +66,7 @@ export function equipmentRoutes() {
       if (S.wos.some((w) => w.machineId === m.id && w.kind === 'corrective' && w.state === 'open')) return problem(409, 'machine-down', 'Down', ['machine-down']);
       const judged = b.from > today() ? b.from : today();
       const permit = m.permit && m.permit.until >= judged && m.permit.from <= judged ? m.permit.reason : null;
+      if (dom.assignBlocked(S.certs.filter((c) => c.machineId === m.id), judged, true, S.settings.noPermitKinds)) return problem(409, 'certificate-no-permit', 'A kind no safety permission covers has expired', ['certificate-no-permit']);
       if (dom.assignBlocked(S.certs.filter((c) => c.machineId === m.id), judged, !!permit)) return problem(409, 'certificate-expired', 'Certificate expired', ['certificate-expired']);
       if (S.assignments.some((a) => a.machineId === m.id && a.state !== 'cancelled' && dom.assignmentsOverlap(a, { from: b.from, to: b.to ?? null }))) return problem(409, 'assigned', 'Assigned elsewhere', ['assigned']);
       const a = { id: nid('a'), machineId: m.id, projectId: b.projectId, from: b.from, to: b.to ?? null, state: 'active', safetyPermission: permit };
@@ -76,6 +77,7 @@ export function equipmentRoutes() {
       const m = S.machines.find((x) => x.id === u.split('/')[3]); const b = body(raw);
       const max = new Date(Date.now() + S.settings.permitMaxDays * 86_400_000).toISOString().slice(0, 10);
       if (b.until > max) return problem(400, 'validation', `A permission lasts at most ${S.settings.permitMaxDays} days`);
+      if (dom.assignBlocked(S.certs.filter((c) => c.machineId === m.id), today(), true, S.settings.noPermitKinds)) return problem(409, 'certificate-no-permit', 'A kind no safety permission covers has expired', ['certificate-no-permit']);
       m.permit = { reason: b.reason, from: today(), until: b.until }; return [204, null];
     }],
     ['POST', /^\/equipment\/machines\/[^/]+\/usage$/, (u, raw) => {
@@ -162,6 +164,8 @@ export function equipmentRoutes() {
       if (b.certKinds !== undefined && S.role !== 'manager') return problem(403, 'permission-denied', 'Needs equipment.machine.manage');
       if (b.permitMaxDays !== undefined && S.role !== 'hse') return problem(403, 'permission-denied', 'Needs equipment.safety.permit');
       if (b.permitMaxDays !== undefined && b.permitMaxDays > 30 && (b.reason ?? '').trim().length < 10) return problem(400, 'validation', 'Above 30 days, say why');
+      if (b.noPermitKinds !== undefined && S.role !== 'hse') return problem(403, 'permission-denied', 'Needs equipment.safety.permit');
+      if (b.noPermitKinds !== undefined) { if (b.noPermitKinds.some((k) => !S.settings.certKinds.some((y) => y.toLowerCase() === k.toLowerCase()))) return problem(400, 'validation', 'Each kind is one of the list'); if (S.settings.noPermitKinds.some((k) => !b.noPermitKinds.some((y) => y.toLowerCase() === k.toLowerCase())) && (b.reason ?? '').trim().length < 10) return problem(400, 'validation', 'Say why'); S.settings.noPermitKinds = b.noPermitKinds; }
       if (b.certKinds !== undefined) S.settings.certKinds = b.certKinds; if (b.checklists !== undefined) S.settings.checklists = b.checklists; if (b.requireCheck !== undefined) S.settings.requireCheck = b.requireCheck; if (b.permitMaxDays !== undefined) S.settings.permitMaxDays = b.permitMaxDays; S.settings.version += 1; return [204, null]; }],
     ['POST', /^\/equipment\/machines\/[^/]+\/certificates$/, (u, raw) => { const b = body(raw);
       if (S.settings.certKinds.length) { const held = S.certs.filter((c) => c.machineId === u.split('/')[3]).map((c) => c.kind); const k = [...S.settings.certKinds, ...held].find((x) => x.toLowerCase() === b.kind.trim().toLowerCase()); if (!k) return problem(400, 'validation', 'A certificate kind of the company list'); b.kind = held.find((x) => x.toLowerCase() === k.toLowerCase()) ?? k; } S.certs.push({ id: nid('c'), machineId: u.split('/')[3], kind: b.kind, reference: b.reference ?? null, validUntil: b.validUntil }); { const m = S.machines.find((x) => x.id === u.split('/')[3]); if (!dom.assignBlocked(S.certs.filter((c) => c.machineId === m.id), today(), false)) m.permit = null; } return [201, { id: 'c' }]; }],

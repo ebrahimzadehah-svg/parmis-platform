@@ -108,3 +108,20 @@ describe('equipment: fuel audit FUEL-01..03', () => {
     expect(r.every((x) => !x.anomaly)).toBe(true);
   });
 });
+
+describe('equipment: kinds no safety permission covers (AUD #32, gas detectors)', () => {
+  const certs = [{ kind: 'Calibration', validUntil: '2027-01-05' }, { kind: 'Inspection', validUntil: '2027-06-01' }];
+  it('an expired calibration blocks even under a permission when the company lists it; others stay coverable', () => {
+    expect(assignBlocked(certs, '2027-01-06', true)).toBe(false);
+    expect(assignBlocked(certs, '2027-01-06', true, ['calibration'])).toBe(true); /* any case */
+    expect(assignBlocked(certs, '2027-01-06', true, [' CALIBRATION '])).toBe(true); /* the listed spelling, trimmed, any case */
+    expect(assignBlocked(certs, '2027-01-06', false, ['calibration'])).toBe(true);
+    expect(assignBlocked(certs, '2027-01-04', true, ['calibration'])).toBe(false); /* still valid */
+    expect(assignBlocked(certs, '2027-01-06', true, ['inspection'])).toBe(false); /* the listed kind is valid */
+    expect(assignBlocked(certs, '2027-06-02', true, ['inspection'])).toBe(true);
+  });
+  it('only a renewed certificate restores it (the latest of the kind decides)', () => {
+    const renewed = [...certs, { kind: 'calibration', validUntil: '2027-07-05' }];
+    expect(assignBlocked(renewed, '2027-01-06', false, ['Calibration'])).toBe(false);
+  });
+});
