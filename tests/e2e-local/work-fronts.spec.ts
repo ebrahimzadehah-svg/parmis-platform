@@ -516,13 +516,13 @@ test('WF-4b (WORK-FRONTS-WF4.md §4, §7.3; E19, E20): 4 welds of W-07 at 10 % �
   await expect(page.locator('[data-fpy]')).toHaveAttribute('data-fpy', '0');
 });
 
-test('WF-4c (WORK-FRONTS-WF4.md §5, §7.4; E21, E22; AUD-RD #29): a pack is not ready while a weld is not welded or its heat treatment is missing (each named); the heat-treatment record is reviewed against the procedure, a rejected cycle kept, the recorder cannot accept; a flange joint’s bolt evidence (75 % then complete) submitted and accepted by another person before release (AUD-RD #26); ready, 14 bar under the class\'s 15 is refused; 15 bar passes', async ({ page, request, baseURL }) => {
+test('WF-4c (WORK-FRONTS-WF4.md §5, §7.4; E21, E22; AUD-RD #29): a pack is not ready while a weld is not welded or its heat treatment is missing (each named); W01 of unknown thickness under the class’s 19 mm waits for the engineer’s decision; the heat-treatment record is reviewed against the procedure, a rejected cycle kept, the recorder cannot accept, the hardness readings are asked before the acceptance; a flange joint’s bolt evidence (75 % then complete) submitted and accepted by another person before release (AUD-RD #26); ready, 14 bar under the class\'s 15 is refused; 15 bar passes', async ({ page, request, baseURL }) => {
   test.slow();
   const d = new Date(Date.now() - 60 * 86_400_000);
   const tested = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const put = (p: string, data: unknown) => request.put(api(baseURL, p), { data });
   const post = (p: string, data: unknown = {}) => request.post(api(baseURL, p), { data });
-  await put(`/site/projects/${P1}/piping/classes`, { code: 'A1', processes: ['GTAW'], material: 'P1', testBar: 15 });
+  await put(`/site/projects/${P1}/piping/classes`, { code: 'A1', processes: ['GTAW'], material: 'P1', testBar: 15, pwhtMm: 19, hardnessMax: 248, hardnessScale: 'HV10' });
   await put(`/site/projects/${P1}/piping/lines`, { rows: [{ line: 'A1-1003', classCode: 'A1' }] });
   await put(`/site/projects/${P1}/welders`, { stamp: 'W-07', name: 'Welder seven' });
   await post('/site/welders/wd-W-07/quals', { process: 'GTAW', material: 'P1', sizeMin: 2, sizeMax: 24, testedOn: tested });
@@ -536,6 +536,16 @@ test('WF-4c (WORK-FRONTS-WF4.md §5, §7.4; E21, E22; AUD-RD #29): a pack is not
   const tp = packs.locator('[data-pack="TP-01"]');
   await expect(tp).toHaveAttribute('data-pack-ready', '0');
   await expect(tp.locator('[data-pack-gaps]')).toContainText('A1-1003-W02: not welded');
+  /* AUD-RD #29 (D3): the class needs heat treatment from 19 mm and W01's thickness is not known: the engineer decides */
+  await expect(tp.locator('[data-pack-gaps]')).toContainText('A1-1003-W01: heat treatment not decided');
+  await expect(page.locator('[data-pwht-need="A1-1003-W01"]')).toHaveAttribute('data-need', 'unknown');
+  await page.locator('[data-pwht-decide="A1-1003-W01"]').click();
+  const dd = page.getByRole('dialog');
+  await dd.getByLabel('Decision').selectOption('exempt');
+  await dd.getByLabel('Reason (thickness measured, specification, engineer’s note)').fill('measured 8 mm');
+  await dd.getByRole('button', { name: 'Decide' }).click();
+  await expect(page.locator('[data-pwht-need="A1-1003-W01"]')).toHaveAttribute('data-need', 'not-required');
+  await expect(tp.locator('[data-pack-gaps]')).not.toContainText('heat treatment not decided');
   /* welded, its heat treatment is still missing */
   await page.locator('[data-record="A1-1003-W02"]').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Record the weld' }).click();
@@ -582,6 +592,9 @@ test('WF-4c (WORK-FRONTS-WF4.md §5, §7.4; E21, E22; AUD-RD #29): a pack is not
   await expect(tp.locator('[data-pack-gaps]')).toContainText('A1-1003-W02: heat treatment missing');
   await request.post(api(baseURL, '/__e2e/wf/role'), { data: { role: 'manager' } });
   await page.locator('[data-pwht="A1-1003-W02"]').click();
+  /* the class's hardness maximum (248 HV10): readings are needed before the acceptance */
+  await expect(page.getByRole('dialog').locator('[data-pwht-accept="2"]')).toBeDisabled();
+  await page.getByRole('dialog').getByLabel('Hardness readings (at most 248 HV10)').fill('230 236');
   await page.getByRole('dialog').locator('[data-pwht-accept="2"]').click();
   await expect(page.getByText('Heat treatment accepted')).toBeVisible();
   await page.keyboard.press('Escape');

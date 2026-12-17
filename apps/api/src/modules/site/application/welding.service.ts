@@ -9,7 +9,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import { createHash } from 'node:crypto';
-import { checkWeldList, parseTrace, reviewTrace, type PwhtReview, diameterInches, diffWelds, localDay, ndtSelect, ndtCoverage, packRelease, arcEnergy, firstPassYield, packReadiness, pressureVerdict, qualCheck, repairRate, type NdtRecord, type WelderFacts, type WeldRow } from '@pax/domain';
+import { checkWeldList, hardnessVerdict, parseTrace, pwhtRequirement, reviewTrace, type PwhtReview, diameterInches, diffWelds, localDay, ndtSelect, ndtCoverage, packRelease, arcEnergy, firstPassYield, packReadiness, pressureVerdict, qualCheck, repairRate, type NdtRecord, type WelderFacts, type WeldRow } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -26,8 +26,8 @@ const invalid = (path: string, code: string, m: string) => new ProblemException(
 const P = { view: 'site.workfront.view', plan: 'site.workfront.plan', report: 'site.report.create' } as const;
 const day = (v: unknown) => (v === null || v === undefined ? null : v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
 
-export interface WeldRowIn { tag: string; line: string; spool?: string | null; type: string; size: number; schedule?: string | null; material: string; field?: boolean; pwht?: boolean }
-export interface ClassIn { code: string; processes: string[]; material: string; ndtBw?: number | null; ndtOther?: number | null; ndtMethod?: string | null; testBar?: number | null; holdMin?: number | null; pwhtMm?: number | null; source?: string | null }
+export interface WeldRowIn { tag: string; line: string; spool?: string | null; type: string; size: number; schedule?: string | null; material: string; field?: boolean; pwht?: boolean; thickness?: number | null }
+export interface ClassIn { code: string; processes: string[]; material: string; ndtBw?: number | null; ndtOther?: number | null; ndtMethod?: string | null; testBar?: number | null; holdMin?: number | null; pwhtMm?: number | null; hardnessMax?: number | null; hardnessScale?: string | null; source?: string | null }
 export interface QualIn { process: string; material: string; sizeMin: number; sizeMax: number; testedOn: string; certRef?: string | null; suspended?: boolean }
 
 @Injectable()
@@ -69,7 +69,7 @@ export class WeldingService {
     const lines = await db.selectFrom('site_pipe_lines').selectAll().where('project_id', '=', toBin(projectId)).orderBy('line').limit(5000).execute() as Row[];
     const code = new Map(classes.map((c) => [fromBin(c.id), c.code as string]));
     return {
-      classes: classes.map((c) => ({ id: fromBin(c.id), code: c.code as string, processes: json<string[]>(c.processes, []), material: c.material as string, ndtBw: c.ndt_bw === null ? null : n(c.ndt_bw), ndtOther: c.ndt_other === null ? null : n(c.ndt_other), ndtMethod: (c.ndt_method ?? null) as string | null, testBar: c.test_bar === null ? null : n(c.test_bar), holdMin: c.hold_min === null ? null : Number(c.hold_min), pwhtMm: c.pwht_mm === null ? null : n(c.pwht_mm), source: (c.source ?? null) as string | null })),
+      classes: classes.map((c) => ({ id: fromBin(c.id), code: c.code as string, processes: json<string[]>(c.processes, []), material: c.material as string, ndtBw: c.ndt_bw === null ? null : n(c.ndt_bw), ndtOther: c.ndt_other === null ? null : n(c.ndt_other), ndtMethod: (c.ndt_method ?? null) as string | null, testBar: c.test_bar === null ? null : n(c.test_bar), holdMin: c.hold_min === null ? null : Number(c.hold_min), pwhtMm: c.pwht_mm === null ? null : n(c.pwht_mm), hardnessMax: c.hardness_max === null || c.hardness_max === undefined ? null : n(c.hardness_max), hardnessScale: (c.hardness_scale ?? null) as string | null, source: (c.source ?? null) as string | null })),
       lines: lines.map((l) => ({ line: l.line as string, classCode: code.get(fromBin(l.class_id)) ?? null, system: (l.system_ref ?? null) as string | null })),
       welders: await this.welderViews(db, projectId, await this.today(db, (await this.company.getProject(ctx, projectId)).legalEntityId)),
       can: { plan: await can('plan'), report: await can('report') },
@@ -81,7 +81,7 @@ export class WeldingService {
     const db = this.db(ctx);
     const procs = [...new Set(b.processes.map((x) => x.trim().toUpperCase()).filter(Boolean))];
     if (!procs.length) throw invalid('processes', 'required', 'Name the processes of the welding procedure');
-    const vals = { processes: JSON.stringify(procs), material: b.material.trim().toUpperCase(), ndt_bw: b.ndtBw ?? null, ndt_other: b.ndtOther ?? null, ndt_method: b.ndtMethod?.trim().toUpperCase() || null, test_bar: b.testBar ?? null, hold_min: b.holdMin ?? null, pwht_mm: b.pwhtMm ?? null, source: b.source?.trim() || null, updated_by: toBin(me) };
+    const vals = { processes: JSON.stringify(procs), material: b.material.trim().toUpperCase(), ndt_bw: b.ndtBw ?? null, ndt_other: b.ndtOther ?? null, ndt_method: b.ndtMethod?.trim().toUpperCase() || null, test_bar: b.testBar ?? null, hold_min: b.holdMin ?? null, pwht_mm: b.pwhtMm ?? null, hardness_max: b.hardnessMax ?? null, hardness_scale: b.hardnessScale?.trim().toUpperCase() || null, source: b.source?.trim() || null, updated_by: toBin(me) };
     const code = b.code.trim().toUpperCase();
     const have = await db.selectFrom('site_pipe_classes').select('id').where('project_id', '=', toBin(projectId)).where('code', '=', code).executeTakeFirst() as Row | undefined;
     const id = have ? fromBin(have.id) : uuidv7();
@@ -185,6 +185,7 @@ export class WeldingService {
     const db = this.db(ctx);
     await this.tagged(db, projectId, b.workItemId);
     const rows: WeldRow[] = b.rows.map((r, i) => ({ row: i + 2, tag: r.tag.trim(), line: r.line.trim(), spool: r.spool?.trim() || null, type: r.type.trim().toUpperCase(), size: r.size, schedule: r.schedule?.trim() || null, material: r.material.trim().toUpperCase(), field: !!r.field, pwht: !!r.pwht }));
+    const thick = new Map(b.rows.map((r) => [r.tag.trim(), r.thickness ?? null]));
     const lines = new Set((await db.selectFrom('site_pipe_lines').select('line').where('project_id', '=', toBin(projectId)).execute() as Row[]).map((l) => l.line as string));
     const spools = new Set((await db.selectFrom('site_tags').select('tag').where('project_id', '=', toBin(projectId)).where('state', '!=', 'void').execute() as Row[]).map((t) => t.tag as string));
     const issues = checkWeldList(rows, { lines, spools });
@@ -202,7 +203,7 @@ export class WeldingService {
       for (const r of rows) {
         let tagId = have.get(r.tag)?.id as Buffer | undefined;
         if (!tagId) { tagId = toBin(uuidv7()); await trx.insertInto('site_tags').values({ id: tagId, project_id: toBin(projectId), work_item_id: toBin(b.workItemId), tag: r.tag, tag_type: 'weld', location_id: null, doc_ref: b.docRef?.trim() || null, state: 'active', created_by: toBin(me), updated_by: toBin(me) }).execute(); }
-        const vals = { line: r.line, spool: r.spool, weld_type: r.type, size: String(r.size), schedule: r.schedule, material: r.material, field: !!r.field, pwht: !!r.pwht, revision, active: true, red: red.has(r.tag), updated_by: toBin(me) };
+        const vals = { line: r.line, spool: r.spool, weld_type: r.type, size: String(r.size), schedule: r.schedule, material: r.material, field: !!r.field, pwht: !!r.pwht, thickness_mm: thick.get(r.tag) === null || thick.get(r.tag) === undefined ? null : String(thick.get(r.tag)), revision, active: true, red: red.has(r.tag), updated_by: toBin(me) };
         const u = await trx.updateTable('site_welds').set(vals).where('tag_id', '=', tagId).executeTakeFirst();
         if (!Number(u.numUpdatedRows)) await trx.insertInto('site_welds').values({ id: toBin(uuidv7()), project_id: toBin(projectId), work_item_id: toBin(b.workItemId), tag_id: tagId, tag: r.tag, ...vals, state: 'planned', created_by: toBin(me) }).execute();
       }
@@ -213,15 +214,29 @@ export class WeldingService {
       return { revision, diff, warnings };
     });
   }
+  /* AUD-RD #29 (D3): each weld's heat-treatment need from the engineer's decision, its flag, or its thickness against
+     its line class's threshold (unknown thickness under a threshold: the engineer decides) */
+  private async needs(db: Kysely<any>, projectId: Buffer, welds: Row[]) {
+    const lines = [...new Set(welds.map((w) => w.line as string))];
+    const cls = lines.length ? await db.selectFrom('site_pipe_lines as l').innerJoin('site_pipe_classes as c', 'c.id', 'l.class_id').select(['l.line', 'c.pwht_mm', 'c.hardness_max', 'c.hardness_scale']).where('l.project_id', '=', projectId).where('l.line', 'in', lines).execute() as Row[] : [];
+    const byLine = new Map(cls.map((c) => [c.line as string, c]));
+    return new Map(welds.map((w) => {
+      const c = byLine.get(w.line as string);
+      const r = pwhtRequirement({ decision: (w.pwht_decision ?? null) as 'required' | 'exempt' | null, flag: Boolean(w.pwht), thicknessMm: w.thickness_mm === null || w.thickness_mm === undefined ? null : n(w.thickness_mm), classFromMm: c?.pwht_mm === null || c?.pwht_mm === undefined ? null : n(c.pwht_mm) });
+      return [fromBin(w.id), { ...r, hardnessMax: c?.hardness_max === null || c?.hardness_max === undefined ? null : n(c.hardness_max), hardnessScale: (c?.hardness_scale ?? null) as string | null }];
+    }));
+  }
+
   async welds(ctx: RequestContext, projectId: string, workItemId: string) {
     const { can } = await this.rightAt(ctx, projectId, 'view');
     const db = this.db(ctx);
     const rows = await db.selectFrom('site_welds').selectAll().where('project_id', '=', toBin(projectId)).where('work_item_id', '=', toBin(workItemId)).orderBy('tag').limit(20_000).execute() as Row[];
     const revs = await db.selectFrom('site_weld_revisions').selectAll().where('project_id', '=', toBin(projectId)).where('work_item_id', '=', toBin(workItemId)).orderBy('revision', 'desc').limit(50).execute() as Row[];
     const live = rows.filter((w) => w.active);
+    const need = await this.needs(db, toBin(projectId), rows);
     return {
       items: rows.map((w) => ({ id: fromBin(w.id), tag: w.tag as string, line: w.line as string, spool: (w.spool ?? null) as string | null, type: w.weld_type as string, size: n(w.size), schedule: (w.schedule ?? null) as string | null, material: w.material as string, field: Boolean(w.field), pwht: Boolean(w.pwht),
-        revision: Number(w.revision), active: Boolean(w.active), red: Boolean(w.red), state: w.state as string, weldedOn: day(w.welded_on), repairs: Number(w.repairs ?? 0), pwhtOn: day(w.pwht_on), welders: json<{ stamp: string; process: string }[]>(w.welders, []) })),
+        revision: Number(w.revision), active: Boolean(w.active), red: Boolean(w.red), state: w.state as string, weldedOn: day(w.welded_on), repairs: Number(w.repairs ?? 0), pwhtOn: day(w.pwht_on), thickness: w.thickness_mm === null || w.thickness_mm === undefined ? null : n(w.thickness_mm), pwhtNeed: need.get(fromBin(w.id))!.need, pwhtBasis: need.get(fromBin(w.id))!.basis, pwhtDecision: (w.pwht_decision ?? null) as string | null, pwhtDecisionNote: (w.pwht_decision_note ?? null) as string | null, welders: json<{ stamp: string; process: string }[]>(w.welders, []) })),
       revisions: revs.map((r) => ({ revision: Number(r.revision), docRef: (r.doc_ref ?? null) as string | null, rows: Number(r.rows_count), diff: json(r.diff, null), warnings: json<unknown[]>(r.warnings, []) })),
       di: diameterInches(live.map((w) => ({ size: n(w.size), done: w.state !== 'planned' }))),
       settings: await this.settingsOf(db, projectId, workItemId),
@@ -429,7 +444,8 @@ export class WeldingService {
       for (const r of rows) if (r.component_id) { const k = fromBin(r.tag_id); const x = done.get(k) ?? new Set<string>(); x.add(fromBin(r.component_id)); done.set(k, x); }
     }
     const open = welds.length ? new Set((await db.selectFrom('site_ndt').select('weld_id').where('weld_id', 'in', welds.map((w) => w.id)).where('result', 'is', null).execute() as Row[]).map((r) => fromBin(r.weld_id))) : new Set<string>();
-    const rd = packReadiness(welds.map((w) => ({ tag: w.tag as string, state: w.state as 'planned' | 'welded' | 'repair', missing: needed.filter((c) => !done.get(fromBin(w.tag_id))?.has(c.id)).map((c) => c.code), ndtOpen: open.has(fromBin(w.id)), pwhtNeeded: Boolean(w.pwht), pwhtDone: !!w.pwht_on })), 0);
+    const need = await this.needs(db, toBin(projectId), welds);
+    const rd = packReadiness(welds.map((w) => ({ tag: w.tag as string, state: w.state as 'planned' | 'welded' | 'repair', missing: needed.filter((c) => !done.get(fromBin(w.tag_id))?.has(c.id)).map((c) => c.code), ndtOpen: open.has(fromBin(w.id)), pwhtNeeded: need.get(fromBin(w.id))!.need === 'required', pwhtUndecided: need.get(fromBin(w.id))!.need === 'unknown', pwhtDone: !!w.pwht_on })), 0);
     const cls = lines.length ? await db.selectFrom('site_pipe_lines as l').innerJoin('site_pipe_classes as c', 'c.id', 'l.class_id').select(['c.test_bar', 'c.hold_min']).where('l.project_id', '=', toBin(projectId)).where('l.line', 'in', lines).execute() as Row[] : [];
     const bars = [...new Set(cls.map((c) => (c.test_bar === null ? null : n(c.test_bar))))];
     /* AUD-RD #24: every attempt kept; the temporary items to reinstate and their release */
@@ -544,10 +560,25 @@ export class WeldingService {
     const rows = await db.selectFrom('site_pwht_cycles').selectAll().where('weld_id', '=', w.id).orderBy('seq').execute() as Row[];
     const procs = new Map((rows.length ? await db.selectFrom('site_pwht_procedures').selectAll().where('id', 'in', rows.map((r) => r.procedure_id)).execute() as Row[] : []).map((r) => [fromBin(r.id), this.procView(r)]));
     return {
+      ...(await (async () => { const x = (await this.needs(db, w.project_id, [w])).get(fromBin(w.id))!; return { need: x.need, basis: x.basis, hardnessMax: x.hardnessMax, hardnessScale: x.hardnessScale }; })()),
       tag: w.tag as string, needed: Boolean(w.pwht), welded: w.state === 'welded', treatedOn: day(w.pwht_on), can: { report: await can('report') },
       procedures: await this.pwhtProcedures(ctx, fromBin(w.project_id)),
-      cycles: rows.map((r) => ({ id: fromBin(r.id), seq: Number(r.seq), procedure: procs.get(fromBin(r.procedure_id)) ?? null, method: r.method as string, chartRef: r.chart_ref as string, unit: r.unit as string, hash: (r.raw_hash ?? null) as string | null, verdict: r.verdict as string, result: json<PwhtReview | null>(r.result, null), recordedOn: day(r.recorded_on), mine: me !== null && fromBin(r.recorded_by) === me, review: (r.review ?? null) as string | null, reviewedOn: day(r.reviewed_on), note: (r.note ?? null) as string | null })),
+      cycles: rows.map((r) => ({ id: fromBin(r.id), seq: Number(r.seq), procedure: procs.get(fromBin(r.procedure_id)) ?? null, method: r.method as string, chartRef: r.chart_ref as string, unit: r.unit as string, hash: (r.raw_hash ?? null) as string | null, verdict: r.verdict as string, result: json<PwhtReview | null>(r.result, null), recordedOn: day(r.recorded_on), mine: me !== null && fromBin(r.recorded_by) === me, review: (r.review ?? null) as string | null, reviewedOn: day(r.reviewed_on), note: (r.note ?? null) as string | null, hardness: json<{ readings: number[]; max: number | null; scale: string | null; verdict: string } | null>(r.hardness, null) })),
     };
+  }
+  /* D3: the engineer's decision on a weld's heat treatment (required or exempt), with its note; not after it is treated */
+  async decidePwht(ctx: RequestContext, weldId: string, b: { decision: 'required' | 'exempt'; note: string }) {
+    const db = this.db(ctx);
+    const w = await this.weldFor(db, weldId);
+    const { p } = await this.rightAt(ctx, fromBin(w.project_id), 'plan');
+    const me = this.me(ctx);
+    if (w.pwht_on) throw new ProblemException(409, 'pwht-done', 'Already treated', {}, [{ path: 'weld', message: 'pwht-done' }]);
+    const note = b.note.trim();
+    if (note.length < 3) throw invalid('note', 'note-required', 'Give the reason of the decision');
+    const today = await this.today(db, p.legalEntityId);
+    await db.updateTable('site_welds').set((eb) => ({ pwht_decision: b.decision, pwht_decision_note: note, pwht_decided_by: toBin(me), pwht_decided_on: today, updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', w.id).execute();
+    await this.audit.record(db, ctx, { action: 'site.weld.pwht-decision', objectModule: 'site', objectType: 'weld', objectId: weldId, projectId: p.id, changes: { tag: w.tag, decision: b.decision, note, before: w.pwht_decision ?? null } });
+    return { decision: b.decision };
   }
   async recordPwht(ctx: RequestContext, weldId: string, b: { procedureId: string; method: 'resistance' | 'induction' | 'furnace'; chartRef: string; unit?: 'C' | 'F'; trace?: string | null }) {
     const db = this.db(ctx);
@@ -555,7 +586,9 @@ export class WeldingService {
     const { p, can } = await this.rightAt(ctx, fromBin(w.project_id), 'view');
     if (!(await can('report'))) throw denied('Needs site.report.create');
     const me = this.me(ctx);
-    if (!w.pwht) throw new ProblemException(409, 'pwht-not-needed', 'This weld needs no heat treatment', {}, [{ path: 'weld', message: 'pwht-not-needed' }]);
+    const nd = (await this.needs(db, w.project_id, [w])).get(fromBin(w.id))!;
+    if (nd.need === 'unknown') throw new ProblemException(409, 'pwht-undecided', 'The engineer decides whether this weld needs heat treatment', {}, [{ path: 'weld', message: 'pwht-undecided' }]);
+    if (nd.need !== 'required') throw new ProblemException(409, 'pwht-not-needed', 'This weld needs no heat treatment', {}, [{ path: 'weld', message: 'pwht-not-needed' }]);
     if (w.state !== 'welded') throw new ProblemException(409, 'not-welded', 'Heat treatment follows the weld', {}, [{ path: 'weld', message: 'not-welded' }]);
     if (w.pwht_on) throw new ProblemException(409, 'pwht-done', 'Already recorded', {}, [{ path: 'weld', message: 'pwht-done' }]);
     const pr = await db.selectFrom('site_pwht_procedures').selectAll().where('id', '=', toBin(b.procedureId)).where('project_id', '=', w.project_id).executeTakeFirst() as Row | undefined;
@@ -585,7 +618,7 @@ export class WeldingService {
     await this.audit.record(db, ctx, { action: 'site.weld.pwht-cycle', objectModule: 'site', objectType: 'weld', objectId: weldId, projectId: p.id, changes: { tag: w.tag, seq, procedure: `${proc.code} r${proc.revision}`, method: b.method, chart: b.chartRef, hash, verdict, longestMin: result?.longestMin ?? null } });
     return { id, seq, verdict, result, same: false };
   }
-  async reviewPwht(ctx: RequestContext, cycleId: string, b: { accept: boolean; note?: string | null }) {
+  async reviewPwht(ctx: RequestContext, cycleId: string, b: { accept: boolean; note?: string | null; hardness?: number[] | null }) {
     const db = this.db(ctx);
     const c = await db.selectFrom('site_pwht_cycles').selectAll().where('id', '=', toBin(cycleId)).executeTakeFirst() as Row | undefined;
     if (!c) throw new ProblemException(404, 'not-found', 'Not found');
@@ -599,13 +632,20 @@ export class WeldingService {
     if (b.accept && c.verdict !== 'accepted' && c.verdict !== 'manual') throw new ProblemException(409, 'trace-not-accepted', 'The record does not show the holding time in the band', {}, [{ path: 'cycle', message: 'trace-not-accepted' }]);
     if (!b.accept && !note) throw invalid('note', 'note-required', 'Say why it is rejected');
     if (b.accept && c.verdict === 'manual' && !note) throw invalid('note', 'note-required', 'Say what was checked on the chart');
+    /* D3: the hardness after heat treatment against the class's maximum, when the class sets one */
+    const hn = (await this.needs(db, w.project_id, [w])).get(fromBin(w.id))!;
+    const readings = (b.hardness ?? []).filter((x) => Number.isFinite(x));
+    const hv = hardnessVerdict(readings, hn.hardnessMax);
+    if (b.accept && hv === 'missing') throw invalid('hardness', 'hardness-missing', 'Give the hardness readings the class requires');
+    if (b.accept && hv === 'fail') throw new ProblemException(409, 'hardness-fail', 'A hardness reading is above the class maximum', {}, [{ path: 'hardness', message: 'hardness-fail' }]);
+    const hardness = readings.length || hn.hardnessMax !== null ? JSON.stringify({ readings, max: hn.hardnessMax, scale: hn.hardnessScale, verdict: hv }) : null;
     const today = await this.today(db, p.legalEntityId);
-    await db.updateTable('site_pwht_cycles').set((eb) => ({ review: b.accept ? 'accepted' : 'rejected', reviewed_by: toBin(me), reviewed_on: today, note, updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', c.id).execute();
+    await db.updateTable('site_pwht_cycles').set((eb) => ({ review: b.accept ? 'accepted' : 'rejected', reviewed_by: toBin(me), reviewed_on: today, note, hardness, updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', c.id).execute();
     if (b.accept) {
       const pr = await db.selectFrom('site_pwht_procedures').select('low_c').where('id', '=', c.procedure_id).executeTakeFirst() as Row | undefined;
       await db.updateTable('site_welds').set((eb) => ({ pwht_on: today, pwht_chart: c.chart_ref, pwht_hold_c: pr ? Math.round(n(pr.low_c)) : null, updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', w.id).execute();
     }
-    await this.audit.record(db, ctx, { action: b.accept ? 'site.weld.pwht-accepted' : 'site.weld.pwht-rejected', objectModule: 'site', objectType: 'weld', objectId: fromBin(w.id), projectId: p.id, changes: { tag: w.tag, seq: Number(c.seq), verdict: c.verdict, note } });
+    await this.audit.record(db, ctx, { action: b.accept ? 'site.weld.pwht-accepted' : 'site.weld.pwht-rejected', objectModule: 'site', objectType: 'weld', objectId: fromBin(w.id), projectId: p.id, changes: { tag: w.tag, seq: Number(c.seq), verdict: c.verdict, note, hardness: readings.length ? readings : undefined, hardnessVerdict: hv } });
     /* a rejected cycle proposes a nonconformity on the weld (quality raises it); a new cycle follows, never a replacement */
     return { review: b.accept ? 'accepted' : 'rejected', ncr: b.accept ? null : { workItemId: fromBin(w.work_item_id), source: 'site' as const, severity: 'major' as const, title: `Heat treatment rejected: ${w.tag as string} (cycle ${Number(c.seq)})`, tags: null } };
   }

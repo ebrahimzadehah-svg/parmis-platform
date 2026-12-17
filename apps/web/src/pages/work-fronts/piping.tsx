@@ -15,11 +15,11 @@ import { Shell } from '@/shell/shell';
 import { Loaded } from '../common';
 import { useSite } from '../site/site';
 
-interface PipeClass { id: string; code: string; processes: string[]; material: string; ndtBw: number | null; ndtOther: number | null; ndtMethod: string | null; testBar: number | null; source: string | null }
+interface PipeClass { id: string; code: string; processes: string[]; material: string; ndtBw: number | null; ndtOther: number | null; ndtMethod: string | null; testBar: number | null; pwhtMm?: number | null; hardnessMax?: number | null; hardnessScale?: string | null; source: string | null }
 interface Qual { id: string; process: string; material: string; sizeMin: number; sizeMax: number; testedOn: string; suspended: boolean; certRef: string | null; today: string | null }
 interface Welder { id: string; stamp: string; name: string; active: boolean; lastWeld: Record<string, string>; quals: Qual[] }
 interface Setup { classes: PipeClass[]; lines: { line: string; classCode: string | null; system: string | null }[]; welders: Welder[]; can: { plan: boolean; report: boolean } }
-interface Weld { id: string; tag: string; line: string; spool: string | null; type: string; size: number; material: string; pwht?: boolean; pwhtOn?: string | null; repairs?: number; active: boolean; red: boolean; state: string; weldedOn: string | null; welders: { stamp: string; process: string; lot?: string; arcEnergy?: number | null }[] }
+interface Weld { id: string; tag: string; line: string; spool: string | null; type: string; size: number; material: string; pwht?: boolean; pwhtOn?: string | null; thickness?: number | null; pwhtNeed?: 'required' | 'not-required' | 'unknown'; pwhtDecision?: string | null; pwhtDecisionNote?: string | null; repairs?: number; active: boolean; red: boolean; state: string; weldedOn: string | null; welders: { stamp: string; process: string; lot?: string; arcEnergy?: number | null }[] }
 interface Welds { items: Weld[]; revisions: { revision: number; docRef: string | null; diff: { added: string[]; removed: { tag: string }[]; changed: { tag: string; red: boolean }[] } | null; warnings: { tag: string; code: string }[] }[]; di: { total: number; done: number; percent: number }; settings: { weldComponentId: string | null; testComponentId?: string | null; continuityMonths: number }; can: { plan: boolean; report: boolean } }
 
 const faDigits = (v: string) => v.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/٫/g, '.');
@@ -28,7 +28,7 @@ const split = (l: string) => l.split(l.includes('\t') ? '\t' : /[,;]/).map((x) =
 export function parseWelds(text: string) {
   return text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map(split)
     .filter((c) => c.length >= 7 && /\d/.test(c[4]!) && !/^tag$/i.test(c[0]!))
-    .map((c) => ({ tag: c[0]!, line: c[1]!, spool: c[2] || null, type: c[3]!.toUpperCase(), size: Number(faDigits(c[4]!)), schedule: c[5] || null, material: c[6]! }));
+    .map((c) => ({ tag: c[0]!, line: c[1]!, spool: c[2] || null, type: c[3]!.toUpperCase(), size: Number(faDigits(c[4]!)), schedule: c[5] || null, material: c[6]!, thickness: c[7] && Number.isFinite(Number(faDigits(c[7]))) && Number(faDigits(c[7])) > 0 ? Number(faDigits(c[7])) : null }));
 }
 /* a pasted line row: line, class, system */
 export function parseLines(text: string) {
@@ -51,6 +51,7 @@ export function PipingPage({ projectId }: { projectId: string }) {
   const rows = useMemo(() => parseWelds(text), [text]);
   const [recording, setRecording] = useState<Weld | null>(null);
   const [pwht, setPwht] = useState<Weld | null>(null);
+  const [deciding, setDeciding] = useState<Weld | null>(null);
   const comps = tagged.find((m) => m.id === w)?.components ?? [];
   return (
     <Shell crumbs={[{ label: t.nav.projects, path: '/projects' }, { label: W.tab, path: `/p/${projectId}?tab=fronts` }, { label: PW.title }]}>
@@ -98,7 +99,11 @@ export function PipingPage({ projectId }: { projectId: string }) {
                         <td><span className="flex items-center gap-1">{x.red && <span data-weld-red><Badge tone="danger"><AlertTriangle className="size-3" />{PW.redWeld}</Badge></span>}<span data-weld-state={x.state}>{(PW.states as Record<string, string>)[x.state] ?? x.state}</span>{x.weldedOn ? <span className="text-2xs text-fg-2"> · {fmt.date(x.weldedOn)}</span> : null}</span></td>
                         <td dir="ltr" className="text-xs" data-weld-welders={x.tag}>{x.welders.map((v) => `${v.stamp} (${v.process})${v.lot ? ` · ${v.lot}` : ''}${typeof v.arcEnergy === 'number' ? ` · ${fmt.qty(v.arcEnergy)} kJ/mm` : ''}`).join(', ') || '—'}</td>
                         <td>{c.can.report && x.active && x.state === 'planned' && <Button size="sm" variant="ghost" onClick={() => setRecording(x)} data-record={x.tag}><Flame className="size-3" />{PW.record}</Button>}
-                          {x.pwht && (x.pwhtOn ? <span className="text-2xs text-fg-2" data-pwht-done={x.tag}>{fill(PW.pwhtDone, { d: fmt.date(x.pwhtOn) })}</span> : c.can.report && x.state === 'welded' && <Button size="sm" variant="ghost" onClick={() => setPwht(x)} data-pwht={x.tag}>{PW.pwht}</Button>)}</td>
+                          {(() => { const need = x.pwhtNeed ?? (x.pwht ? 'required' : 'not-required'); return <span data-pwht-need={x.tag} data-need={need}>
+                            {need === 'required' && (x.pwhtOn ? <span className="text-2xs text-fg-2" data-pwht-done={x.tag}>{fill(PW.pwhtDone, { d: fmt.date(x.pwhtOn) })}</span> : c.can.report && x.state === 'welded' && <Button size="sm" variant="ghost" onClick={() => setPwht(x)} data-pwht={x.tag}>{PW.pwht}</Button>)}
+                            {need === 'unknown' && <><Badge tone="warning">{PW.pwhtUndecided}</Badge>{c.can.plan && <Button size="sm" variant="ghost" onClick={() => setDeciding(x)} data-pwht-decide={x.tag}>{PW.pwhtDecide}</Button>}</>}
+                            {x.pwhtDecision === 'exempt' && <span className="text-2xs text-fg-2" title={x.pwhtDecisionNote ?? undefined}>{PW.pwhtExempt}</span>}
+                          </span>; })()}</td>
                       </tr>))}</tbody>
                   </table></div>)}
               </Panel>
@@ -106,6 +111,7 @@ export function PipingPage({ projectId }: { projectId: string }) {
           </>}
           {recording && <RecordDialog weld={recording} s={s} onClose={() => setRecording(null)} />}
           {pwht && <PwhtDialog weld={pwht} onClose={() => setPwht(null)} />}
+          {deciding && <PwhtDecideDialog weld={deciding} onClose={() => setDeciding(null)} />}
         </>)}</Loaded>
       </section>
     </Shell>
@@ -117,23 +123,26 @@ function ClassesPanel({ projectId, s }: { projectId: string; s: Setup }) {
   const { t, fmt } = useT();
   const PW = t.wf.piping;
   const toast = useToast();
-  const [code, setCode] = useState(''); const [procs, setProcs] = useState(''); const [mat, setMat] = useState(''); const [ndt, setNdt] = useState(''); const [bar, setBar] = useState(''); const [src, setSrc] = useState('');
+  const [code, setCode] = useState(''); const [procs, setProcs] = useState(''); const [mat, setMat] = useState(''); const [ndt, setNdt] = useState(''); const [bar, setBar] = useState(''); const [src, setSrc] = useState(''); const [pmm, setPmm] = useState(''); const [hmax, setHmax] = useState(''); const [hsc, setHsc] = useState('');
   const [lines, setLines] = useState('');
   const parsed = useMemo(() => parseLines(lines), [lines]);
   const act = async (f: () => Promise<unknown>, ok: string, done: () => void) => { try { await f(); toast(ok); done(); invalidate('workfronts'); } catch (e) { toast(errorText(t, e), 'danger'); } };
   return (
     <Panel title={PW.classes} className="mt-4">
       <div className="grid gap-3" data-classes>
-        {s.classes.length === 0 ? <p className="text-sm text-fg-2">{PW.noClasses}</p> : <ul className="grid gap-1 text-sm">{s.classes.map((c) => <li key={c.id} data-class={c.code}><bdi dir="ltr" className="font-medium">{c.code}</bdi> · <bdi dir="ltr">{c.processes.join(' + ')}</bdi> · <bdi dir="ltr">{c.material}</bdi>{c.ndtBw !== null ? ` · ${fill(PW.ndtIs, { p: fmt.qty(c.ndtBw), m: c.ndtMethod ?? '' })}` : ''}{c.testBar !== null ? ` · ${fill(PW.testIs, { b: fmt.qty(c.testBar) })}` : ''}{c.source ? <span className="text-fg-2"> · <bdi>{c.source}</bdi></span> : null} · {fill(PW.linesN, { n: fmt.num(s.lines.filter((l) => l.classCode === c.code).length) })}</li>)}</ul>}
+        {s.classes.length === 0 ? <p className="text-sm text-fg-2">{PW.noClasses}</p> : <ul className="grid gap-1 text-sm">{s.classes.map((c) => <li key={c.id} data-class={c.code}><bdi dir="ltr" className="font-medium">{c.code}</bdi> · <bdi dir="ltr">{c.processes.join(' + ')}</bdi> · <bdi dir="ltr">{c.material}</bdi>{c.ndtBw !== null ? ` · ${fill(PW.ndtIs, { p: fmt.qty(c.ndtBw), m: c.ndtMethod ?? '' })}` : ''}{c.testBar !== null ? ` · ${fill(PW.testIs, { b: fmt.qty(c.testBar) })}` : ''}{c.pwhtMm ? ` · ${fill(PW.pwhtFromIs, { m: fmt.qty(c.pwhtMm) })}` : ''}{c.hardnessMax ? ` · ${fill(PW.hardnessIs, { m: fmt.qty(c.hardnessMax), s: c.hardnessScale ?? '' })}` : ''}{c.source ? <span className="text-fg-2"> · <bdi>{c.source}</bdi></span> : null} · {fill(PW.linesN, { n: fmt.num(s.lines.filter((l) => l.classCode === c.code).length) })}</li>)}</ul>}
         {s.can.plan && <>
-          <div className="grid items-end gap-2 sm:grid-cols-7">
+          <div className="grid items-end gap-2 sm:grid-cols-5">
             <TextField label={PW.classCode} value={code} onChange={setCode} dir="ltr" maxLength={20} />
             <TextField label={PW.processes} value={procs} onChange={setProcs} dir="ltr" maxLength={40} />
             <TextField label={PW.material} value={mat} onChange={setMat} dir="ltr" maxLength={20} />
             <TextField label={PW.ndtShare} value={ndt} onChange={setNdt} inputMode="numeric" dir="ltr" />
             <TextField label={PW.testBar} value={bar} onChange={setBar} inputMode="numeric" dir="ltr" />
+            <TextField label={PW.pwhtFromMm} value={pmm} onChange={setPmm} inputMode="numeric" dir="ltr" />
+            <TextField label={PW.hardnessMax} value={hmax} onChange={setHmax} inputMode="numeric" dir="ltr" />
+            <TextField label={PW.hardnessScale} value={hsc} onChange={setHsc} dir="ltr" maxLength={6} />
             <TextField label={t.wf.limitSource} value={src} onChange={setSrc} maxLength={200} />
-            <Button size="sm" disabled={!code.trim() || !procs.trim() || !mat.trim()} onClick={() => act(() => api('PUT', `/site/projects/${projectId}/piping/classes`, { body: { code: code.trim(), processes: procs.split(/[\s,+]+/).filter(Boolean), material: mat.trim(), ndtBw: ndt.trim() ? Number(faDigits(ndt)) : null, ndtMethod: 'RT', testBar: bar.trim() ? Number(faDigits(bar)) : null, source: src.trim() || null } }), PW.classSaved, () => { setCode(''); setProcs(''); setMat(''); setNdt(''); setBar(''); setSrc(''); })} data-save-class><Plus className="size-3.5" />{PW.saveClass}</Button>
+            <Button size="sm" disabled={!code.trim() || !procs.trim() || !mat.trim()} onClick={() => act(() => api('PUT', `/site/projects/${projectId}/piping/classes`, { body: { code: code.trim(), processes: procs.split(/[\s,+]+/).filter(Boolean), material: mat.trim(), ndtBw: ndt.trim() ? Number(faDigits(ndt)) : null, ndtMethod: 'RT', testBar: bar.trim() ? Number(faDigits(bar)) : null, pwhtMm: pmm.trim() ? Number(faDigits(pmm)) : null, hardnessMax: hmax.trim() ? Number(faDigits(hmax)) : null, hardnessScale: hsc.trim() || null, source: src.trim() || null } }), PW.classSaved, () => { setCode(''); setProcs(''); setMat(''); setNdt(''); setBar(''); setSrc(''); setPmm(''); setHmax(''); setHsc(''); })} data-save-class><Plus className="size-3.5" />{PW.saveClass}</Button>
           </div>
           <div className="grid gap-2">
             <textarea className="min-h-16 w-full rounded-lg border border-line-input bg-surface p-2 font-mono text-xs" dir="ltr" value={lines} onChange={(e) => setLines(e.target.value)} aria-label={PW.pasteLines} placeholder="A1-1001, A1" data-lines-paste />
@@ -371,8 +380,8 @@ function PackTestDialog({ pack, onClose }: { pack: Pack; onClose: () => void }) 
 /* AUD-RD #29: the approved heat-treatment procedures (numbers with their source; a change is a new revision) */
 interface PwhtProc { id: string; code: string; revision: number; low: number; high: number; holdMin: number; maxGapMin: number; uncertainty: number; channels: string[]; source: string }
 interface PwhtResult { verdict: string; longestMin: number; maxSpread: number | null; missing: { t: number; channel: string }[]; gaps: [number, number][]; excursions: { t: number; channel: string; c: number }[]; guarded: { t: number; channel: string; c: number }[]; extra: string[] }
-interface PwhtCycle { id: string; seq: number; procedure: PwhtProc | null; method: string; chartRef: string; hash: string | null; verdict: string; result: PwhtResult | null; recordedOn: string; mine: boolean; review: string | null; reviewedOn: string | null; note: string | null }
-interface PwhtView { tag: string; treatedOn: string | null; can: { report: boolean }; procedures: PwhtProc[]; cycles: PwhtCycle[] }
+interface PwhtCycle { id: string; seq: number; procedure: PwhtProc | null; method: string; chartRef: string; hash: string | null; verdict: string; result: PwhtResult | null; recordedOn: string; mine: boolean; review: string | null; reviewedOn: string | null; note: string | null; hardness?: { readings: number[]; max: number | null; scale: string | null; verdict: string } | null }
+interface PwhtView { tag: string; need?: string; hardnessMax?: number | null; hardnessScale?: string | null; treatedOn: string | null; can: { report: boolean }; procedures: PwhtProc[]; cycles: PwhtCycle[] }
 function PwhtProceduresPanel({ projectId, canPlan }: { projectId: string; canPlan: boolean }) {
   const { t, fmt } = useT();
   const PW = t.wf.piping;
@@ -403,19 +412,35 @@ function PwhtProceduresPanel({ projectId, canPlan }: { projectId: string; canPla
     </Panel>
   );
 }
+/* AUD-RD #29 (D3): the engineer's decision on a weld whose need is unknown (its thickness under the class threshold is
+   not known), or a change of it before treatment, with its reason */
+function PwhtDecideDialog({ weld, onClose }: { weld: Weld; onClose: () => void }) {
+  const { t } = useT();
+  const PW = t.wf.piping;
+  const toast = useToast();
+  const [d, setD] = useState('required'); const [note, setNote] = useState('');
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={fill(PW.pwhtDecideTitle, { t: weld.tag })} description={PW.pwhtDecideHelp} submitLabel={PW.pwhtDecide} canSubmit={note.trim().length >= 3}
+      onSubmit={async () => { await api('POST', `/site/welds/${weld.id}/pwht-decision`, { body: { decision: d, note: note.trim() } }); toast(PW.pwhtDecided, 'success'); invalidate('workfronts'); }}>
+      <SelectField label={PW.pwhtDecision} value={d} onChange={setD} options={[{ value: 'required', label: PW.pwhtDecisions.required }, { value: 'exempt', label: PW.pwhtDecisions.exempt }]} />
+      <TextField label={PW.pwhtDecisionWhy} value={note} onChange={setNote} maxLength={300} />
+    </FormDialog>
+  );
+}
 function PwhtDialog({ weld, onClose }: { weld: Weld; onClose: () => void }) {
   const { t, fmt } = useT();
   const PW = t.wf.piping;
   const toast = useToast();
   const v = useResource((signal) => api<PwhtView>('GET', `/site/welds/${weld.id}/pwht`, { signal }), [weld.id], ['workfronts']);
   const [proc, setProc] = useState(''); const [method, setMethod] = useState('resistance'); const [chart, setChart] = useState(''); const [unit, setUnit] = useState('C'); const [trace, setTrace] = useState('');
-  const [note, setNote] = useState('');
+  const [note, setNote] = useState(''); const [hard, setHard] = useState('');
   const d = v.data;
+  const hardVals = hard.split(/[\s,،]+/).map((x) => Number(faDigits(x))).filter((x) => Number.isFinite(x) && x > 0);
   const open = d?.cycles.find((c) => !c.review) ?? null;
   const procId = proc || d?.procedures[0]?.id || '';
   const canRecord = !!d && !open && !d.treatedOn && d.procedures.length > 0;
   const review = async (c: PwhtCycle, accept: boolean) => {
-    try { await api('POST', `/site/pwht-cycles/${c.id}/review`, { body: { accept, note: note.trim() || null } }); toast(accept ? PW.pwhtAccepted : PW.pwhtRejectedToast, accept ? "success" : undefined); setNote(''); invalidate('workfronts'); } catch (e) { toast(errorText(t, e), 'danger'); }
+    try { await api('POST', `/site/pwht-cycles/${c.id}/review`, { body: { accept, note: note.trim() || null, hardness: hardVals.length ? hardVals : null } }); toast(accept ? PW.pwhtAccepted : PW.pwhtRejectedToast, accept ? "success" : undefined); setNote(''); setHard(''); invalidate('workfronts'); } catch (e) { toast(errorText(t, e), 'danger'); }
   };
   return (
     <FormDialog open wide onOpenChange={(o) => { if (!o) onClose(); }} title={fill(PW.pwhtTitle, { t: weld.tag })} submitLabel={PW.pwhtRecord} canSubmit={canRecord && chart.trim().length >= 2 && !!procId}
@@ -443,9 +468,11 @@ function PwhtDialog({ weld, onClose }: { weld: Weld; onClose: () => void }) {
               {c.hash && <div><bdi dir="ltr" className="font-mono">#{c.hash.slice(0, 12)}</bdi></div>}
             </div>}
             {c.note && <div className="text-xs"><bdi>{c.note}</bdi></div>}
+            {c.hardness && c.hardness.readings.length > 0 && <div className="text-xs" data-pwht-hardness={c.hardness.verdict}>{fill(PW.pwhtHardnessLine, { r: c.hardness.readings.map((h) => fmt.qty(h)).join(' '), m: c.hardness.max === null ? '—' : fmt.qty(c.hardness.max), s: c.hardness.scale ?? '' })}</div>}
             {!c.review && x.can.report && (c.mine ? <p className="text-xs text-fg-2">{PW.pwhtOther}</p> : <div className="flex flex-wrap items-end gap-2">
               <TextField label={PW.pwhtNote} value={note} onChange={setNote} maxLength={300} />
-              <Button type="button" size="sm" disabled={!(c.verdict === 'accepted' || (c.verdict === 'manual' && note.trim()))} onClick={() => review(c, true)} data-pwht-accept={c.seq}>{PW.pwhtAccept}</Button>
+              {x.hardnessMax !== null && x.hardnessMax !== undefined && <TextField label={fill(PW.pwhtHardness, { m: fmt.qty(x.hardnessMax), s: x.hardnessScale ?? '' })} value={hard} onChange={setHard} dir="ltr" maxLength={200} />}
+              <Button type="button" size="sm" disabled={!(c.verdict === 'accepted' || (c.verdict === 'manual' && note.trim())) || (x.hardnessMax !== null && x.hardnessMax !== undefined && !hardVals.length)} onClick={() => review(c, true)} data-pwht-accept={c.seq}>{PW.pwhtAccept}</Button>
               <Button type="button" size="sm" variant="secondary" disabled={!note.trim()} onClick={() => review(c, false)} data-pwht-reject={c.seq}>{PW.pwhtReject}</Button>
             </div>)}
           </div>

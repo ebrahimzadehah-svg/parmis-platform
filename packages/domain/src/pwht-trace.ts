@@ -142,3 +142,27 @@ export function reviewTrace(trace: Pick<ParsedTrace, 'samples' | 'faults'>, p: P
     : 'rejected';
   return { verdict, longestMin: r2(strict.best), runs: strict.runs, maxSpread, rates, missing, gaps, excursions, guarded, extra: [...new Set(trace.samples.map((s) => s.channel))].filter((c) => !req.includes(c)).sort() };
 }
+
+/* AUD-RD #29 (D3): does a weld need heat treatment? The engineer's recorded decision wins (required or exempt, with its
+   note); then the weld list's own flag; then the class's thickness from which it is required (project data with its
+   source) against the weld's thickness. A class with that threshold and a weld of unknown thickness is unknown: the
+   engineer decides, nothing is guessed. Without a decision, flag or threshold, it is not required. */
+export type PwhtNeed = 'required' | 'not-required' | 'unknown';
+export function pwhtRequirement(w: { decision?: 'required' | 'exempt' | null; flag?: boolean; thicknessMm?: number | null; classFromMm?: number | null }): { need: PwhtNeed; basis: 'decision' | 'flag' | 'thickness' | 'no-rule' } {
+  if (w.decision === 'required') return { need: 'required', basis: 'decision' };
+  if (w.decision === 'exempt') return { need: 'not-required', basis: 'decision' };
+  if (w.flag) return { need: 'required', basis: 'flag' };
+  if (w.classFromMm !== null && w.classFromMm !== undefined) {
+    if (w.thicknessMm === null || w.thicknessMm === undefined || !(w.thicknessMm > 0)) return { need: 'unknown', basis: 'thickness' };
+    return { need: w.thicknessMm >= w.classFromMm ? 'required' : 'not-required', basis: 'thickness' };
+  }
+  return { need: 'not-required', basis: 'no-rule' };
+}
+
+/* the hardness after heat treatment against the class's maximum (project data): every reading at most the maximum; no
+   reading is missing evidence, never a pass; no maximum set, no rule */
+export function hardnessVerdict(readings: readonly number[], max: number | null | undefined): 'pass' | 'fail' | 'missing' | 'no-rule' {
+  if (max === null || max === undefined) return 'no-rule';
+  if (!readings.length) return 'missing';
+  return readings.every((x) => x <= max) ? 'pass' : 'fail';
+}

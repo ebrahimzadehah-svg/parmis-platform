@@ -7365,6 +7365,33 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
         && fjView.cycles.map((c) => `${c.seq}:${c.config}:${c.state}`).join() === '1:temporary:accepted,2:final:accepted' && fjView.cycles[0]!.readings.length === 6 && fjView.cycles[1]!.reason === 'test gasket replaced by the final gasket',
       JSON.stringify({ fjLim, fjLine, fjRel0, fjTwice, fjEv1: { c: fjEv1.coverage, o: fjEv1.outside, m: fjEv1.missing }, fjPos, fjInc, fjSelf, fjRel1, fjReason, fjRel2, cycles: fjView.cycles.map((c) => [c.seq, c.config, c.state, c.readings.length]) }));
 
+    /* AUD-RD #29 (D3): class C3 needs heat treatment from 19 mm with hardness at most 248 HV10 (synthetic project data).
+       C3-3001-W01 has no thickness: unknown, no cycle until the engineer decides (exempt, with its note); W02 at 25 mm is
+       required by its thickness; its accepted record still needs hardness readings (none refused, 250 refused, 230/236
+       accepted); a decision after treatment is refused */
+    await wld.saveClass(ctxOf(to), pA, { code: 'C3', processes: ['GTAW'], material: 'P1', testBar: 30, pwhtMm: 19, hardnessMax: 248, hardnessScale: 'HV10', source: 'synthetic class (AUD-RD #29 fixture)' });
+    await wld.saveLines(ctxOf(to), pA, { rows: [{ line: 'A1-1003', classCode: 'A1' }, { line: 'B2-2001', classCode: 'B2' }, { line: 'C3-3001', classCode: 'C3' }] });
+    await wld.importWelds(ctxOf(to), pA, { workItemId: w8, rows: [wrow('A1-1003-W01', 'A1-1003', 6), wrow('A1-1003-W02', 'A1-1003', 6), { ...wrow('B2-2001-W01', 'B2-2001', 6), pwht: true }, wrow('C3-3001-W01', 'C3-3001', 6), { ...wrow('C3-3001-W02', 'C3-3001', 6), thickness: 25 }] });
+    const d3w = (await wld.welds(ctxOf(to), pA, w8)).items;
+    const c3a = d3w.find((x) => x.tag === 'C3-3001-W01')!; const c3b = d3w.find((x) => x.tag === 'C3-3001-W02')!;
+    for (const x of [c3a, c3b]) await wld.recordWeld(ctxOf(admin), x.id, { welders: [{ stamp: 'W-07', process: 'GTAW' }] });
+    const d3Unk = await slug(wld.recordPwht(ctxOf(admin), c3a.id, { procedureId: pr2, method: 'resistance', chartRef: 'HT-D3' }));
+    await wld.decidePwht(ctxOf(to), c3a.id, { decision: 'exempt', note: 'measured 8 mm on site' });
+    const d3Exempt = await slug(wld.recordPwht(ctxOf(admin), c3a.id, { procedureId: pr2, method: 'resistance', chartRef: 'HT-D3' }));
+    const d3Rec = ['0,A,100', '10,A,100', '20,A,100', '0,B,100', '10,B,100', '20,B,100'].join('\n');
+    const d3c = await wld.recordPwht(ctxOf(admin), c3b.id, { procedureId: pr2, method: 'resistance', chartRef: 'HT-D3B', trace: d3Rec });
+    const d3NoH = await slug(wld.reviewPwht(ctxOf(sm), d3c.id, { accept: true }));
+    const d3HighH = await slug(wld.reviewPwht(ctxOf(sm), d3c.id, { accept: true, hardness: [230, 250] }));
+    await wld.reviewPwht(ctxOf(sm), d3c.id, { accept: true, hardness: [230, 236] });
+    const d3View = await wld.pwhtCycles(ctxOf(to), c3b.id);
+    const d3Late = await slug(wld.decidePwht(ctxOf(to), c3b.id, { decision: 'exempt', note: 'too late' }));
+    const d3After = (await wld.welds(ctxOf(to), pA, w8)).items;
+    record('work fronts (AUD-RD #29, D3): class C3 needs heat treatment from 19 mm with hardness at most 248 HV10: W01 without thickness is unknown and gets no cycle until the engineer decides it exempt (with its note); W02 at 25 mm is required by thickness; its accepted record needs hardness readings (none and 250 refused, 230/236 accepted); a decision after treatment is refused',
+      c3a.pwhtNeed === 'unknown' && c3b.pwhtNeed === 'required' && c3b.pwhtBasis === 'thickness' && d3Unk === 'pwht-undecided' && d3Exempt === 'pwht-not-needed'
+        && d3c.verdict === 'accepted' && d3NoH === 'hardness-missing' && d3HighH === 'hardness-fail' && d3View.treatedOn === T && d3View.cycles[0]!.hardness?.verdict === 'pass' && d3View.hardnessMax === 248
+        && d3Late === 'pwht-done' && d3After.find((x) => x.tag === 'C3-3001-W01')!.pwhtNeed === 'not-required' && d3After.find((x) => x.tag === 'C3-3001-W01')!.pwhtDecision === 'exempt',
+      JSON.stringify({ a: c3a.pwhtNeed, b: [c3b.pwhtNeed, c3b.pwhtBasis], d3Unk, d3Exempt, v: d3c.verdict, d3NoH, d3HighH, h: d3View.cycles[0]?.hardness, d3Late }));
+
     /* WF-4d (WORK-FRONTS-WF4.md §10): plates and profiles. Stock: 6 m bars, 3 mm saw, 500 mm remnant; sheets 3000 × 1500
        with no kerf. IPE200 S275: 2 × 2500, 3 × 1800, 2 × 900 → 3 bars, 91 mm waste, yield 67.78 %; PL10 S275: four
        1500 × 1000 → 2 sheets (66.67 %). A mark twice is refused; who prepared the plan cannot approve it; a plan of an

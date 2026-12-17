@@ -55,9 +55,12 @@ const evOf = (j, c) => dom.boltEvidence(dom.boltPositions(j.bolts), c.readings.m
 const jointsOpenOf = (lines) => dom.jointsOpen(S.pipe.joints.filter((j) => lines.includes(j.line)).map((j) => { const l = j.cycles[j.cycles.length - 1]; return { ref: j.ref, config: l?.config ?? null, accepted: l?.state === 'accepted' }; }));
 const jointView = (j) => ({ ...j, cycles: j.cycles.map((c) => ({ ...c, submittedByMe: c.submittedBy === me(), evidence: evOf(j, c) })) });
 const cycleById = (id) => { for (const j of S.pipe.joints) { const c = j.cycles.find((x) => x.id === id); if (c) return { j, c }; } return {}; };
+/* AUD-RD #29 (D3): a weld's heat-treatment need with the real rule (pwhtRequirement) and its class's threshold and hardness */
+const classOf = (w) => S.pipe.classes.find((c) => c.code === S.pipe.lines.find((l) => l.line === w.line)?.classCode);
+const needOf = (w) => { const c = classOf(w); return { ...dom.pwhtRequirement({ decision: w.pwhtDecision ?? null, flag: !!w.pwht, thicknessMm: w.thickness ?? null, classFromMm: c?.pwhtMm ?? null }), hardnessMax: c?.hardnessMax ?? null, hardnessScale: c?.hardnessScale ?? null }; };
 /* WF-4c: a pack's readiness from its lines' welds (no parts in this mock), its examinations and heat treatment */
 const packView = (p) => { const welds = S.pipe.welds.filter((w) => w.active && p.lines.includes(w.line)); const cls = p.lines.map((l) => S.pipe.classes.find((c) => c.code === S.pipe.lines.find((x) => x.line === l)?.classCode)).filter(Boolean);
-  const rd = dom.packReadiness(welds.map((w) => ({ tag: w.tag, state: w.state, missing: [], ndtOpen: S.pipe.ndt.some((r) => r.tag === w.tag && !r.result), pwhtNeeded: !!w.pwht, pwhtDone: !!w.pwhtOn })), 0);
+  const rd = dom.packReadiness(welds.map((w) => ({ tag: w.tag, state: w.state, missing: [], ndtOpen: S.pipe.ndt.some((r) => r.tag === w.tag && !r.result), pwhtNeeded: needOf(w).need === 'required', pwhtUndecided: needOf(w).need === 'unknown', pwhtDone: !!w.pwhtOn })), 0);
   const items = p.items ?? []; const rel = dom.packRelease(p.state === 'released' ? 'passed' : p.state, items.map((i) => ({ ref: i.ref, reinstated: !!i.reinstatedOn, verified: !!i.verifiedOn })));
   return { id: p.id, code: p.code, lines: p.lines, state: p.state, welds: welds.length, ...rd, testBar: cls[0]?.testBar ?? null, holdMin: cls[0]?.holdMin ?? null, test: p.test, attempts: p.attempts ?? [], items, release: rel, jointsOpen: p.state === 'released' ? [] : jointsOpenOf(p.lines) }; };
 /* WF-4d: the plan of the current cut list by section and grade */
@@ -173,7 +176,7 @@ export function workFrontsRoutes() {
     /* WF-4a: piping on the tag work wi-3 with the real rules (checkWeldList, diffWelds, qualCheck, diameterInches) */
     ['GET', /^\/site\/projects\/[^/]+\/piping$/, () => { const lw = lastWelds(); return [200, { classes: S.pipe.classes, lines: S.pipe.lines, can: { plan: true, report: true },
       welders: S.pipe.welders.map((w) => ({ ...w, lastWeld: lw[w.stamp] ?? {}, quals: w.quals.map((q) => ({ ...q, today: dom.qualCheck({ ...w, lastWeld: lw[w.stamp] ?? {} }, { process: q.process, material: q.material, size: q.sizeMin, on: today() }) })) })) }]; }],
-    ['PUT', /^\/site\/projects\/[^/]+\/piping\/classes$/, (u, raw) => { const b = body(raw); const c = { id: `pc-${b.code}`, code: b.code.toUpperCase(), processes: b.processes.map((x) => x.toUpperCase()), material: b.material.toUpperCase(), ndtBw: b.ndtBw ?? null, ndtOther: null, ndtMethod: b.ndtMethod ?? null, testBar: b.testBar ?? null, source: b.source ?? null };
+    ['PUT', /^\/site\/projects\/[^/]+\/piping\/classes$/, (u, raw) => { const b = body(raw); const c = { id: `pc-${b.code}`, code: b.code.toUpperCase(), processes: b.processes.map((x) => x.toUpperCase()), material: b.material.toUpperCase(), ndtBw: b.ndtBw ?? null, ndtOther: null, ndtMethod: b.ndtMethod ?? null, testBar: b.testBar ?? null, pwhtMm: b.pwhtMm ?? null, hardnessMax: b.hardnessMax ?? null, hardnessScale: b.hardnessScale ?? null, source: b.source ?? null };
       S.pipe.classes = [...S.pipe.classes.filter((x) => x.code !== c.code), c]; return [200, { id: c.id }]; }],
     ['PUT', /^\/site\/projects\/[^/]+\/piping\/lines$/, (u, raw) => { const b = body(raw); const bad = b.rows.filter((r) => !S.pipe.classes.some((c) => c.code === r.classCode.toUpperCase()));
       if (bad.length) return [422, { type: 'https://pax/problems/unknown-class', title: 'Unknown class', status: 422, slug: 'unknown-class', errors: bad.map((r) => ({ path: 'rows', message: r.classCode })) }];
@@ -191,12 +194,12 @@ export function workFrontsRoutes() {
       const live = S.pipe.welds.filter((x) => x.active);
       const diff = dom.diffWelds(live.map((x) => ({ tag: x.tag, size: x.size, material: x.material, welded: x.state !== 'planned' })), rows);
       const revision = S.pipe.revisions.length + 1; const red = new Set(diff.changed.filter((c) => c.red).map((c) => c.tag));
-      for (const r of rows) { const w = S.pipe.welds.find((x) => x.tag === r.tag); const v = { line: r.line, spool: r.spool ?? null, type: r.type, size: r.size, material: r.material, active: true, red: red.has(r.tag), revision };
+      for (const r of rows) { const w = S.pipe.welds.find((x) => x.tag === r.tag); const v = { line: r.line, spool: r.spool ?? null, type: r.type, size: r.size, material: r.material, thickness: b.rows[r.row - 2].thickness ?? null, active: true, red: red.has(r.tag), revision };
         if (w) Object.assign(w, v); else S.pipe.welds.push({ id: `wl-${r.tag}`, tag: r.tag, state: 'planned', weldedOn: null, welders: [], pwht: !!b.rows[r.row - 2].pwht, pwhtOn: null, ...v }); }
       for (const x of diff.removed) Object.assign(S.pipe.welds.find((w) => w.tag === x.tag), { active: false });
       const warnings = issues.filter((x) => x.level === 'warning');
       S.pipe.revisions.unshift({ revision, docRef: b.docRef ?? null, diff, warnings }); return [201, { revision, diff, warnings }]; }],
-    ['GET', /^\/site\/projects\/[^/]+\/welds\?/, () => { const items = [...S.pipe.welds].sort((a, b) => a.tag.localeCompare(b.tag)); const live = items.filter((x) => x.active);
+    ['GET', /^\/site\/projects\/[^/]+\/welds\?/, () => { const items = [...S.pipe.welds].sort((a, b) => a.tag.localeCompare(b.tag)).map((w) => ({ ...w, pwhtNeed: needOf(w).need })); const live = items.filter((x) => x.active);
       return [200, { items, revisions: S.pipe.revisions, di: dom.diameterInches(live.map((x) => ({ size: x.size, done: x.state !== 'planned' }))), settings: S.pipe.settings, can: { plan: true, report: true } }]; }],
     ['POST', /^\/site\/welds\/[^/]+\/record$/, (u, raw) => { const b = body(raw); const w = S.pipe.welds.find((x) => x.id === u.split('/')[3]);
       if (w.state !== 'planned') return problem(409, 'already-welded', 'Already');
@@ -262,8 +265,10 @@ export function workFrontsRoutes() {
     ['GET', /^\/site\/projects\/[^/]+\/pwht-procedures$/, () => [200, pwhtProcs()]],
     ['PUT', /^\/site\/projects\/[^/]+\/pwht-procedures$/, (u, raw) => { const b = body(raw); if (!(b.low < b.high)) return problem(422, 'band', 'No'); if (b.uncertainty * 2 >= b.high - b.low) return problem(422, 'uncertainty-band', 'No');
       const code = b.code.trim().toUpperCase(); const revision = S.pipe.procs.filter((x) => x.code === code).length + 1; const id = `pp-${code}-${revision}`; S.pipe.procs.push({ id, code, revision, low: b.low, high: b.high, holdMin: b.holdMin, maxGapMin: b.maxGapMin, uncertainty: b.uncertainty, channels: [...new Set(b.channels)], source: b.source }); return [200, { id, revision }]; }],
-    ['GET', /^\/site\/welds\/[^/]+\/pwht$/, (u) => { const w = S.pipe.welds.find((x) => x.id === u.split('/')[3]); return [200, { tag: w.tag, needed: !!w.pwht, welded: w.state === 'welded', treatedOn: w.pwhtOn ?? null, can: { report: true }, procedures: pwhtProcs(), cycles: (w.cycles ?? []).map((c) => ({ ...c, mine: c.by === me() })) }]; }],
-    ['POST', /^\/site\/welds\/[^/]+\/pwht$/, (u, raw) => { const b = body(raw); const w = S.pipe.welds.find((x) => x.id === u.split('/')[3]); if (!w.pwht) return problem(409, 'pwht-not-needed', 'No'); if (w.state !== 'welded') return problem(409, 'not-welded', 'No'); if (w.pwhtOn) return problem(409, 'pwht-done', 'No');
+    ['POST', /^\/site\/welds\/[^/]+\/pwht-decision$/, (u, raw) => { const b = body(raw); const w = S.pipe.welds.find((x) => x.id === u.split('/')[3]); if (w.pwhtOn) return problem(409, 'pwht-done', 'No'); if (!b.note || b.note.trim().length < 3) return problem(422, 'note-required', 'No');
+      Object.assign(w, { pwhtDecision: b.decision, pwhtDecisionNote: b.note.trim() }); return [200, { decision: b.decision }]; }],
+    ['GET', /^\/site\/welds\/[^/]+\/pwht$/, (u) => { const w = S.pipe.welds.find((x) => x.id === u.split('/')[3]); const nd = needOf(w); return [200, { tag: w.tag, need: nd.need, hardnessMax: nd.hardnessMax, hardnessScale: nd.hardnessScale, needed: !!w.pwht, welded: w.state === 'welded', treatedOn: w.pwhtOn ?? null, can: { report: true }, procedures: pwhtProcs(), cycles: (w.cycles ?? []).map((c) => ({ ...c, mine: c.by === me() })) }]; }],
+    ['POST', /^\/site\/welds\/[^/]+\/pwht$/, (u, raw) => { const b = body(raw); const w = S.pipe.welds.find((x) => x.id === u.split('/')[3]); const nd = needOf(w); if (nd.need === 'unknown') return problem(409, 'pwht-undecided', 'No'); if (nd.need !== 'required') return problem(409, 'pwht-not-needed', 'No'); if (w.state !== 'welded') return problem(409, 'not-welded', 'No'); if (w.pwhtOn) return problem(409, 'pwht-done', 'No');
       const pr = S.pipe.procs.find((x) => x.id === b.procedureId); if (!pr) return problem(422, 'procedure-unknown', 'No'); const cs = (w.cycles ??= []);
       let hash = null; let result = null; let verdict = 'manual';
       if (b.trace) { hash = createHash('sha256').update(b.trace, 'utf8').digest('hex'); const same = cs.find((c) => c.hash === hash); if (same) return [200, { id: same.id, seq: same.seq, verdict: same.verdict, same: true }];
@@ -274,7 +279,8 @@ export function workFrontsRoutes() {
     ['POST', /^\/site\/pwht-cycles\/[^/]+\/review$/, (u, raw) => { const b = body(raw); const id = u.split('/')[3]; const w = S.pipe.welds.find((x) => (x.cycles ?? []).some((c) => c.id === id)); const c = w.cycles.find((x) => x.id === id);
       if (c.review) return problem(409, 'cycle-reviewed', 'No'); if (c.by === me()) return problem(403, 'permission-denied', 'Reviewed by someone other than who recorded it'); const note = b.note?.trim() || null;
       if (b.accept && c.verdict !== 'accepted' && c.verdict !== 'manual') return problem(409, 'trace-not-accepted', 'No'); if (!b.accept && !note) return problem(422, 'note-required', 'No'); if (b.accept && c.verdict === 'manual' && !note) return problem(422, 'note-required', 'No');
-      Object.assign(c, { review: b.accept ? 'accepted' : 'rejected', reviewedOn: today(), note }); if (b.accept) w.pwhtOn = today(); return [200, { review: c.review, ncr: null }]; }],
+      const nd = needOf(w); const hv = dom.hardnessVerdict(b.hardness ?? [], nd.hardnessMax); if (b.accept && hv === 'missing') return problem(422, 'hardness-missing', 'No'); if (b.accept && hv === 'fail') return problem(409, 'hardness-fail', 'No');
+      Object.assign(c, { review: b.accept ? 'accepted' : 'rejected', reviewedOn: today(), note, hardness: (b.hardness ?? []).length ? { readings: b.hardness, max: nd.hardnessMax, scale: nd.hardnessScale, verdict: hv } : null }); if (b.accept) w.pwhtOn = today(); return [200, { review: c.review, ncr: null }]; }],
     /* WF-4d: plates and profiles with the real rules (planBars, planPlates, stockToBuy) */
     ['GET', /^\/site\/projects\/[^/]+\/steel\?/, () => [200, { parts: S.steel.parts, proposal: steelPlan(), plans: S.steel.plans, can: { plan: true }, me: me() }]],
     ['PUT', /^\/site\/projects\/[^/]+\/steel\/settings$/, (u, raw) => { S.steel.settings = body(raw); return [204, null]; }],

@@ -126,8 +126,8 @@ export function repairRate(results: readonly { stamp: string; result: 'accept' |
 }
 
 /* ---------------------------------------------------------------- §5 the pressure test pack (WF-4c, E21, E22) */
-export interface PackWeld { tag: string; state: 'planned' | 'welded' | 'repair'; /* the parts not yet done (codes) */ missing: readonly string[]; ndtOpen: boolean; pwhtNeeded: boolean; pwhtDone: boolean }
-export type PackGap = 'not-welded' | 'repair' | 'steps' | 'ndt' | 'pwht';
+export interface PackWeld { tag: string; state: 'planned' | 'welded' | 'repair'; /* the parts not yet done (codes) */ missing: readonly string[]; ndtOpen: boolean; pwhtNeeded: boolean; pwhtDone: boolean; /* AUD-RD #29: the need is unknown until the engineer decides */ pwhtUndecided?: boolean }
+export type PackGap = 'not-welded' | 'repair' | 'steps' | 'ndt' | 'pwht' | 'pwht-undecided';
 /** is the pack ready for its pressure test? Every weld of its lines welded (not under repair), every part done, its
     chosen examinations answered and accepted, its heat treatment done when needed; and no category A punch open. Each
     gap is listed with what is missing */
@@ -139,6 +139,7 @@ export function packReadiness(welds: readonly PackWeld[], punchAOpen: number) {
     if (w.missing.length) gaps.push({ tag: w.tag, gap: 'steps', detail: w.missing.join(',') });
     if (w.ndtOpen) gaps.push({ tag: w.tag, gap: 'ndt' });
     if (w.pwhtNeeded && !w.pwhtDone) gaps.push({ tag: w.tag, gap: 'pwht' });
+    if (w.pwhtUndecided && !w.pwhtDone) gaps.push({ tag: w.tag, gap: 'pwht-undecided' });
   }
   return { ready: welds.length > 0 && gaps.length === 0 && punchAOpen === 0, gaps, punchAOpen, empty: welds.length === 0 };
 }

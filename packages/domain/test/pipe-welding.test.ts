@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkWeldList, diameterInches, diffWelds, qualCheck } from '../src/pipe-welding';
+import { packReadiness, checkWeldList, diameterInches, diffWelds, qualCheck } from '../src/pipe-welding';
 
 /* WORK-FRONTS-WF4.md §7.1: 1405/03/01 = 2026-05-22, 1405/08/20 = 2026-11-11, 1405/09/25 = 2026-12-16, 1405/02/10 = 2026-04-30 */
 const W07 = { stamp: 'W-07', active: true, quals: [{ process: 'GTAW', material: 'P1', sizeMin: 2, sizeMax: 24, testedOn: '2026-05-22' }], lastWeld: { GTAW: '2026-11-11' } };
@@ -166,5 +166,13 @@ describe('AUD-RD #24 reinstatement before release', async () => {
     expect(packRelease('failed', []).issue).toBe('not-passed');
     expect(packRelease('open', []).issue).toBe('not-passed');
     expect(packRelease('passed', []).issue).toBeNull();
+  });
+});
+
+describe('pack readiness and the undecided heat treatment (AUD-RD #29, D3)', () => {
+  it('a welded weld whose need is unknown is a gap until decided or treated', () => {
+    const w = { tag: 'W1', state: 'welded' as const, missing: [], ndtOpen: false, pwhtNeeded: false, pwhtDone: false };
+    expect(packReadiness([{ ...w, pwhtUndecided: true }], 0).gaps).toEqual([{ tag: 'W1', gap: 'pwht-undecided' }]);
+    expect(packReadiness([w], 0).ready).toBe(true);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fToC, parseTrace, reviewTrace } from '../src/pwht-trace';
+import { fToC, hardnessVerdict, parseTrace, pwhtRequirement, reviewTrace } from '../src/pwht-trace';
 
 /* AUD-RD #29 synthetic fixture (dimensionless temperatures, not a heat-treatment recipe): band [90,110], largest gap 10
    min, 20 min contiguous, channels A and B */
@@ -75,5 +75,23 @@ describe('PWHT record review (AUD-RD #29)', () => {
     expect(r.verdict).toBe('accepted');
     expect(reviewTrace(t, { ...policy, channels: [] }).verdict).toBe('unknown');
     expect(reviewTrace(parseTrace(''), policy).verdict).toBe('unknown');
+  });
+});
+
+describe('PWHT requirement and hardness (AUD-RD #29, D3)', () => {
+  it('the engineer decides first; then the flag; then thickness against the class threshold; unknown thickness is unknown', () => {
+    expect(pwhtRequirement({ decision: 'exempt', flag: true, thicknessMm: 30, classFromMm: 19 })).toEqual({ need: 'not-required', basis: 'decision' });
+    expect(pwhtRequirement({ decision: 'required', thicknessMm: 5, classFromMm: 19 })).toEqual({ need: 'required', basis: 'decision' });
+    expect(pwhtRequirement({ flag: true })).toEqual({ need: 'required', basis: 'flag' });
+    expect(pwhtRequirement({ thicknessMm: 19, classFromMm: 19 }).need).toBe('required');
+    expect(pwhtRequirement({ thicknessMm: 18.9, classFromMm: 19 }).need).toBe('not-required');
+    expect(pwhtRequirement({ thicknessMm: null, classFromMm: 19 })).toEqual({ need: 'unknown', basis: 'thickness' });
+    expect(pwhtRequirement({ thicknessMm: 30, classFromMm: null })).toEqual({ need: 'not-required', basis: 'no-rule' });
+  });
+  it('hardness: all at most the maximum pass; one above fails; none is missing; no maximum is no rule', () => {
+    expect(hardnessVerdict([200, 225], 225)).toBe('pass');
+    expect(hardnessVerdict([200, 226], 225)).toBe('fail');
+    expect(hardnessVerdict([], 225)).toBe('missing');
+    expect(hardnessVerdict([300], null)).toBe('no-rule');
   });
 });
