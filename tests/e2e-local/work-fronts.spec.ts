@@ -516,7 +516,8 @@ test('WF-4b (WORK-FRONTS-WF4.md §4, §7.3; E19, E20): 4 welds of W-07 at 10 % �
   await expect(page.locator('[data-fpy]')).toHaveAttribute('data-fpy', '0');
 });
 
-test('WF-4c (WORK-FRONTS-WF4.md §5, §7.4; E21, E22): a pack is not ready while a weld is not welded or its heat treatment is missing (each named); ready, 14 bar under the class\'s 15 is refused; 15 bar passes', async ({ page, request, baseURL }) => {
+test('WF-4c (WORK-FRONTS-WF4.md §5, §7.4; E21, E22; AUD-RD #29): a pack is not ready while a weld is not welded or its heat treatment is missing (each named); the heat-treatment record is reviewed against the procedure, a rejected cycle kept, the recorder cannot accept; a flange joint’s bolt evidence (75 % then complete) submitted and accepted by another person before release (AUD-RD #26); ready, 14 bar under the class\'s 15 is refused; 15 bar passes', async ({ page, request, baseURL }) => {
+  test.slow();
   const d = new Date(Date.now() - 60 * 86_400_000);
   const tested = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const put = (p: string, data: unknown) => request.put(api(baseURL, p), { data });
@@ -539,11 +540,53 @@ test('WF-4c (WORK-FRONTS-WF4.md §5, §7.4; E21, E22): a pack is not ready while
   await page.locator('[data-record="A1-1003-W02"]').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Record the weld' }).click();
   await expect(tp.locator('[data-pack-gaps]')).toContainText('A1-1003-W02: heat treatment missing');
+  /* AUD-RD #29: the engineer's procedure (synthetic numbers, not a recipe); a record out of band is reviewed and
+     rejected by another person, kept; a new cycle in band, the recorder cannot accept it, another person does */
+  const pp = page.locator('[data-pwht-procs]');
+  for (const [l, v] of [['Procedure', 'HT-1'], ['Lower limit (°C)', '90'], ['Upper limit (°C)', '110'], ['Holding (min)', '20'], ['Largest gap (min)', '10'], ['Uncertainty (± °C)', '0'], ['Channels (TC1 TC2)', 'A B'], ['Source (specification, standard)', 'synthetic test procedure']]) await pp.getByLabel(l, { exact: true }).fill(v);
+  await pp.locator('[data-save-pwht-proc]').click();
+  await expect(pp.locator('[data-pwht-proc="HT-1"]')).toContainText('r1');
+  const rec = ['0,A,100', '10,A,102', '20,A,104', '30,A,105', '0,B,99', '10,B,101', '30,B,103'];
   await page.locator('[data-pwht="A1-1003-W02"]').click();
   let dlg = page.getByRole('dialog');
   await dlg.getByLabel('Chart number').fill('PWHT-77');
-  await dlg.getByLabel('Holding temperature (°C)').fill('620');
-  await dlg.getByRole('button', { name: 'Heat treatment' }).click();
+  await dlg.locator('[data-pwht-trace]').fill([...rec, '20,B,112'].join('\n'));
+  await dlg.getByRole('button', { name: 'Record the cycle' }).click();
+  await expect(page.getByText('Cycle recorded: out of band')).toBeVisible();
+  await request.post(api(baseURL, '/__e2e/wf/role'), { data: { role: 'manager' } });
+  await page.locator('[data-pwht="A1-1003-W02"]').click();
+  dlg = page.getByRole('dialog');
+  const c1 = dlg.locator('[data-pwht-cycle="1"]');
+  await expect(c1).toHaveAttribute('data-verdict', 'rejected');
+  await expect(c1.locator('[data-pwht-result]')).toContainText('longest run in band 10 min (procedure 20)');
+  await expect(c1.locator('[data-pwht-result]')).toContainText('B@20′ 112°');
+  await expect(c1.locator('[data-pwht-accept="1"]')).toBeDisabled();
+  await c1.getByLabel('Note (what was checked, or why rejected)').fill('B above band at 20 min');
+  await c1.locator('[data-pwht-reject="1"]').click();
+  await expect(dlg.locator('[data-pwht-cycle="1"]')).toHaveAttribute('data-review', 'rejected');
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  await request.post(api(baseURL, '/__e2e/wf/role'), { data: { role: 'planner' } });
+  await page.locator('[data-pwht="A1-1003-W02"]').click();
+  dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Chart number').fill('PWHT-78');
+  await dlg.locator('[data-pwht-trace]').fill([...rec, '20,B,103'].join('\n'));
+  await dlg.getByRole('button', { name: 'Record the cycle' }).click();
+  await expect(page.getByText('Cycle recorded: record in band')).toBeVisible();
+  await page.locator('[data-pwht="A1-1003-W02"]').click();
+  dlg = page.getByRole('dialog');
+  await expect(dlg.locator('[data-pwht-cycle="1"]')).toHaveAttribute('data-review', 'rejected');
+  await expect(dlg.locator('[data-pwht-cycle="2"]')).toHaveAttribute('data-verdict', 'accepted');
+  await expect(dlg.locator('[data-pwht-cycle="2"]')).toContainText('Reviewed by someone other than who recorded it.');
+  await expect(dlg.locator('[data-pwht-accept="2"]')).toHaveCount(0);
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  await expect(tp.locator('[data-pack-gaps]')).toContainText('A1-1003-W02: heat treatment missing');
+  await request.post(api(baseURL, '/__e2e/wf/role'), { data: { role: 'manager' } });
+  await page.locator('[data-pwht="A1-1003-W02"]').click();
+  await page.getByRole('dialog').locator('[data-pwht-accept="2"]').click();
+  await expect(page.getByText('Heat treatment accepted')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await request.post(api(baseURL, '/__e2e/wf/role'), { data: { role: 'planner' } });
+  await page.reload();
   await expect(page.locator('[data-pwht-done="A1-1003-W02"]')).toBeVisible();
   await expect(tp).toHaveAttribute('data-pack-ready', '1');
   /* E22: 14 bar refused; 15 passes */
@@ -561,6 +604,36 @@ test('WF-4c (WORK-FRONTS-WF4.md §5, §7.4; E21, E22): a pack is not ready while
   await expect(tp).toHaveAttribute('data-pack-state', 'passed');
   await expect(tp.locator('[data-pack-test]')).toHaveCount(0);
   await expect(tp.locator('[data-attempts]')).toHaveAttribute('data-attempts', 'P');
+  /* AUD-RD #26: a joint of the line (4 bolts) under the bolting procedure (synthetic: target 100, 95-105, one pass);
+     99, 105, 106 and one missing cannot be submitted; C corrected to 103 and D 100 can; who submitted cannot review */
+  const fl = page.locator('[data-flanges]');
+  for (const [l, v] of [['Procedure', 'BT-1'], ['Unit', 'u'], ['Target', '100'], ['Lower limit', '95'], ['Upper limit', '105'], ['Final pass', '1'], ['Source (specification, standard)', 'synthetic bolting procedure']]) await fl.getByLabel(l, { exact: true }).fill(v);
+  await fl.locator('[data-save-bolting]').click();
+  await expect(fl.locator('[data-bolting-proc="BT-1"]')).toContainText('r1');
+  await fl.locator('[data-joints-paste]').fill('J-101, A1-1003, ISO-1003-01, 6, 300, 4');
+  await fl.locator('[data-import-joints]').click();
+  await expect(fl.locator('[data-joint="J-101"]')).toHaveAttribute('data-joint-state', 'none');
+  await expect(tp.locator('[data-joints-open]')).toContainText('J-101');
+  await fl.locator('[data-open-joint="J-101"]').click();
+  let jd = page.getByRole('dialog');
+  for (const [l, v] of [['Gasket', 'G-7'], ['Bolt lot', 'B-9'], ['Tool', 'TW-3'], ['Calibration certificate', 'CAL-TW-3']]) await jd.getByLabel(l, { exact: true }).fill(v);
+  await jd.getByRole('button', { name: 'Start the cycle' }).click();
+  await expect(fl.locator('[data-joint="J-101"]')).toHaveAttribute('data-joint-state', 'final:open');
+  await fl.locator('[data-open-joint="J-101"]').click();
+  jd = page.getByRole('dialog');
+  for (const [b, v] of [['1', '99'], ['2', '105'], ['3', '106']]) await jd.getByLabel(`Value for bolt ${b}`).fill(v);
+  await jd.locator('[data-save-readings]').click();
+  await expect(jd.locator('[data-flg-evidence]')).toContainText('coverage 75 % · 2 within · 1 outside · 1 missing');
+  await expect(jd.locator('[data-bolt="3"]')).toHaveAttribute('data-bolt-state', 'outside');
+  await expect(jd.locator('[data-submit-cycle]')).toBeDisabled();
+  await jd.getByLabel('Value for bolt 3').fill('103');
+  await jd.getByLabel('Value for bolt 4').fill('100');
+  await jd.locator('[data-save-readings]').click();
+  await expect(jd.locator('[data-flg-evidence]')).toContainText('coverage 100 % · 4 within');
+  await jd.locator('[data-submit-cycle]').click();
+  await expect(jd.locator('[data-flg-cycle="1"]')).toHaveAttribute('data-flg-state', 'submitted');
+  await expect(jd.getByText('Reviewed by someone other than who submitted it.')).toBeVisible();
+  await jd.getByRole('button', { name: 'Cancel' }).click();
   /* AUD-RD #24: a blind put back and verified by another person before the pack is released for service */
   const rs = tp.locator('[data-reinstate="TP-01"]');
   await rs.getByLabel('Item').fill('BL-1');
@@ -576,6 +649,12 @@ test('WF-4c (WORK-FRONTS-WF4.md §5, §7.4; E21, E22): a pack is not ready while
   await page.reload();
   await page.locator('[data-reinstate="TP-01"] [data-verify="BL-1"]').click();
   await expect(page.locator('[data-reinstate="TP-01"] [data-item="BL-1"]')).toHaveAttribute('data-item-state', 'verified');
+  /* the pack is released only once the joint's final assembly is accepted (by another person) */
+  await expect(page.locator('[data-reinstate="TP-01"] [data-release-pack]')).toBeDisabled();
+  await page.locator('[data-open-joint="J-101"]').click();
+  await page.getByRole('dialog').locator('[data-flg-accept]').click();
+  await expect(page.locator('[data-joint="J-101"]')).toHaveAttribute('data-joint-state', 'final:accepted');
+  await page.keyboard.press('Escape');
   await page.locator('[data-reinstate="TP-01"] [data-release-pack]').click();
   await expect(page.locator('[data-pack="TP-01"]')).toHaveAttribute('data-pack-state', 'released');
 });

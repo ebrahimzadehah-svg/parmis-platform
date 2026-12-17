@@ -59,6 +59,7 @@ export function PipingPage({ projectId }: { projectId: string }) {
         <p className="max-w-3xl text-sm text-fg-2">{PW.help}</p>
         <Loaded r={setup}>{(s) => (<>
           <ClassesPanel projectId={projectId} s={s} />
+          <PwhtProceduresPanel projectId={projectId} canPlan={s.can.plan} />
           <WeldersPanel projectId={projectId} s={s} />
           {tagged.length === 0 ? <EmptyState icon={<Flame className="size-5" />} title={W.noTaggedWork} /> : <>
             <div className="mt-4 max-w-md"><SelectField label={W.work} value={w} onChange={setWork} options={tagged.map((m) => ({ value: m.id, label: names.get(m.id) ?? m.id }))} /></div>
@@ -86,6 +87,7 @@ export function PipingPage({ projectId }: { projectId: string }) {
               {c.revisions[0] && <p className="mt-3 text-sm" data-weld-diff>{fill(W.revisionN, { n: fmt.num(c.revisions[0].revision) })}{c.revisions[0].docRef ? <> · <bdi dir="ltr">{c.revisions[0].docRef}</bdi></> : null} · {fill(W.diffSummary, { a: fmt.num(c.revisions[0].diff?.added.length ?? 0), r: fmt.num(c.revisions[0].diff?.removed.length ?? 0), c: fmt.num(c.revisions[0].diff?.changed.length ?? 0) })}</p>}
               <NdtPanel projectId={projectId} workItemId={w} welds={c.items} />
               <PacksPanel projectId={projectId} workItemId={w} lines={[...new Set(c.items.filter((x) => x.active).map((x) => x.line))]} />
+              <FlangesPanel projectId={projectId} />
               <Panel flush title={fill(PW.weldsN, { n: fmt.num(c.items.filter((x) => x.active).length) })} className="mt-3">
                 {c.items.length === 0 ? <EmptyState icon={<Flame className="size-5" />} title={PW.noWelds} /> : (
                   <div className="overflow-x-auto"><table className="w-full min-w-[46rem] text-sm" data-welds>
@@ -310,7 +312,7 @@ function SubDialog({ rec, options, onClose }: { rec: NdtRec; options: string[]; 
   );
 }
 
-interface Pack { id: string; code: string; lines: string[]; state: string; welds: number; ready: boolean; gaps: { tag: string; gap: string; detail?: string }[]; testBar: number | null; holdMin: number | null; test: { bar: number; minutes: number; on: string | null } | null; attempts?: { seq: number; bar: number; minutes: number; passed: boolean; on: string | null }[]; items?: { id: string; ref: string; kind: string; reinstatedOn: string | null; verifiedOn: string | null }[]; release?: { issue: string | null; open: string[]; verified: number; total: number } }
+interface Pack { id: string; code: string; lines: string[]; state: string; welds: number; ready: boolean; gaps: { tag: string; gap: string; detail?: string }[]; testBar: number | null; holdMin: number | null; test: { bar: number; minutes: number; on: string | null } | null; attempts?: { seq: number; bar: number; minutes: number; passed: boolean; on: string | null }[]; items?: { id: string; ref: string; kind: string; reinstatedOn: string | null; verifiedOn: string | null }[]; release?: { issue: string | null; open: string[]; verified: number; total: number }; jointsOpen?: string[] }
 /* §5 (E21, E22): the pressure test packs: lines of one test pressure; ready only when every weld is complete; the test
    at least the class's pressure, held its minutes */
 function PacksPanel({ projectId, workItemId, lines }: { projectId: string; workItemId: string; lines: string[] }) {
@@ -366,15 +368,217 @@ function PackTestDialog({ pack, onClose }: { pack: Pack; onClose: () => void }) 
     </FormDialog>
   );
 }
-function PwhtDialog({ weld, onClose }: { weld: Weld; onClose: () => void }) {
-  const { t } = useT();
+/* AUD-RD #29: the approved heat-treatment procedures (numbers with their source; a change is a new revision) */
+interface PwhtProc { id: string; code: string; revision: number; low: number; high: number; holdMin: number; maxGapMin: number; uncertainty: number; channels: string[]; source: string }
+interface PwhtResult { verdict: string; longestMin: number; maxSpread: number | null; missing: { t: number; channel: string }[]; gaps: [number, number][]; excursions: { t: number; channel: string; c: number }[]; guarded: { t: number; channel: string; c: number }[]; extra: string[] }
+interface PwhtCycle { id: string; seq: number; procedure: PwhtProc | null; method: string; chartRef: string; hash: string | null; verdict: string; result: PwhtResult | null; recordedOn: string; mine: boolean; review: string | null; reviewedOn: string | null; note: string | null }
+interface PwhtView { tag: string; treatedOn: string | null; can: { report: boolean }; procedures: PwhtProc[]; cycles: PwhtCycle[] }
+function PwhtProceduresPanel({ projectId, canPlan }: { projectId: string; canPlan: boolean }) {
+  const { t, fmt } = useT();
   const PW = t.wf.piping;
   const toast = useToast();
-  const [chart, setChart] = useState(''); const [c, setC] = useState('');
+  const list = useResource((signal) => api<PwhtProc[]>('GET', `/site/projects/${projectId}/pwht-procedures`, { signal }), [projectId], ['workfronts']);
+  const [code, setCode] = useState(''); const [low, setLow] = useState(''); const [high, setHigh] = useState(''); const [hold, setHold] = useState(''); const [gap, setGap] = useState(''); const [u, setU] = useState(''); const [ch, setCh] = useState(''); const [src, setSrc] = useState('');
+  const num = (x: string) => Number(faDigits(x));
+  const ok = code.trim() && low.trim() && high.trim() && hold.trim() && gap.trim() && ch.trim() && src.trim().length >= 2;
   return (
-    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={fill(PW.pwhtTitle, { t: weld.tag })} submitLabel={PW.pwht} canSubmit={chart.trim().length >= 2 && Number(faDigits(c)) >= 100}
-      onSubmit={async () => { await api('POST', `/site/welds/${weld.id}/pwht`, { body: { chartRef: chart.trim(), holdC: Number(faDigits(c)) } }); toast(PW.pwhtSaved, 'success'); invalidate('workfronts'); }}>
-      <div className="grid gap-2 sm:grid-cols-2"><TextField label={PW.pwhtChart} value={chart} onChange={setChart} dir="ltr" maxLength={80} /><TextField label={PW.pwhtHold} value={c} onChange={setC} inputMode="numeric" dir="ltr" /></div>
+    <Panel title={PW.pwhtProcs} className="mt-4">
+      <div className="grid gap-3" data-pwht-procs>
+        <p className="text-xs text-fg-2">{PW.pwhtProcsHelp}</p>
+        {(list.data ?? []).length === 0 ? <p className="text-sm text-fg-2">{PW.pwhtNoProcs}</p> : <ul className="grid gap-1 text-sm">{(list.data ?? []).map((x) => <li key={x.id} data-pwht-proc={x.code}><bdi dir="ltr" className="font-medium">{x.code}</bdi> · {fill(PW.pwhtProcLine, { r: fmt.num(x.revision), l: fmt.qty(x.low), h: fmt.qty(x.high), m: fmt.num(x.holdMin), g: fmt.qty(x.maxGapMin), u: fmt.qty(x.uncertainty), c: x.channels.join(' ') })} · <span className="text-fg-2"><bdi>{x.source}</bdi></span></li>)}</ul>}
+        {canPlan && <div className="grid items-end gap-2 sm:grid-cols-4">
+          <TextField label={PW.pwhtProcCode} value={code} onChange={setCode} dir="ltr" maxLength={40} />
+          <TextField label={PW.pwhtLow} value={low} onChange={setLow} inputMode="numeric" dir="ltr" />
+          <TextField label={PW.pwhtHigh} value={high} onChange={setHigh} inputMode="numeric" dir="ltr" />
+          <TextField label={PW.pwhtHoldMin} value={hold} onChange={setHold} inputMode="numeric" dir="ltr" />
+          <TextField label={PW.pwhtGap} value={gap} onChange={setGap} inputMode="numeric" dir="ltr" />
+          <TextField label={PW.pwhtU} value={u} onChange={setU} inputMode="numeric" dir="ltr" />
+          <TextField label={PW.pwhtChannels} value={ch} onChange={setCh} dir="ltr" maxLength={200} />
+          <TextField label={t.wf.limitSource} value={src} onChange={setSrc} maxLength={200} />
+          <div><Button size="sm" disabled={!ok} data-save-pwht-proc onClick={async () => {
+            try { await api('PUT', `/site/projects/${projectId}/pwht-procedures`, { body: { code: code.trim(), low: num(low), high: num(high), holdMin: num(hold), maxGapMin: num(gap), uncertainty: u.trim() ? num(u) : 0, channels: ch.split(/[\s,]+/).filter(Boolean), source: src.trim() } }); toast(PW.pwhtProcSaved); setCode(''); setLow(''); setHigh(''); setHold(''); setGap(''); setU(''); setCh(''); setSrc(''); invalidate('workfronts'); } catch (e) { toast(errorText(t, e), 'danger'); }
+          }}><Plus className="size-3.5" />{PW.pwhtSaveProc}</Button></div>
+        </div>}
+      </div>
+    </Panel>
+  );
+}
+function PwhtDialog({ weld, onClose }: { weld: Weld; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const PW = t.wf.piping;
+  const toast = useToast();
+  const v = useResource((signal) => api<PwhtView>('GET', `/site/welds/${weld.id}/pwht`, { signal }), [weld.id], ['workfronts']);
+  const [proc, setProc] = useState(''); const [method, setMethod] = useState('resistance'); const [chart, setChart] = useState(''); const [unit, setUnit] = useState('C'); const [trace, setTrace] = useState('');
+  const [note, setNote] = useState('');
+  const d = v.data;
+  const open = d?.cycles.find((c) => !c.review) ?? null;
+  const procId = proc || d?.procedures[0]?.id || '';
+  const canRecord = !!d && !open && !d.treatedOn && d.procedures.length > 0;
+  const review = async (c: PwhtCycle, accept: boolean) => {
+    try { await api('POST', `/site/pwht-cycles/${c.id}/review`, { body: { accept, note: note.trim() || null } }); toast(accept ? PW.pwhtAccepted : PW.pwhtRejectedToast, accept ? "success" : undefined); setNote(''); invalidate('workfronts'); } catch (e) { toast(errorText(t, e), 'danger'); }
+  };
+  return (
+    <FormDialog open wide onOpenChange={(o) => { if (!o) onClose(); }} title={fill(PW.pwhtTitle, { t: weld.tag })} submitLabel={PW.pwhtRecord} canSubmit={canRecord && chart.trim().length >= 2 && !!procId}
+      onSubmit={async () => {
+        const r = await api<{ verdict: string; same: boolean }>('POST', `/site/welds/${weld.id}/pwht`, { body: { procedureId: procId, method, chartRef: chart.trim(), unit, trace: trace.trim() || null } });
+        toast(r.same ? PW.pwhtSame : fill(PW.pwhtRecorded, { v: (PW.pwhtVerdicts as Record<string, string>)[r.verdict] ?? r.verdict }), r.verdict === 'accepted' || r.verdict === "manual" ? "success" : undefined); invalidate('workfronts');
+      }}>
+      <Loaded r={v}>{(x) => <div className="grid gap-3" data-pwht-cycles>
+        <p className="text-xs text-fg-2">{PW.pwhtHelp}</p>
+        {x.cycles.map((c) => (
+          <div key={c.id} className="grid gap-1 rounded-lg border border-line p-2 text-sm" data-pwht-cycle={c.seq} data-verdict={c.verdict} data-review={c.review ?? 'open'}>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">{fill(PW.pwhtCycleN, { n: fmt.num(c.seq) })}</span>
+              <Badge tone={c.verdict === 'accepted' ? 'success' : c.verdict === 'manual' ? 'neutral' : 'danger'}>{(PW.pwhtVerdicts as Record<string, string>)[c.verdict] ?? c.verdict}</Badge>
+              <span className="text-fg-2"><bdi dir="ltr">{c.procedure ? `${c.procedure.code} r${c.procedure.revision}` : ''}</bdi> · {(PW.pwhtMethods as Record<string, string>)[c.method] ?? c.method} · <bdi dir="ltr">{c.chartRef}</bdi> · {fmt.date(c.recordedOn)}</span>
+              {c.review && <Badge tone={c.review === 'accepted' ? 'success' : 'danger'}>{c.review === 'accepted' ? PW.pwhtReviewAccepted : PW.pwhtReviewRejected}</Badge>}
+            </div>
+            {c.result && <div className="text-xs text-fg-2" data-pwht-result>
+              {fill(PW.pwhtResultLine, { l: fmt.qty(c.result.longestMin), h: fmt.num(c.procedure?.holdMin ?? 0), s: c.result.maxSpread === null ? '—' : fmt.qty(c.result.maxSpread) })}
+              {c.result.excursions.length > 0 && <div>{fill(PW.pwhtExcursions, { n: fmt.num(c.result.excursions.length), e: c.result.excursions.slice(0, 3).map((e) => `${e.channel}@${fmt.qty(e.t)}′ ${fmt.qty(e.c)}°`).join(', ') })}</div>}
+              {c.result.missing.length > 0 && <div>{fill(PW.pwhtMissing, { n: fmt.num(c.result.missing.length), e: c.result.missing.slice(0, 3).map((e) => `${e.channel}@${fmt.qty(e.t)}′`).join(', ') })}</div>}
+              {c.result.gaps.length > 0 && <div>{fill(PW.pwhtGaps, { n: fmt.num(c.result.gaps.length) })}</div>}
+              {c.result.guarded.length > 0 && <div>{fill(PW.pwhtGuarded, { n: fmt.num(c.result.guarded.length) })}</div>}
+              {c.result.extra.length > 0 && <div>{fill(PW.pwhtExtra, { c: c.result.extra.join(' ') })}</div>}
+              {c.hash && <div><bdi dir="ltr" className="font-mono">#{c.hash.slice(0, 12)}</bdi></div>}
+            </div>}
+            {c.note && <div className="text-xs"><bdi>{c.note}</bdi></div>}
+            {!c.review && x.can.report && (c.mine ? <p className="text-xs text-fg-2">{PW.pwhtOther}</p> : <div className="flex flex-wrap items-end gap-2">
+              <TextField label={PW.pwhtNote} value={note} onChange={setNote} maxLength={300} />
+              <Button type="button" size="sm" disabled={!(c.verdict === 'accepted' || (c.verdict === 'manual' && note.trim()))} onClick={() => review(c, true)} data-pwht-accept={c.seq}>{PW.pwhtAccept}</Button>
+              <Button type="button" size="sm" variant="secondary" disabled={!note.trim()} onClick={() => review(c, false)} data-pwht-reject={c.seq}>{PW.pwhtReject}</Button>
+            </div>)}
+          </div>
+        ))}
+        {x.treatedOn && <p className="text-sm" data-pwht-treated>{fill(PW.pwhtDone, { d: fmt.date(x.treatedOn) })}</p>}
+        {!x.treatedOn && x.procedures.length === 0 && <p className="text-sm text-fg-2">{PW.pwhtNoProcs}</p>}
+        {open && <p className="text-xs text-fg-2">{PW.pwhtOpen}</p>}
+        {canRecord && x.can.report && <div className="grid gap-2">
+          <div className="grid gap-2 sm:grid-cols-4">
+            <SelectField label={PW.pwhtProc} value={procId} onChange={setProc} options={x.procedures.map((p) => ({ value: p.id, label: `${p.code} r${p.revision}` }))} />
+            <SelectField label={PW.pwhtMethod} value={method} onChange={setMethod} options={['resistance', 'induction', 'furnace'].map((m) => ({ value: m, label: (PW.pwhtMethods as Record<string, string>)[m] ?? m }))} />
+            <TextField label={PW.pwhtChart} value={chart} onChange={setChart} dir="ltr" maxLength={80} />
+            <SelectField label={PW.pwhtUnit} value={unit} onChange={setUnit} options={[{ value: 'C', label: '°C' }, { value: 'F', label: '°F' }]} />
+          </div>
+          <textarea className="min-h-24 w-full rounded-lg border border-line-input bg-surface p-2 font-mono text-xs" dir="ltr" value={trace} onChange={(e) => setTrace(e.target.value)} aria-label={PW.pwhtTrace} placeholder="2026-12-16T08:00:00Z, TC1, 600" data-pwht-trace />
+          <p className="text-xs text-fg-2">{PW.pwhtTraceHelp}</p>
+        </div>}
+      </div>}</Loaded>
+    </FormDialog>
+  );
+}
+
+/* AUD-RD #26: the flange joints of the lines, the engineer's bolting procedures, and each joint's assembly cycles with
+   their bolt readings (append-only), submitted when complete and accepted by another person */
+interface BoltProc { id: string; code: string; revision: number; quantity: string; unit: string; target: number; low: number; high: number; finalPass: number; source: string }
+interface BoltEv { coverage: number; within: string[]; outside: string[]; missing: string[]; rows: { position: string; value: number | null; deviation: number | null; state: string }[]; complete: boolean }
+interface FlgCycle { id: string; seq: number; config: string; procedure: BoltProc | null; gasketRef: string; boltLot: string; toolRef: string; calibRef: string; reason: string | null; state: string; startedOn: string; note: string | null; submittedByMe: boolean; readings: { id: string; position: string; pass: number; value: number; correctionOf: string | null }[]; evidence: BoltEv | null }
+interface Joint { id: string; ref: string; line: string; drawing: string | null; size: number; rating: string; bolts: number; cycles: FlgCycle[] }
+interface JointsView { procedures: BoltProc[]; can: { plan: boolean; report: boolean }; items: Joint[] }
+function FlangesPanel({ projectId }: { projectId: string }) {
+  const { t, fmt } = useT();
+  const PW = t.wf.piping;
+  const FL = PW.flg;
+  const toast = useToast();
+  const r = useResource((signal) => api<JointsView>('GET', `/site/projects/${projectId}/flange-joints`, { signal }), [projectId], ['workfronts']);
+  const [code, setCode] = useState(''); const [qty, setQty] = useState('torque'); const [unit, setUnit] = useState('N·m'); const [target, setTarget] = useState(''); const [low, setLow] = useState(''); const [high, setHigh] = useState(''); const [fp, setFp] = useState('3'); const [src, setSrc] = useState('');
+  const [rows, setRows] = useState('');
+  const [open, setOpen] = useState<string | null>(null);
+  const num = (x: string) => Number(faDigits(x));
+  const parsed = useMemo(() => rows.split(/\r?\n/).map((l) => l.split(/[\t,;]/).map((x) => x.trim())).filter((f) => f.length >= 6 && f[0] && Number.isFinite(Number(f[3]))).map((f) => ({ ref: f[0]!, line: f[1]!, drawing: f[2] || null, size: Number(f[3]), rating: f[4]!, bolts: Number(f[5]) })), [rows]);
+  const act = async (f: () => Promise<unknown>, ok: string, done?: () => void) => { try { await f(); toast(ok); done?.(); invalidate('workfronts'); } catch (e) { toast(errorText(t, e), 'danger'); } };
+  return (
+    <Panel title={FL.title} className="mt-4">
+      <Loaded r={r}>{(v) => <div className="grid gap-3" data-flanges>
+        <p className="text-xs text-fg-2">{FL.help}</p>
+        <div className="grid gap-1 text-sm" data-bolting-procs>
+          {v.procedures.length === 0 ? <p className="text-fg-2">{FL.noProcs}</p> : v.procedures.map((x) => <div key={x.id} data-bolting-proc={x.code}><bdi dir="ltr" className="font-medium">{x.code}</bdi> · {fill(FL.procLine, { r: fmt.num(x.revision), q: (FL.quantities as Record<string, string>)[x.quantity] ?? x.quantity, t: fmt.qty(x.target), l: fmt.qty(x.low), h: fmt.qty(x.high), u: x.unit, p: fmt.num(x.finalPass) })} · <span className="text-fg-2"><bdi>{x.source}</bdi></span></div>)}
+        </div>
+        {v.can.plan && <div className="grid items-end gap-2 sm:grid-cols-4">
+          <TextField label={FL.procCode} value={code} onChange={setCode} dir="ltr" maxLength={40} />
+          <SelectField label={FL.quantity} value={qty} onChange={setQty} options={['torque', 'tension', 'elongation'].map((q) => ({ value: q, label: (FL.quantities as Record<string, string>)[q] ?? q }))} />
+          <TextField label={FL.unit} value={unit} onChange={setUnit} dir="ltr" maxLength={10} />
+          <TextField label={FL.target} value={target} onChange={setTarget} inputMode="numeric" dir="ltr" />
+          <TextField label={FL.low} value={low} onChange={setLow} inputMode="numeric" dir="ltr" />
+          <TextField label={FL.high} value={high} onChange={setHigh} inputMode="numeric" dir="ltr" />
+          <TextField label={FL.finalPass} value={fp} onChange={setFp} inputMode="numeric" dir="ltr" />
+          <TextField label={t.wf.limitSource} value={src} onChange={setSrc} maxLength={200} />
+          <div><Button size="sm" disabled={!code.trim() || !target.trim() || !low.trim() || !high.trim() || src.trim().length < 2} data-save-bolting onClick={() => act(() => api('PUT', `/site/projects/${projectId}/bolting-procedures`, { body: { code: code.trim(), quantity: qty, unit: unit.trim(), target: num(target), low: num(low), high: num(high), finalPass: num(fp) || 1, source: src.trim() } }), FL.procSaved, () => { setCode(''); setTarget(''); setLow(''); setHigh(''); setSrc(''); })}><Plus className="size-3.5" />{FL.saveProc}</Button></div>
+        </div>}
+        {v.can.plan && <div className="grid gap-2">
+          <textarea className="min-h-16 w-full rounded-lg border border-line-input bg-surface p-2 font-mono text-xs" dir="ltr" value={rows} onChange={(e) => setRows(e.target.value)} aria-label={FL.pasteJoints} placeholder="J-101, A1-1003, ISO-1003-01, 6, 300, 12" data-joints-paste />
+          <p className="text-xs text-fg-2">{FL.pasteHelp}</p>
+          <div><Button size="sm" variant="secondary" disabled={!parsed.length} data-import-joints onClick={() => act(() => api('POST', `/site/projects/${projectId}/flange-joints/import`, { body: { rows: parsed } }), fill(FL.imported, { n: fmt.num(parsed.length) }), () => setRows(''))}><ClipboardPaste className="size-3.5" />{fill(FL.importN, { n: fmt.num(parsed.length) })}</Button></div>
+        </div>}
+        {v.items.length === 0 ? <p className="text-sm text-fg-2">{FL.noJoints}</p> : <ul className="grid gap-1 text-sm">{v.items.map((j) => {
+          const last = j.cycles[j.cycles.length - 1];
+          return <li key={j.id} className="flex flex-wrap items-center gap-2 border-b border-line pb-1" data-joint={j.ref} data-joint-state={last ? `${last.config}:${last.state}` : 'none'}>
+            <bdi dir="ltr" className="font-medium">{j.ref}</bdi><span className="text-fg-2"><bdi dir="ltr">{j.line}</bdi> · {fmt.qty(j.size)}″ · <bdi dir="ltr">{j.rating}</bdi> · {fill(FL.boltsN, { n: fmt.num(j.bolts) })}</span>
+            {last ? <Badge tone={last.state === 'accepted' ? 'success' : last.state === 'rejected' ? 'danger' : 'neutral'}>{fill(FL.cycleState, { n: fmt.num(last.seq), c: (FL.configs as Record<string, string>)[last.config] ?? last.config, s: (FL.states as Record<string, string>)[last.state] ?? last.state })}</Badge> : <Badge tone="neutral">{FL.notAssembled}</Badge>}
+            <Button size="sm" variant="ghost" onClick={() => setOpen(j.id)} data-open-joint={j.ref}>{FL.open}</Button>
+          </li>;
+        })}</ul>}
+        {open && v.items.find((j) => j.id === open) && <JointDialog joint={v.items.find((j) => j.id === open)!} procs={v.procedures} canReport={v.can.report} onClose={() => setOpen(null)} />}
+      </div>}</Loaded>
+    </Panel>
+  );
+}
+function JointDialog({ joint, procs, canReport, onClose }: { joint: Joint; procs: BoltProc[]; canReport: boolean; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const FL = t.wf.piping.flg;
+  const toast = useToast();
+  const last = joint.cycles[joint.cycles.length - 1];
+  const live = last && (last.state === 'open' || last.state === 'submitted') ? last : null;
+  const [proc, setProc] = useState(''); const [config, setConfig] = useState('final'); const [gasket, setGasket] = useState(''); const [lot, setLot] = useState(''); const [tool, setTool] = useState(''); const [calib, setCalib] = useState(''); const [reason, setReason] = useState('');
+  const [vals, setVals] = useState<Record<string, string>>({}); const [note, setNote] = useState('');
+  const procId = proc || procs[0]?.id || '';
+  const run = async (f: () => Promise<unknown>, ok: string) => { try { await f(); toast(ok); invalidate('workfronts'); } catch (e) { toast(errorText(t, e), 'danger'); } };
+  const ev = live?.evidence ?? null;
+  const fp = live?.procedure?.finalPass ?? 1;
+  const entered = Object.entries(vals).filter(([, x]) => x.trim() && Number.isFinite(Number(faDigits(x))));
+  const reading = (pos: string) => { const rs = (live?.readings ?? []).filter((x) => x.position === pos && x.pass === fp); return rs[rs.length - 1] ?? null; };
+  return (
+    <FormDialog open wide onOpenChange={(o) => { if (!o) onClose(); }} title={fill(FL.dialogTitle, { j: joint.ref })} submitLabel={FL.start}
+      canSubmit={!live && canReport && !!procId && !!gasket.trim() && !!lot.trim() && !!tool.trim() && !!calib.trim() && (last?.state !== 'accepted' || !!reason.trim())}
+      onSubmit={async () => { await api('POST', `/site/flange-joints/${joint.id}/cycles`, { body: { procedureId: procId, config, gasketRef: gasket.trim(), boltLot: lot.trim(), toolRef: tool.trim(), calibRef: calib.trim(), reason: reason.trim() || null } }); toast(FL.started, 'success'); invalidate('workfronts'); }}>
+      <div className="grid gap-3" data-joint-dialog>
+        <p className="text-xs text-fg-2">{FL.dialogHelp}</p>
+        {joint.cycles.map((c) => <div key={c.id} className="rounded-lg border border-line p-2 text-sm" data-flg-cycle={c.seq} data-flg-state={c.state}>
+          <div className="flex flex-wrap items-center gap-2"><span className="font-medium">{fill(FL.cycleN, { n: fmt.num(c.seq) })}</span><Badge tone={c.state === 'accepted' ? 'success' : c.state === 'rejected' ? 'danger' : 'neutral'}>{(FL.states as Record<string, string>)[c.state] ?? c.state}</Badge>
+            <span className="text-fg-2">{(FL.configs as Record<string, string>)[c.config] ?? c.config} · <bdi dir="ltr">{c.procedure ? `${c.procedure.code} r${c.procedure.revision}` : ''}</bdi> · {fill(FL.parts, { g: c.gasketRef, b: c.boltLot, t: c.toolRef, k: c.calibRef })} · {fmt.date(c.startedOn)}</span></div>
+          {c.reason && <div className="text-xs">{fill(FL.reasonIs, { r: c.reason })}</div>}
+          {c.evidence && <div className="text-xs text-fg-2" data-flg-evidence>{fill(FL.evidenceLine, { c: fmt.qty(c.evidence.coverage), w: fmt.num(c.evidence.within.length), o: fmt.num(c.evidence.outside.length), m: fmt.num(c.evidence.missing.length) })}{c.evidence.outside.length > 0 && ` · ${fill(FL.outsideAt, { p: c.evidence.outside.join(' ') })}`}{c.evidence.missing.length > 0 && ` · ${fill(FL.missingAt, { p: c.evidence.missing.join(' ') })}`}</div>}
+          {c.note && <div className="text-xs"><bdi>{c.note}</bdi></div>}
+        </div>)}
+        {live && live.state === 'open' && canReport && ev && <div className="grid gap-2" data-bolt-entry>
+          <p className="text-xs text-fg-2">{fill(FL.entryHelp, { p: fmt.num(fp), l: fmt.qty(live.procedure!.low), h: fmt.qty(live.procedure!.high), u: live.procedure!.unit })}</p>
+          <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-start text-xs text-fg-2"><th className="p-1 text-start">{FL.position}</th><th className="p-1 text-start">{FL.reading}</th><th className="p-1 text-start">{FL.deviation}</th><th className="p-1 text-start">{FL.newValue}</th></tr></thead>
+            <tbody>{ev.rows.map((x) => <tr key={x.position} className="border-t border-line" data-bolt={x.position} data-bolt-state={x.state}>
+              <td className="p-1"><bdi dir="ltr">{x.position}</bdi></td>
+              <td className="p-1">{x.value === null ? <span className="text-fg-2">{FL.missing}</span> : <span className={x.state === 'outside' ? 'text-danger' : undefined}>{fmt.qty(x.value)} {x.state === 'outside' ? `(${FL.outside})` : ''}</span>}</td>
+              <td className="p-1"><bdi dir="ltr">{x.deviation === null ? '—' : `${x.deviation > 0 ? '+' : ''}${fmt.qty(x.deviation)}${(live.procedure?.target ?? 0) > 0 ? ' %' : ''}`}</bdi></td>
+              <td className="p-1"><input className="w-24 rounded border border-line-input bg-surface px-1 py-0.5 text-sm" dir="ltr" inputMode="numeric" aria-label={fill(FL.valueFor, { p: x.position })} value={vals[x.position] ?? ''} onChange={(e) => setVals({ ...vals, [x.position]: e.target.value })} /></td>
+            </tr>)}</tbody></table></div>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" variant="secondary" disabled={!entered.length} data-save-readings onClick={() => run(() => api('POST', `/site/flange-cycles/${live.id}/readings`, { body: { readings: entered.map(([pos, x]) => ({ position: pos, pass: fp, value: Number(faDigits(x)), correctionOf: reading(pos)?.id ?? null })) } }).then(() => setVals({})), FL.readingsSaved)}>{fill(FL.saveReadingsN, { n: fmt.num(entered.length) })}</Button>
+            <Button type="button" size="sm" disabled={!ev.complete} data-submit-cycle onClick={() => run(() => api('POST', `/site/flange-cycles/${live.id}/submit`), FL.submitted)}>{FL.submit}</Button>
+          </div>
+        </div>}
+        {live && live.state === 'submitted' && canReport && (live.submittedByMe ? <p className="text-xs text-fg-2">{FL.otherReviews}</p> : <div className="flex flex-wrap items-end gap-2" data-flg-review>
+          <TextField label={FL.note} value={note} onChange={setNote} maxLength={300} />
+          <Button type="button" size="sm" data-flg-accept onClick={() => run(() => api('POST', `/site/flange-cycles/${live.id}/review`, { body: { accept: true, note: note.trim() || null } }), FL.accepted)}>{FL.accept}</Button>
+          <Button type="button" size="sm" variant="secondary" disabled={!note.trim()} data-flg-reject onClick={() => run(() => api('POST', `/site/flange-cycles/${live.id}/review`, { body: { accept: false, note: note.trim() } }), FL.rejected)}>{FL.reject}</Button>
+        </div>)}
+        {!live && canReport && <div className="grid gap-2 sm:grid-cols-3" data-start-cycle>
+          {procs.length === 0 ? <p className="text-sm text-fg-2 sm:col-span-3">{FL.noProcs}</p> : <SelectField label={FL.procedure} value={procId} onChange={setProc} options={procs.map((p) => ({ value: p.id, label: `${p.code} r${p.revision}` }))} />}
+          <SelectField label={FL.config} value={config} onChange={setConfig} options={['temporary', 'final'].map((c) => ({ value: c, label: (FL.configs as Record<string, string>)[c] ?? c }))} />
+          <TextField label={FL.gasket} value={gasket} onChange={setGasket} dir="ltr" maxLength={80} />
+          <TextField label={FL.boltLot} value={lot} onChange={setLot} dir="ltr" maxLength={80} />
+          <TextField label={FL.tool} value={tool} onChange={setTool} dir="ltr" maxLength={80} />
+          <TextField label={FL.calib} value={calib} onChange={setCalib} dir="ltr" maxLength={80} />
+          {last?.state === 'accepted' && <div className="sm:col-span-3"><TextField label={FL.reason} value={reason} onChange={setReason} maxLength={200} /></div>}
+        </div>}
+      </div>
     </FormDialog>
   );
 }
@@ -400,7 +604,8 @@ function ReinstatePanel({ pack, canPlan, canReport }: { pack: Pack; canPlan: boo
         <TextField label={PW.itemRef} value={ref} onChange={setRef} dir="ltr" maxLength={60} />
         <SelectField label={PW.itemKind} value={kind} onChange={setKind} options={['blind', 'valve', 'spool', 'instrument', 'other'].map((k) => ({ value: k, label: (PW.itemKinds as Record<string, string>)[k] ?? k }))} />
         <Button size="sm" variant="secondary" disabled={!ref.trim()} onClick={() => act(async () => { await api('POST', `/site/test-packs/${pack.id}/items`, { body: { ref: ref.trim(), kind } }); setRef(''); }, PW.itemAdded)} data-add-item><Plus className="size-3.5" />{PW.addItem}</Button>
-        {pack.state === 'passed' && <Button size="sm" disabled={!!pack.release?.issue} title={pack.release?.issue ? fill(PW.releaseBlocked, { t: pack.release.open.join('، ') }) : undefined} onClick={() => act(() => api('POST', `/site/test-packs/${pack.id}/release`), PW.packReleasedToast)} data-release-pack>{PW.releasePack}</Button>}
+        {pack.state === 'passed' && (pack.jointsOpen ?? []).length > 0 && <span className="text-xs text-danger" data-joints-open>{fill(PW.jointsOpen, { t: pack.jointsOpen!.join(' ') })}</span>}
+        {pack.state === 'passed' && <Button size="sm" disabled={!!pack.release?.issue || (pack.jointsOpen ?? []).length > 0} title={pack.release?.issue ? fill(PW.releaseBlocked, { t: pack.release.open.join('، ') }) : undefined} onClick={() => act(() => api('POST', `/site/test-packs/${pack.id}/release`), PW.packReleasedToast)} data-release-pack>{PW.releasePack}</Button>}
       </div>}
     </div>
   );

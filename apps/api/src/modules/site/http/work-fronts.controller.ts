@@ -9,6 +9,7 @@ import { ZodPipe } from '../../../kernel/validation';
 import { WorkFrontsService } from '../application/work-fronts.service';
 import { WeldingService } from '../application/welding.service';
 import { SteelService } from '../application/steel.service';
+import { FlangesService } from '../application/flanges.service';
 import { CablesService } from '../application/cables.service';
 
 const uuid = z.string().uuid();
@@ -19,7 +20,7 @@ const kind = z.enum(['drawings', 'materials-list', 'materials', 'tools', 'scaffo
 
 @Controller('site')
 export class WorkFrontsController {
-  constructor(@Inject(WorkFrontsService) private readonly wf: WorkFrontsService, @Inject(CablesService) private readonly cab: CablesService, @Inject(WeldingService) private readonly weld: WeldingService, @Inject(SteelService) private readonly steel: SteelService) {}
+  constructor(@Inject(WorkFrontsService) private readonly wf: WorkFrontsService, @Inject(CablesService) private readonly cab: CablesService, @Inject(WeldingService) private readonly weld: WeldingService, @Inject(SteelService) private readonly steel: SteelService, @Inject(FlangesService) private readonly flg: FlangesService) {}
 
   @Get('projects/:id/work-fronts') @Authenticated()
   board(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Query(new ZodPipe(z.strictObject({ from: date, weeks: z.coerce.number().int().min(1).max(12).default(4) }))) q: { from: string; weeks: number }) { return this.wf.board(ctx, id, q); }
@@ -82,8 +83,31 @@ export class WorkFrontsController {
   testPack(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ workItemId: uuid, code: z.string().trim().min(1).max(40), lines: z.array(z.string().trim().min(1).max(60)).min(1).max(500) }))) b: Parameters<WeldingService['savePack']>[2]) { return this.weld.savePack(ctx, id, b); }
   @Post('test-packs/:id/test') @Authenticated() @HttpCode(200)
   packTest(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ bar: z.number().positive().max(10_000), minutes: z.number().int().min(1).max(10_000), gaugeRef: z.string().trim().min(2).max(80), calibRef: z.string().trim().min(2).max(80), passed: z.boolean() }))) b: Parameters<WeldingService['recordPackTest']>[2]) { return this.weld.recordPackTest(ctx, id, b); }
+  /* AUD-RD #26: bolting procedures, flange joints, assembly cycles, bolt readings, review */
+  @Put('projects/:id/bolting-procedures') @Authenticated()
+  saveBolting(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ code: z.string().trim().min(1).max(40), quantity: z.enum(['torque', 'tension', 'elongation']), unit: z.string().trim().min(1).max(10), target: z.number().min(0).max(1e8), low: z.number().min(0).max(1e8), high: z.number().min(0).max(1e8), finalPass: z.number().int().min(1).max(10), source: z.string().trim().min(2).max(200) }))) b: Parameters<FlangesService['saveProcedure']>[2]) { return this.flg.saveProcedure(ctx, id, b); }
+  @Get('projects/:id/flange-joints') @Authenticated()
+  flangeJoints(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.flg.joints(ctx, id); }
+  @Post('projects/:id/flange-joints/import') @Authenticated() @HttpCode(200)
+  importJoints(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ rows: z.array(z.strictObject({ ref: z.string().trim().min(1).max(60), line: z.string().trim().min(1).max(60), drawing: text(80).nullable().optional(), size: z.number().positive().max(200), rating: z.string().trim().min(1).max(20), bolts: z.number().int().min(2).max(96) })).min(1).max(5000) }))) b: Parameters<FlangesService['importJoints']>[2]) { return this.flg.importJoints(ctx, id, b); }
+  @Post('flange-joints/:id/cycles') @Authenticated() @HttpCode(200)
+  startCycle(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ procedureId: uuid, config: z.enum(['temporary', 'final']), gasketRef: z.string().trim().min(1).max(80), boltLot: z.string().trim().min(1).max(80), toolRef: z.string().trim().min(1).max(80), calibRef: z.string().trim().min(1).max(80), reason: text(200).nullable().optional() }))) b: Parameters<FlangesService['startCycle']>[2]) { return this.flg.startCycle(ctx, id, b); }
+  @Post('flange-cycles/:id/readings') @Authenticated() @HttpCode(200)
+  boltReadings(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ readings: z.array(z.strictObject({ position: z.string().trim().min(1).max(10), pass: z.number().int().min(1).max(10), value: z.number().min(0).max(1e8), correctionOf: uuid.nullable().optional() })).min(1).max(200) }))) b: Parameters<FlangesService['addReadings']>[2]) { return this.flg.addReadings(ctx, id, b); }
+  @Post('flange-cycles/:id/submit') @Authenticated() @HttpCode(200)
+  submitCycle(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.flg.submitCycle(ctx, id); }
+  @Post('flange-cycles/:id/review') @Authenticated() @HttpCode(200)
+  reviewCycle(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ accept: z.boolean(), note: z.string().trim().max(300).nullable().optional() }))) b: { accept: boolean; note?: string | null }) { return this.flg.reviewCycle(ctx, id, b); }
+  @Get('projects/:id/pwht-procedures') @Authenticated()
+  pwhtProcedures(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.weld.pwhtProcedures(ctx, id); }
+  @Put('projects/:id/pwht-procedures') @Authenticated()
+  savePwhtProcedure(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ code: z.string().trim().min(1).max(40), low: z.number().min(-50).max(1500), high: z.number().min(-50).max(1500), holdMin: z.number().int().positive().max(10_000), maxGapMin: z.number().positive().max(1440), uncertainty: z.number().min(0).max(100), channels: z.array(z.string().trim().min(1).max(20)).min(1).max(48), source: z.string().trim().min(2).max(200) }))) b: Parameters<WeldingService['savePwhtProcedure']>[2]) { return this.weld.savePwhtProcedure(ctx, id, b); }
+  @Get('welds/:id/pwht') @Authenticated()
+  pwhtCycles(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.weld.pwhtCycles(ctx, id); }
   @Post('welds/:id/pwht') @Authenticated() @HttpCode(200)
-  weldPwht(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ chartRef: z.string().trim().min(2).max(80), holdC: z.number().min(100).max(1200) }))) b: { chartRef: string; holdC: number }) { return this.weld.recordPwht(ctx, id, b); }
+  weldPwht(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ procedureId: uuid, method: z.enum(['resistance', 'induction', 'furnace']), chartRef: z.string().trim().min(2).max(80), unit: z.enum(['C', 'F']).optional(), trace: z.string().max(2_000_000).nullable().optional() }))) b: Parameters<WeldingService['recordPwht']>[2]) { return this.weld.recordPwht(ctx, id, b); }
+  @Post('pwht-cycles/:id/review') @Authenticated() @HttpCode(200)
+  reviewPwht(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ accept: z.boolean(), note: z.string().trim().max(300).nullable().optional() }))) b: { accept: boolean; note?: string | null }) { return this.weld.reviewPwht(ctx, id, b); }
   /* WF-4d: plates and profiles: the cut list, the stock settings, the plan (prepared by one, approved by another) */
   @Get('projects/:id/steel') @Authenticated()
   steelView(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Query(new ZodPipe(z.strictObject({ workItemId: uuid }))) q: { workItemId: string }) { return this.steel.view(ctx, id, q.workItemId); }

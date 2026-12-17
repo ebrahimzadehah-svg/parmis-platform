@@ -8,12 +8,14 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { checkWeldList, diameterInches, diffWelds, localDay, ndtSelect, ndtCoverage, packRelease, arcEnergy, firstPassYield, packReadiness, pressureVerdict, qualCheck, repairRate, type NdtRecord, type WelderFacts, type WeldRow } from '@pax/domain';
+import { createHash } from 'node:crypto';
+import { checkWeldList, parseTrace, reviewTrace, type PwhtReview, diameterInches, diffWelds, localDay, ndtSelect, ndtCoverage, packRelease, arcEnergy, firstPassYield, packReadiness, pressureVerdict, qualCheck, repairRate, type NdtRecord, type WelderFacts, type WeldRow } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
 import { AuthzService, CompanyService } from '../../company-core/public-api';
+import { FlangesService } from './flanges.service';
 import { SiteService } from './site.service';
 
 type Row = Record<string, any>;
@@ -36,6 +38,7 @@ export class WeldingService {
     @Inject(CompanyService) private readonly company: CompanyService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(SiteService) private readonly site: SiteService,
+    @Inject(FlangesService) private readonly flanges: FlangesService,
   ) {
     site.reportGates.push((db, projectId, reportId) => this.gate(db, projectId, reportId), (db, projectId, reportId) => this.testGate(db, projectId, reportId));
   }
@@ -433,7 +436,7 @@ export class WeldingService {
     const attempts = await db.selectFrom('site_test_attempts').selectAll().where('pack_id', '=', p.id).orderBy('seq').execute() as Row[];
     const items = await db.selectFrom('site_test_pack_items').selectAll().where('pack_id', '=', p.id).orderBy('ref').execute() as Row[];
     const rel = packRelease(p.state === 'released' ? 'passed' : p.state as string, items.map((i) => ({ ref: i.ref as string, reinstated: !!i.reinstated_on, verified: !!i.verified_on })));
-    return { id: fromBin(p.id), code: p.code as string, lines, state: p.state as string, welds: welds.length, ...rd,
+    return { id: fromBin(p.id), code: p.code as string, lines, state: p.state as string, welds: welds.length, ...rd, jointsOpen: p.state === 'released' ? [] : await this.flanges.openJointsOf(db, p.project_id as Buffer, lines),
       attempts: attempts.map((a) => ({ seq: Number(a.seq), bar: n(a.bar), minutes: Number(a.minutes), passed: Boolean(a.passed), on: day(a.tested_on), gaugeRef: a.gauge_ref as string, calibRef: a.calib_ref as string })),
       items: items.map((i) => ({ id: fromBin(i.id), ref: i.ref as string, kind: i.kind as string, note: (i.note ?? null) as string | null, reinstatedOn: day(i.reinstated_on), reinstatedBy: i.reinstated_by ? fromBin(i.reinstated_by) : null, verifiedOn: day(i.verified_on) })),
       release: p.state === 'released' ? { issue: null, open: [], verified: rel.verified, total: rel.total } : rel, testBar: bars.length === 1 ? bars[0] : null, holdMin: cls.length ? Math.max(...cls.map((c) => Number(c.hold_min ?? 0))) || null : null,
@@ -494,22 +497,117 @@ export class WeldingService {
     return { state: b.passed ? 'passed' : 'failed', ncr: b.passed ? null : { workItemId: fromBin(pk.work_item_id), source: 'site' as const, severity: 'major' as const, title: `Pressure test failed: ${pk.code as string}`, tags: null } };
   }
 
-  /* §4.3: the heat treatment of a weld that needs it: its chart and holding temperature (a weld not welded, or one that
-     does not need it, refused) */
-  async recordPwht(ctx: RequestContext, weldId: string, b: { chartRef: string; holdC: number }) {
+  /* AUD-RD #29: the approved heat-treatment procedures of the project (the band, the holding minutes, the largest gap
+     between readings, the instruments' uncertainty and the channels the sensor map requires, with their source); a
+     change is a new revision, the old one kept for the cycles that used it */
+  async pwhtProcedures(ctx: RequestContext, projectId: string) {
+    await this.rightAt(ctx, projectId, 'view');
+    const rows = await this.db(ctx).selectFrom('site_pwht_procedures').selectAll().where('project_id', '=', toBin(projectId)).orderBy('code').orderBy('revision', 'desc').execute() as Row[];
+    const seen = new Set<string>();
+    return rows.filter((r) => !seen.has(r.code as string) && !!seen.add(r.code as string)).map((r) => this.procView(r));
+  }
+  private procView(r: Row) {
+    return { id: fromBin(r.id), code: r.code as string, revision: Number(r.revision), low: n(r.low_c), high: n(r.high_c), holdMin: Number(r.hold_min), maxGapMin: n(r.max_gap_min), uncertainty: n(r.uncertainty_c), channels: json<string[]>(r.channels, []), source: r.source as string };
+  }
+  async savePwhtProcedure(ctx: RequestContext, projectId: string, b: { code: string; low: number; high: number; holdMin: number; maxGapMin: number; uncertainty: number; channels: string[]; source: string }) {
+    const { p } = await this.rightAt(ctx, projectId, 'plan');
+    const me = this.me(ctx);
     const db = this.db(ctx);
+    if (!(b.low < b.high)) throw invalid('high', 'band', 'The upper limit is above the lower');
+    if (b.uncertainty * 2 >= b.high - b.low) throw invalid('uncertainty', 'uncertainty-band', 'The uncertainty leaves no room in the band');
+    const channels = [...new Set(b.channels.map((c) => c.trim()).filter(Boolean))];
+    if (!channels.length) throw invalid('channels', 'required', 'Name the channels of the sensor map');
+    const code = b.code.trim().toUpperCase();
+    const last = await db.selectFrom('site_pwht_procedures').select((eb) => eb.fn.max('revision').as('m')).where('project_id', '=', toBin(projectId)).where('code', '=', code).executeTakeFirst() as Row | undefined;
+    const revision = Number(last?.m ?? 0) + 1;
+    const id = uuidv7();
+    await db.insertInto('site_pwht_procedures').values({ id: toBin(id), project_id: toBin(projectId), code, revision, low_c: String(b.low), high_c: String(b.high), hold_min: b.holdMin, max_gap_min: String(b.maxGapMin), uncertainty_c: String(b.uncertainty), channels: JSON.stringify(channels), source: b.source.trim(), created_by: toBin(me), updated_by: toBin(me) }).execute();
+    await this.audit.record(db, ctx, { action: 'site.pwht-procedure.saved', objectModule: 'site', objectType: 'pwht-procedure', objectId: id, projectId: p.id, changes: { code, revision, low: b.low, high: b.high, holdMin: b.holdMin, maxGapMin: b.maxGapMin, uncertainty: b.uncertainty, channels, source: b.source } });
+    return { id, revision };
+  }
+
+  /* §4.3 + AUD-RD #29: the heat treatment of a weld that needs it, as cycles: each attempt kept (a rejected one never
+     replaced), its temperature record (the file's readings, its fingerprint; the same file twice is the same cycle)
+     reviewed against the pinned procedure revision, fail closed; a cycle without a record is reviewed by hand from the
+     chart. The weld counts as treated only when a second person accepts a cycle; a record the rule does not accept
+     cannot be accepted. Nothing controls a heater and no setting is proposed. */
+  private async weldFor(db: Kysely<any>, weldId: string) {
     const w = await db.selectFrom('site_welds').selectAll().where('id', '=', toBin(weldId)).executeTakeFirst() as Row | undefined;
     if (!w || !w.active) throw new ProblemException(404, 'not-found', 'Not found');
+    return w;
+  }
+  async pwhtCycles(ctx: RequestContext, weldId: string) {
+    const db = this.db(ctx);
+    const w = await this.weldFor(db, weldId);
+    const { can } = await this.rightAt(ctx, fromBin(w.project_id), 'view');
+    const me = ctx.actor.kind === 'user' ? ctx.actor.userId : null;
+    const rows = await db.selectFrom('site_pwht_cycles').selectAll().where('weld_id', '=', w.id).orderBy('seq').execute() as Row[];
+    const procs = new Map((rows.length ? await db.selectFrom('site_pwht_procedures').selectAll().where('id', 'in', rows.map((r) => r.procedure_id)).execute() as Row[] : []).map((r) => [fromBin(r.id), this.procView(r)]));
+    return {
+      tag: w.tag as string, needed: Boolean(w.pwht), welded: w.state === 'welded', treatedOn: day(w.pwht_on), can: { report: await can('report') },
+      procedures: await this.pwhtProcedures(ctx, fromBin(w.project_id)),
+      cycles: rows.map((r) => ({ id: fromBin(r.id), seq: Number(r.seq), procedure: procs.get(fromBin(r.procedure_id)) ?? null, method: r.method as string, chartRef: r.chart_ref as string, unit: r.unit as string, hash: (r.raw_hash ?? null) as string | null, verdict: r.verdict as string, result: json<PwhtReview | null>(r.result, null), recordedOn: day(r.recorded_on), mine: me !== null && fromBin(r.recorded_by) === me, review: (r.review ?? null) as string | null, reviewedOn: day(r.reviewed_on), note: (r.note ?? null) as string | null })),
+    };
+  }
+  async recordPwht(ctx: RequestContext, weldId: string, b: { procedureId: string; method: 'resistance' | 'induction' | 'furnace'; chartRef: string; unit?: 'C' | 'F'; trace?: string | null }) {
+    const db = this.db(ctx);
+    const w = await this.weldFor(db, weldId);
     const { p, can } = await this.rightAt(ctx, fromBin(w.project_id), 'view');
     if (!(await can('report'))) throw denied('Needs site.report.create');
     const me = this.me(ctx);
     if (!w.pwht) throw new ProblemException(409, 'pwht-not-needed', 'This weld needs no heat treatment', {}, [{ path: 'weld', message: 'pwht-not-needed' }]);
     if (w.state !== 'welded') throw new ProblemException(409, 'not-welded', 'Heat treatment follows the weld', {}, [{ path: 'weld', message: 'not-welded' }]);
     if (w.pwht_on) throw new ProblemException(409, 'pwht-done', 'Already recorded', {}, [{ path: 'weld', message: 'pwht-done' }]);
+    const pr = await db.selectFrom('site_pwht_procedures').selectAll().where('id', '=', toBin(b.procedureId)).where('project_id', '=', w.project_id).executeTakeFirst() as Row | undefined;
+    if (!pr) throw invalid('procedureId', 'procedure-unknown', 'Choose an approved procedure of the project');
+    const proc = this.procView(pr);
+    const cycles = await db.selectFrom('site_pwht_cycles').select(['id', 'seq', 'raw_hash', 'review', 'verdict']).where('weld_id', '=', w.id).execute() as Row[];
+    const unit = b.unit ?? 'C';
+    const text = b.trace?.trim() ? b.trace : null;
+    let hash: string | null = null; let samples: unknown = null; let result: PwhtReview | null = null; let verdict = 'manual';
+    if (text) {
+      hash = createHash('sha256').update(text, 'utf8').digest('hex');
+      const same = cycles.find((c) => c.raw_hash === hash);
+      if (same) return { id: fromBin(same.id), seq: Number(same.seq), verdict: same.verdict as string, same: true };
+      const t = parseTrace(text, unit);
+      if (!t.samples.length) throw invalid('trace', 'trace-empty', 'The record has no reading');
+      const bad = t.faults.filter((f) => f.fault !== 'conflict');
+      if (bad.length) throw new ProblemException(422, 'trace-lines', 'Some lines cannot be read', {}, bad.slice(0, 20).map((f) => ({ path: `trace.${f.line}`, message: f.fault })));
+      result = reviewTrace(t, { low: proc.low, high: proc.high, holdMin: proc.holdMin, maxGapMin: proc.maxGapMin, uncertainty: proc.uncertainty, channels: proc.channels });
+      verdict = result.verdict;
+      samples = { start: t.start, duplicates: t.duplicates, rows: t.samples };
+    }
+    if (cycles.some((c) => !c.review)) throw new ProblemException(409, 'cycle-open', 'The last cycle is not reviewed yet', {}, [{ path: 'weld', message: 'cycle-open' }]);
     const today = await this.today(db, p.legalEntityId);
-    await db.updateTable('site_welds').set((eb) => ({ pwht_on: today, pwht_chart: b.chartRef.trim(), pwht_hold_c: Math.round(b.holdC), updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', w.id).execute();
-    await this.audit.record(db, ctx, { action: 'site.weld.pwht', objectModule: 'site', objectType: 'weld', objectId: weldId, projectId: p.id, changes: { tag: w.tag, chart: b.chartRef, holdC: b.holdC } });
-    return { on: today };
+    const id = uuidv7();
+    const seq = cycles.reduce((m, c) => Math.max(m, Number(c.seq)), 0) + 1;
+    await db.insertInto('site_pwht_cycles').values({ id: toBin(id), project_id: w.project_id, weld_id: w.id, seq, procedure_id: pr.id, method: b.method, chart_ref: b.chartRef.trim(), unit, raw_hash: hash, samples: samples === null ? null : JSON.stringify(samples), result: result === null ? null : JSON.stringify(result), verdict, recorded_by: toBin(me), recorded_on: today, created_by: toBin(me), updated_by: toBin(me) }).execute();
+    await this.audit.record(db, ctx, { action: 'site.weld.pwht-cycle', objectModule: 'site', objectType: 'weld', objectId: weldId, projectId: p.id, changes: { tag: w.tag, seq, procedure: `${proc.code} r${proc.revision}`, method: b.method, chart: b.chartRef, hash, verdict, longestMin: result?.longestMin ?? null } });
+    return { id, seq, verdict, result, same: false };
+  }
+  async reviewPwht(ctx: RequestContext, cycleId: string, b: { accept: boolean; note?: string | null }) {
+    const db = this.db(ctx);
+    const c = await db.selectFrom('site_pwht_cycles').selectAll().where('id', '=', toBin(cycleId)).executeTakeFirst() as Row | undefined;
+    if (!c) throw new ProblemException(404, 'not-found', 'Not found');
+    const w = await this.weldFor(db, fromBin(c.weld_id));
+    const { p, can } = await this.rightAt(ctx, fromBin(w.project_id), 'view');
+    if (!(await can('report'))) throw denied('Needs site.report.create');
+    const me = this.me(ctx);
+    if (c.review) throw new ProblemException(409, 'cycle-reviewed', 'Already reviewed', {}, [{ path: 'cycle', message: 'cycle-reviewed' }]);
+    if (fromBin(c.recorded_by) === me) throw denied('Reviewed by someone other than who recorded it');
+    const note = b.note?.trim() || null;
+    if (b.accept && c.verdict !== 'accepted' && c.verdict !== 'manual') throw new ProblemException(409, 'trace-not-accepted', 'The record does not show the holding time in the band', {}, [{ path: 'cycle', message: 'trace-not-accepted' }]);
+    if (!b.accept && !note) throw invalid('note', 'note-required', 'Say why it is rejected');
+    if (b.accept && c.verdict === 'manual' && !note) throw invalid('note', 'note-required', 'Say what was checked on the chart');
+    const today = await this.today(db, p.legalEntityId);
+    await db.updateTable('site_pwht_cycles').set((eb) => ({ review: b.accept ? 'accepted' : 'rejected', reviewed_by: toBin(me), reviewed_on: today, note, updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', c.id).execute();
+    if (b.accept) {
+      const pr = await db.selectFrom('site_pwht_procedures').select('low_c').where('id', '=', c.procedure_id).executeTakeFirst() as Row | undefined;
+      await db.updateTable('site_welds').set((eb) => ({ pwht_on: today, pwht_chart: c.chart_ref, pwht_hold_c: pr ? Math.round(n(pr.low_c)) : null, updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', w.id).execute();
+    }
+    await this.audit.record(db, ctx, { action: b.accept ? 'site.weld.pwht-accepted' : 'site.weld.pwht-rejected', objectModule: 'site', objectType: 'weld', objectId: fromBin(w.id), projectId: p.id, changes: { tag: w.tag, seq: Number(c.seq), verdict: c.verdict, note } });
+    /* a rejected cycle proposes a nonconformity on the weld (quality raises it); a new cycle follows, never a replacement */
+    return { review: b.accept ? 'accepted' : 'rejected', ncr: b.accept ? null : { workItemId: fromBin(w.work_item_id), source: 'site' as const, severity: 'major' as const, title: `Heat treatment rejected: ${w.tag as string} (cycle ${Number(c.seq)})`, tags: null } };
   }
 
   /* AUD-RD #24: the temporary items of a pack (blind, removed valve, spool), put back after the test and verified by a
@@ -562,6 +660,9 @@ export class WeldingService {
     const items = await db.selectFrom('site_test_pack_items').select(['ref', 'reinstated_on', 'verified_on']).where('pack_id', '=', pk.id).execute() as Row[];
     const r = packRelease(pk.state as string, items.map((i) => ({ ref: i.ref as string, reinstated: !!i.reinstated_on, verified: !!i.verified_on })));
     if (r.issue) throw new ProblemException(409, r.issue === 'not-passed' ? 'not-passed' : 'items-open', r.issue === 'not-passed' ? 'The pack has not passed its test' : `${r.open.length} item(s) not verified`, {}, (r.open.length ? r.open : ['-']).map((x) => ({ path: 'items', message: x })));
+    /* AUD-RD #26: each flange joint of the pack's lines in its final configuration with that cycle accepted */
+    const openJ = await this.flanges.openJointsOf(db, pk.project_id as Buffer, json<string[]>(pk.lines, []));
+    if (openJ.length) throw new ProblemException(409, 'joints-open', `${openJ.length} joint(s) not final and accepted`, {}, openJ.slice(0, 50).map((x) => ({ path: 'joints', message: x })));
     await db.updateTable('site_test_packs').set((eb) => ({ state: 'released', updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', pk.id).where('state', '=', 'passed').execute();
     await this.audit.record(db, ctx, { action: 'site.test-pack.released', objectModule: 'site', objectType: 'test-pack', objectId: packId, projectId: p.id, changes: { code: pk.code, items: r.total } });
     return { state: 'released' };

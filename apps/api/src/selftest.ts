@@ -7012,6 +7012,85 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
         && relEarly === 'items-open' && selfVer === 'permission-denied' && rel.state === 'released' && pkR.attempts.map((a) => a.passed).join() === 'false,true' && pkR.items[0]!.verifiedOn === T,
       JSON.stringify({ mixed, notReady, pk0: pk0.gaps, pk1: { ready: pk1.ready, testBar: pk1.testBar }, low, passed, twiceP }));
 
+    /* AUD-RD #29: heat treatment as cycles reviewed against the engineer's procedure (synthetic numbers of the issue, not
+       a recipe: band 90-110, 20 min, gap 10, channels A B). An uncertainty that leaves no band is refused; a second
+       revision replaces the first in the list; before the weld no cycle; the out-of-band record is rejected (10 min),
+       the same file again is the same cycle, a second cycle waits for the review; the recorder cannot review; a rejected
+       record cannot be accepted, a rejection needs its note and proposes a nonconformity; the next cycle (instants with
+       offsets) is accepted by another person and the weld is treated; both cycles kept */
+    await wld.importWelds(ctxOf(to), pA, { workItemId: w8, rows: [wrow('A1-1003-W01', 'A1-1003', 6), wrow('A1-1003-W02', 'A1-1003', 6), { ...wrow('B2-2001-W01', 'B2-2001', 6), pwht: true }] });
+    const wB = (await wld.welds(ctxOf(to), pA, w8)).items.find((x) => x.tag === 'B2-2001-W01')!.id;
+    const htBody = { code: 'ht-1', low: 90, high: 110, holdMin: 15, maxGapMin: 10, uncertainty: 0, channels: ['A', 'B', 'A'], source: 'synthetic procedure (AUD-RD #29 fixture)' };
+    const badU = await slug(wld.savePwhtProcedure(ctxOf(to), pA, { ...htBody, uncertainty: 10 }));
+    await wld.savePwhtProcedure(ctxOf(to), pA, htBody);
+    const { id: pr2, revision: htRev2 } = await wld.savePwhtProcedure(ctxOf(to), pA, { ...htBody, holdMin: 20 });
+    const procs = await wld.pwhtProcedures(ctxOf(to), pA);
+    const htRec = (b20: string) => ['minute,channel,value', '0,A,100', '10,A,102', '20,A,104', '30,A,105', '0,B,99', '10,B,101', `20,B,${b20}`, '30,B,103'].join('\n');
+    const preWeld = await slug(wld.recordPwht(ctxOf(admin), wB, { procedureId: pr2, method: 'resistance', chartRef: 'HT-C1', trace: htRec('112') }));
+    await wld.recordWeld(ctxOf(admin), wB, { welders: [{ stamp: 'W-07', process: 'GTAW' }] });
+    const cy1 = await wld.recordPwht(ctxOf(admin), wB, { procedureId: pr2, method: 'resistance', chartRef: 'HT-C1', trace: htRec('112') });
+    const cyDup = await wld.recordPwht(ctxOf(admin), wB, { procedureId: pr2, method: 'resistance', chartRef: 'HT-C1', trace: htRec('112') });
+    const cyOpen = await slug(wld.recordPwht(ctxOf(admin), wB, { procedureId: pr2, method: 'resistance', chartRef: 'HT-C2', trace: htRec('103') }));
+    const selfRev = await slug(wld.reviewPwht(ctxOf(admin), cy1.id, { accept: false, note: 'B out of band' }));
+    const accBad = await slug(wld.reviewPwht(ctxOf(sm), cy1.id, { accept: true }));
+    const noNote = await slug(wld.reviewPwht(ctxOf(sm), cy1.id, { accept: false }));
+    const rj1 = await wld.reviewPwht(ctxOf(sm), cy1.id, { accept: false, note: 'B above the band at 20 min' });
+    const isoRec = ['2026-12-16T08:00:00Z,A,100', '2026-12-16T08:10:00Z,A,102', '2026-12-16T11:50:00+03:30,A,104', '2026-12-16T08:30:00Z,A,105', '2026-12-16T08:00:00Z,B,99', '2026-12-16T08:10:00Z,B,101', '2026-12-16T08:20:00Z,B,103', '2026-12-16T08:30:00Z,B,103'].join('\n');
+    const cy2 = await wld.recordPwht(ctxOf(admin), wB, { procedureId: pr2, method: 'induction', chartRef: 'HT-C2', trace: isoRec });
+    const rv2 = await wld.reviewPwht(ctxOf(sm), cy2.id, { accept: true });
+    const htView = await wld.pwhtCycles(ctxOf(to), wB);
+    const htDone = await slug(wld.recordPwht(ctxOf(admin), wB, { procedureId: pr2, method: 'resistance', chartRef: 'HT-C3' }));
+    record('work fronts (AUD-RD #29): heat treatment as cycles reviewed against the procedure (band 90-110, 20 min, gap 10, channels A B): an uncertainty leaving no band refused; revision 2 shown alone; no cycle before the weld; the out-of-band record rejected at 10 min, the same file is the same cycle, a second cycle waits for the review; the recorder cannot review; a rejected record cannot be accepted, its rejection needs a note and proposes a nonconformity; the next record (instants with offsets) accepted at 30 min by another person, the weld treated; both cycles kept',
+      badU === 'uncertainty-band' && htRev2 === 2 && procs.filter((x) => x.code === 'HT-1').length === 1 && procs.find((x) => x.code === 'HT-1')!.holdMin === 20 && procs.find((x) => x.code === 'HT-1')!.channels.join() === 'A,B'
+        && preWeld === 'not-welded' && cy1.verdict === 'rejected' && cy1.result?.longestMin === 10 && cyDup.same === true && cyDup.seq === 1 && cyOpen === 'cycle-open'
+        && selfRev === 'permission-denied' && accBad === 'trace-not-accepted' && noNote === 'note-required' && rj1.review === 'rejected' && rj1.ncr !== null
+        && cy2.verdict === 'accepted' && cy2.result?.longestMin === 30 && rv2.review === 'accepted' && htView.treatedOn === T
+        && htView.cycles.map((c) => `${c.seq}:${c.verdict}:${c.review}:r${c.procedure?.revision}`).join() === '1:rejected:rejected:r2,2:accepted:accepted:r2' && htDone === 'pwht-done',
+      JSON.stringify({ badU, htRev2, preWeld, cy1: { v: cy1.verdict, l: cy1.result?.longestMin }, cyDup, cyOpen, selfRev, accBad, noNote, cy2: { v: cy2.verdict, l: cy2.result?.longestMin }, cycles: htView.cycles.map((c) => [c.seq, c.verdict, c.review]), htDone }));
+
+    /* AUD-RD #26: flange joints. Bolting procedure (synthetic: torque 100, 95-105, final pass 2); a target outside the
+       limits refused; a joint on a line not in the project refused; J-201 (4 bolts) on B2-2001; pack TP-02 passes at 30
+       bar but is not released while the joint is open; temporary cycle: 99, 105, 106 on pass 2 and bolt 4 only on pass
+       1 give 75 % (3 outside, 4 missing), cannot be submitted; bolt 5 refused; C corrected to 103 (superseding) and D
+       100 complete it; who submitted cannot review; accepted temporary still blocks the release; opening the accepted
+       joint needs its reason; the final cycle accepted by another person releases the pack; both cycles kept */
+    const { FlangesService } = await import('./modules/site/application/flanges.service');
+    const flg = app.get(FlangesService);
+    const btBody = { code: 'bt-1', quantity: 'torque' as const, unit: 'N·m', target: 100, low: 95, high: 105, finalPass: 2, source: 'synthetic bolting procedure (AUD-RD #26 fixture)' };
+    const fjLim = await slug(flg.saveProcedure(ctxOf(to), pA, { ...btBody, target: 110 }));
+    const { id: bt1 } = await flg.saveProcedure(ctxOf(to), pA, btBody);
+    const fjLine = await slug(flg.importJoints(ctxOf(to), pA, { rows: [{ ref: 'J-200', line: 'Z9-0000', size: 6, rating: '300', bolts: 4 }] }));
+    await flg.importJoints(ctxOf(to), pA, { rows: [{ ref: 'j-201', line: 'B2-2001', drawing: 'ISO-2001-01', size: 6, rating: '300', bolts: 4 }] });
+    const fjId = (await flg.joints(ctxOf(to), pA)).items.find((x) => x.ref === 'J-201')!.id;
+    const { id: tp2 } = await wld.savePack(ctxOf(to), pA, { workItemId: w8, code: 'TP-02', lines: ['B2-2001'] });
+    await wld.recordPackTest(ctxOf(admin), tp2, { bar: 30, minutes: 30, gaugeRef: 'PG-12', calibRef: 'CAL-2026-12', passed: true });
+    const fjRel0 = await slug(wld.releasePack(ctxOf(to), tp2));
+    const cyl = { procedureId: bt1, gasketRef: 'G-7', boltLot: 'B-9', toolRef: 'TW-3', calibRef: 'CAL-TW-3' };
+    const { id: fc1 } = await flg.startCycle(ctxOf(admin), fjId, { ...cyl, config: 'temporary' });
+    const fjTwice = await slug(flg.startCycle(ctxOf(admin), fjId, { ...cyl, config: 'temporary' }));
+    const fjEv1 = (await flg.addReadings(ctxOf(admin), fc1, { readings: [{ position: '1', pass: 2, value: 99 }, { position: '2', pass: 2, value: 105 }, { position: '3', pass: 2, value: 106 }, { position: '4', pass: 1, value: 50 }] })).evidence;
+    const fjPos = await slug(flg.addReadings(ctxOf(admin), fc1, { readings: [{ position: '5', pass: 2, value: 100 }] }));
+    const fjInc = await slug(flg.submitCycle(ctxOf(admin), fc1));
+    const fjR3 = (await flg.joints(ctxOf(to), pA)).items.find((x) => x.id === fjId)!.cycles[0]!.readings.find((r) => r.position === '3')!.id;
+    await flg.addReadings(ctxOf(admin), fc1, { readings: [{ position: '3', pass: 2, value: 103, correctionOf: fjR3 }, { position: '4', pass: 2, value: 100 }] });
+    const fjSub = await flg.submitCycle(ctxOf(admin), fc1);
+    const fjSelf = await slug(flg.reviewCycle(ctxOf(admin), fc1, { accept: true }));
+    await flg.reviewCycle(ctxOf(sm), fc1, { accept: true });
+    const fjRel1 = await slug(wld.releasePack(ctxOf(to), tp2));
+    const fjReason = await slug(flg.startCycle(ctxOf(admin), fjId, { ...cyl, config: 'final' }));
+    const { id: fc2 } = await flg.startCycle(ctxOf(admin), fjId, { ...cyl, gasketRef: 'G-8', config: 'final', reason: 'test gasket replaced by the final gasket' });
+    await flg.addReadings(ctxOf(admin), fc2, { readings: ['1', '2', '3', '4'].map((position) => ({ position, pass: 2, value: 100 })) });
+    await flg.submitCycle(ctxOf(admin), fc2);
+    await flg.reviewCycle(ctxOf(sm), fc2, { accept: true });
+    const fjRel2 = await wld.releasePack(ctxOf(to), tp2);
+    const fjView = (await flg.joints(ctxOf(to), pA)).items.find((x) => x.id === fjId)!;
+    record('work fronts (AUD-RD #26): flange joints: a target outside the limits refused; a joint on an unknown line refused; pack TP-02 passed at 30 bar is not released while J-201 is open; 99/105/106 on the final pass and bolt 4 only on pass 1 give 75 % (3 outside, 4 missing) and cannot be submitted; bolt 5 refused; bolt 3 corrected to 103 (kept, superseding) and 4 at 100 complete it; who submitted cannot review; an accepted temporary assembly still blocks the release; opening the accepted joint needs its reason; the final cycle accepted by another person releases the pack; both cycles kept',
+      fjLim === 'bolt-limits' && fjLine === 'joint-list-errors' && fjRel0 === 'joints-open' && fjTwice === 'cycle-open'
+        && fjEv1.coverage === 75 && fjEv1.outside.join() === '3' && fjEv1.missing.join() === '4' && fjPos === 'readings-errors' && fjInc === 'evidence-incomplete'
+        && fjSub.evidence.complete && fjSub.evidence.coverage === 100 && fjSelf === 'permission-denied' && fjRel1 === 'joints-open' && fjReason === 'opening-reason' && fjRel2.state === 'released'
+        && fjView.cycles.map((c) => `${c.seq}:${c.config}:${c.state}`).join() === '1:temporary:accepted,2:final:accepted' && fjView.cycles[0]!.readings.length === 6 && fjView.cycles[1]!.reason === 'test gasket replaced by the final gasket',
+      JSON.stringify({ fjLim, fjLine, fjRel0, fjTwice, fjEv1: { c: fjEv1.coverage, o: fjEv1.outside, m: fjEv1.missing }, fjPos, fjInc, fjSelf, fjRel1, fjReason, fjRel2, cycles: fjView.cycles.map((c) => [c.seq, c.config, c.state, c.readings.length]) }));
+
     /* WF-4d (WORK-FRONTS-WF4.md §10): plates and profiles. Stock: 6 m bars, 3 mm saw, 500 mm remnant; sheets 3000 × 1500
        with no kerf. IPE200 S275: 2 × 2500, 3 × 1800, 2 × 900 → 3 bars, 91 mm waste, yield 67.78 %; PL10 S275: four
        1500 × 1000 → 2 sheets (66.67 %). A mark twice is refused; who prepared the plan cannot approve it; a plan of an

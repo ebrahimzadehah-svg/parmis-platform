@@ -2,6 +2,7 @@
    release (blocked, at risk by another), suspension and resumption, move with the 120% reason, split, close — with the
    real domain rules (@pax/domain work-fronts.ts). The role is switched with POST /__e2e/wf/role {role: 'planner' |
    'manager'} (the planner plans; the site manager also decides a risk). Reset: POST /__e2e/wf/reset. */
+import { createHash } from 'node:crypto';
 import { dom } from './mock-incident-scenario.mjs';
 
 const P1 = '0193aaaa-0000-7000-8000-000000000101';
@@ -24,12 +25,13 @@ function fresh() {
       { id: 'wp-2', projectId: P1, code: 'WF-0002', title: 'سینی‌کشی ردیف ۳', discipline: 'electrical', crewId: 'cr-1', weekStart: today(), status: 'released', suspended: false, suspendedReason: null, atRisk: false, estMh: 60, rev: 2, version: 3, riskRequestedBy: null, riskReason: null, cells: [cell('T3')] },
     ],
     /* WF-1c (§9.7): five packages released for the week before last; four closed complete in it, one with "materials" */
-    norms: [], cables: [], revisions: [], cutPlans: [], cutDone: [], cableSettings: null, cableDone: {}, cableTests: {}, pipe: { classes: [], lines: [], welders: [], welds: [], revisions: [], settings: { weldComponentId: null, continuityMonths: 6 }, ndt: [], packs: [] }, steel: { parts: [], rev: 0, settings: null, plans: [] }, model: { url: null, links: {} }, learnedSamples: [],
+    norms: [], cables: [], revisions: [], cutPlans: [], cutDone: [], cableSettings: null, cableDone: {}, cableTests: {}, pipe: { classes: [], lines: [], welders: [], welds: [], revisions: [], settings: { weldComponentId: null, continuityMonths: 6 }, ndt: [], packs: [], procs: [], bolting: [], joints: [] }, steel: { parts: [], rev: 0, settings: null, plans: [] }, model: { url: null, links: {} }, learnedSamples: [],
     past: ['a', 'b', 'c', 'd', 'e'].map((x, i) => ({ id: `wp-past-${x}`, weekStart: addDays(today(), -14), closedOn: addDays(today(), -12), complete: i < 4, missReason: i < 4 ? null : 'materials' })),
     constraints: [{ id: 'k-1', packageId: 'wp-1', kind: 'scaffold', title: 'داربست مسیر ۵', source: 'manual', mandatory: true, alwaysBlocking: false, state: 'manual-unconfirmed', evidence: null, validUntil: null, cells: [`${W1}|-|C7`, `${W1}|-|C15`], version: 1 }],
   };
 }
 fresh();
+const pwhtProcs = () => { const seen = new Set(); return [...S.pipe.procs].reverse().filter((x) => !seen.has(x.code) && seen.add(x.code)); };
 const domC = (c) => ({ id: c.id, kind: c.kind, mandatory: c.mandatory, green: c.state === 'green', state: c.state, alwaysBlocking: c.alwaysBlocking, cells: c.cells });
 const consOf = (p) => S.constraints.filter((c) => c.packageId === p.id);
 /* WF-1 quality: the cable work's parts (tray inspection is a hold point before pulling), the tray accepted on C1-C10 */
@@ -47,11 +49,17 @@ const pipeLots = () => { const out = new Map(); for (const w of S.pipe.welds.fil
 const ndtPick = (only) => { const added = []; for (const l of pipeLots().values()) { if (only && l.lot !== only) continue;
   const sel = dom.ndtSelect(l.lot, l.pct, l.tags, S.pipe.ndt.filter((r) => r.lot === l.lot && r.reason !== 'repair').map((r) => ({ tag: r.tag, reason: r.reason, for: r.for, result: r.result })));
   for (const p of sel.picks) { S.pipe.ndt.push({ id: nid('nd'), tag: p.tag, lot: l.lot, reason: p.reason, for: p.for ?? null, result: null, reportRef: null, testedOn: null, replacedFrom: null, replaceReason: null }); added.push({ ...p, lot: l.lot }); } } return added; };
+/* AUD-RD #26: flange joints with the real rules (boltEvidence, boltPositions, jointsOpen) */
+const boltProcs = () => { const seen = new Set(); return [...S.pipe.bolting].reverse().filter((x) => !seen.has(x.code) && seen.add(x.code)); };
+const evOf = (j, c) => dom.boltEvidence(dom.boltPositions(j.bolts), c.readings.map((r) => ({ ...r, quantity: c.procedure.quantity })), c.procedure, c.procedure.finalPass);
+const jointsOpenOf = (lines) => dom.jointsOpen(S.pipe.joints.filter((j) => lines.includes(j.line)).map((j) => { const l = j.cycles[j.cycles.length - 1]; return { ref: j.ref, config: l?.config ?? null, accepted: l?.state === 'accepted' }; }));
+const jointView = (j) => ({ ...j, cycles: j.cycles.map((c) => ({ ...c, submittedByMe: c.submittedBy === me(), evidence: evOf(j, c) })) });
+const cycleById = (id) => { for (const j of S.pipe.joints) { const c = j.cycles.find((x) => x.id === id); if (c) return { j, c }; } return {}; };
 /* WF-4c: a pack's readiness from its lines' welds (no parts in this mock), its examinations and heat treatment */
 const packView = (p) => { const welds = S.pipe.welds.filter((w) => w.active && p.lines.includes(w.line)); const cls = p.lines.map((l) => S.pipe.classes.find((c) => c.code === S.pipe.lines.find((x) => x.line === l)?.classCode)).filter(Boolean);
   const rd = dom.packReadiness(welds.map((w) => ({ tag: w.tag, state: w.state, missing: [], ndtOpen: S.pipe.ndt.some((r) => r.tag === w.tag && !r.result), pwhtNeeded: !!w.pwht, pwhtDone: !!w.pwhtOn })), 0);
   const items = p.items ?? []; const rel = dom.packRelease(p.state === 'released' ? 'passed' : p.state, items.map((i) => ({ ref: i.ref, reinstated: !!i.reinstatedOn, verified: !!i.verifiedOn })));
-  return { id: p.id, code: p.code, lines: p.lines, state: p.state, welds: welds.length, ...rd, testBar: cls[0]?.testBar ?? null, holdMin: cls[0]?.holdMin ?? null, test: p.test, attempts: p.attempts ?? [], items, release: rel }; };
+  return { id: p.id, code: p.code, lines: p.lines, state: p.state, welds: welds.length, ...rd, testBar: cls[0]?.testBar ?? null, holdMin: cls[0]?.holdMin ?? null, test: p.test, attempts: p.attempts ?? [], items, release: rel, jointsOpen: p.state === 'released' ? [] : jointsOpenOf(p.lines) }; };
 /* WF-4d: the plan of the current cut list by section and grade */
 const steelPlan = () => { const st = { kerf: 3, minRemnant: 500, barLength: 12000, sheetW: 6000, sheetH: 2000, plateKerf: 4, set: false, ...(S.steel.settings ? { ...S.steel.settings, set: true } : {}) };
   const groups = new Map(); for (const r of S.steel.parts) { const k = `${r.kind}|${r.section}${r.grade ? ` ${r.grade}` : ''}`; groups.set(k, [...(groups.get(k) ?? []), r]); }
@@ -234,8 +242,39 @@ export function workFrontsRoutes() {
       if (!b.verify) { it.reinstatedOn = today(); it.reinstatedBy = me(); return [204, null]; }
       if (!it.reinstatedOn) return problem(409, 'not-reinstated', 'No'); if (it.reinstatedBy === me()) return problem(403, 'permission-denied', 'Verified by someone other than who put it back'); it.verifiedOn = today(); return [204, null]; }],
     ['POST', /^\/site\/test-packs\/[^/]+\/release$/, (u) => { const p = S.pipe.packs.find((x) => x.id === u.split('/')[3]); const r = dom.packRelease(p.state, (p.items ?? []).map((i) => ({ ref: i.ref, reinstated: !!i.reinstatedOn, verified: !!i.verifiedOn })));
-      if (r.issue) return problem(409, r.issue, 'No'); p.state = 'released'; return [200, { state: 'released' }]; }],
-    ['POST', /^\/site\/welds\/[^/]+\/pwht$/, (u) => { const w = S.pipe.welds.find((x) => x.id === u.split('/')[3]); if (!w.pwht) return problem(409, 'pwht-not-needed', 'No'); if (w.state !== 'welded') return problem(409, 'not-welded', 'No'); w.pwhtOn = today(); return [200, { on: today() }]; }],
+      if (r.issue) return problem(409, r.issue, 'No'); if (jointsOpenOf(p.lines).length) return problem(409, 'joints-open', 'No'); p.state = 'released'; return [200, { state: 'released' }]; }],
+    ['PUT', /^\/site\/projects\/[^/]+\/bolting-procedures$/, (u, raw) => { const b = body(raw); if (!(b.low <= b.target && b.target <= b.high && b.low < b.high)) return problem(422, 'bolt-limits', 'No');
+      const code = b.code.trim().toUpperCase(); const revision = S.pipe.bolting.filter((x) => x.code === code).length + 1; const id = `bp-${code}-${revision}`; S.pipe.bolting.push({ id, code, revision, quantity: b.quantity, unit: b.unit, target: b.target, low: b.low, high: b.high, finalPass: b.finalPass, source: b.source }); return [200, { id, revision }]; }],
+    ['GET', /^\/site\/projects\/[^/]+\/flange-joints$/, () => [200, { procedures: boltProcs(), can: { plan: true, report: true }, items: S.pipe.joints.map(jointView) }]],
+    ['POST', /^\/site\/projects\/[^/]+\/flange-joints\/import$/, (u, raw) => { const b = body(raw); if (b.rows.some((r) => !S.pipe.lines.some((l) => l.line === r.line))) return problem(422, 'joint-list-errors', 'No');
+      for (const r of b.rows) { const ref = r.ref.toUpperCase(); const h = S.pipe.joints.find((j) => j.ref === ref); const v = { line: r.line, drawing: r.drawing ?? null, size: r.size, rating: r.rating.toUpperCase(), bolts: r.bolts }; if (h) Object.assign(h, v); else S.pipe.joints.push({ id: `fj-${ref}`, ref, ...v, cycles: [] }); } return [200, { count: b.rows.length }]; }],
+    ['POST', /^\/site\/flange-joints\/[^/]+\/cycles$/, (u, raw) => { const b = body(raw); const j = S.pipe.joints.find((x) => x.id === u.split('/')[3]); const pr = S.pipe.bolting.find((x) => x.id === b.procedureId); if (!pr) return problem(422, 'procedure-unknown', 'No');
+      const last = j.cycles[j.cycles.length - 1]; if (last && (last.state === 'open' || last.state === 'submitted')) return problem(409, 'cycle-open', 'No'); if (last?.state === 'accepted' && !b.reason?.trim()) return problem(422, 'opening-reason', 'No');
+      const seq = j.cycles.length + 1; const id = `fc-${j.ref}-${seq}`; j.cycles.push({ id, seq, config: b.config, procedure: pr, gasketRef: b.gasketRef, boltLot: b.boltLot, toolRef: b.toolRef, calibRef: b.calibRef, reason: b.reason?.trim() || null, state: 'open', startedOn: today(), note: null, submittedBy: null, readings: [] }); return [200, { id, seq }]; }],
+    ['POST', /^\/site\/flange-cycles\/[^/]+\/readings$/, (u, raw) => { const b = body(raw); const { j, c } = cycleById(u.split('/')[3]); if (c.state !== 'open') return problem(409, 'cycle-closed', 'No'); const pos = new Set(dom.boltPositions(j.bolts));
+      if (b.readings.some((r) => !pos.has(r.position) || r.pass < 1 || r.pass > c.procedure.finalPass)) return problem(422, 'readings-errors', 'No');
+      for (const r of b.readings) c.readings.push({ id: nid('br'), position: r.position, pass: r.pass, value: r.value, correctionOf: r.correctionOf ?? null }); return [200, { evidence: evOf(j, c) }]; }],
+    ['POST', /^\/site\/flange-cycles\/[^/]+\/submit$/, (u) => { const { j, c } = cycleById(u.split('/')[3]); if (c.state !== 'open') return problem(409, 'cycle-closed', 'No'); const ev = evOf(j, c); if (!ev.complete) return problem(409, 'evidence-incomplete', 'No');
+      c.state = 'submitted'; c.submittedBy = me(); return [200, { state: 'submitted', evidence: ev }]; }],
+    ['POST', /^\/site\/flange-cycles\/[^/]+\/review$/, (u, raw) => { const b = body(raw); const { c } = cycleById(u.split('/')[3]); if (c.state !== 'submitted') return problem(409, 'cycle-not-submitted', 'No'); if (c.submittedBy === me()) return problem(403, 'permission-denied', 'Reviewed by someone other than who submitted it');
+      const note = b.note?.trim() || null; if (!b.accept && !note) return problem(422, 'note-required', 'No'); c.state = b.accept ? 'accepted' : 'rejected'; c.note = note; return [200, { state: c.state, ncr: null }]; }],
+    /* AUD-RD #29: heat-treatment procedures (revisions) and cycles with the real rules (parseTrace, reviewTrace) */
+    ['GET', /^\/site\/projects\/[^/]+\/pwht-procedures$/, () => [200, pwhtProcs()]],
+    ['PUT', /^\/site\/projects\/[^/]+\/pwht-procedures$/, (u, raw) => { const b = body(raw); if (!(b.low < b.high)) return problem(422, 'band', 'No'); if (b.uncertainty * 2 >= b.high - b.low) return problem(422, 'uncertainty-band', 'No');
+      const code = b.code.trim().toUpperCase(); const revision = S.pipe.procs.filter((x) => x.code === code).length + 1; const id = `pp-${code}-${revision}`; S.pipe.procs.push({ id, code, revision, low: b.low, high: b.high, holdMin: b.holdMin, maxGapMin: b.maxGapMin, uncertainty: b.uncertainty, channels: [...new Set(b.channels)], source: b.source }); return [200, { id, revision }]; }],
+    ['GET', /^\/site\/welds\/[^/]+\/pwht$/, (u) => { const w = S.pipe.welds.find((x) => x.id === u.split('/')[3]); return [200, { tag: w.tag, needed: !!w.pwht, welded: w.state === 'welded', treatedOn: w.pwhtOn ?? null, can: { report: true }, procedures: pwhtProcs(), cycles: (w.cycles ?? []).map((c) => ({ ...c, mine: c.by === me() })) }]; }],
+    ['POST', /^\/site\/welds\/[^/]+\/pwht$/, (u, raw) => { const b = body(raw); const w = S.pipe.welds.find((x) => x.id === u.split('/')[3]); if (!w.pwht) return problem(409, 'pwht-not-needed', 'No'); if (w.state !== 'welded') return problem(409, 'not-welded', 'No'); if (w.pwhtOn) return problem(409, 'pwht-done', 'No');
+      const pr = S.pipe.procs.find((x) => x.id === b.procedureId); if (!pr) return problem(422, 'procedure-unknown', 'No'); const cs = (w.cycles ??= []);
+      let hash = null; let result = null; let verdict = 'manual';
+      if (b.trace) { hash = createHash('sha256').update(b.trace, 'utf8').digest('hex'); const same = cs.find((c) => c.hash === hash); if (same) return [200, { id: same.id, seq: same.seq, verdict: same.verdict, same: true }];
+        const t = dom.parseTrace(b.trace, b.unit ?? 'C'); if (!t.samples.length) return problem(422, 'trace-empty', 'No'); if (t.faults.some((f) => f.fault !== 'conflict')) return problem(422, 'trace-lines', 'No');
+        result = dom.reviewTrace(t, pr); verdict = result.verdict; }
+      if (cs.some((c) => !c.review)) return problem(409, 'cycle-open', 'No');
+      const seq = cs.length + 1; const c = { id: `pc-${w.tag}-${seq}`, seq, procedure: pr, method: b.method, chartRef: b.chartRef, unit: b.unit ?? 'C', hash, verdict, result, recordedOn: today(), by: me(), review: null, reviewedOn: null, note: null }; cs.push(c); return [200, { id: c.id, seq, verdict, result, same: false }]; }],
+    ['POST', /^\/site\/pwht-cycles\/[^/]+\/review$/, (u, raw) => { const b = body(raw); const id = u.split('/')[3]; const w = S.pipe.welds.find((x) => (x.cycles ?? []).some((c) => c.id === id)); const c = w.cycles.find((x) => x.id === id);
+      if (c.review) return problem(409, 'cycle-reviewed', 'No'); if (c.by === me()) return problem(403, 'permission-denied', 'Reviewed by someone other than who recorded it'); const note = b.note?.trim() || null;
+      if (b.accept && c.verdict !== 'accepted' && c.verdict !== 'manual') return problem(409, 'trace-not-accepted', 'No'); if (!b.accept && !note) return problem(422, 'note-required', 'No'); if (b.accept && c.verdict === 'manual' && !note) return problem(422, 'note-required', 'No');
+      Object.assign(c, { review: b.accept ? 'accepted' : 'rejected', reviewedOn: today(), note }); if (b.accept) w.pwhtOn = today(); return [200, { review: c.review, ncr: null }]; }],
     /* WF-4d: plates and profiles with the real rules (planBars, planPlates, stockToBuy) */
     ['GET', /^\/site\/projects\/[^/]+\/steel\?/, () => [200, { parts: S.steel.parts, proposal: steelPlan(), plans: S.steel.plans, can: { plan: true }, me: me() }]],
     ['PUT', /^\/site\/projects\/[^/]+\/steel\/settings$/, (u, raw) => { S.steel.settings = body(raw); return [204, null]; }],
