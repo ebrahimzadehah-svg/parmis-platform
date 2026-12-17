@@ -7131,8 +7131,9 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
        propose a figure); the 3D viewer address must be https with {ref}; a tag not of the project is refused; K1's object
        is kept */
     const nl = (await wf.norms(ctxOf(to), pA)).items.find((x) => x.workItemId === w3 && x.componentId === null)!;
-    const badUrl = await slug(wf.saveModelLinks(ctxOf(to), pA, { viewerUrl: 'http://viewer.example/{ref}' }));
-    const noRef = await slug(wf.saveModelLinks(ctxOf(to), pA, { viewerUrl: 'https://viewer.example/model' }));
+    const whyOf = (pr: Promise<unknown>) => pr.then(() => 'ok', (e) => String((e as { errors?: { message: string }[] }).errors?.[0]?.message ?? (e as Error).message));
+    const badUrl = await whyOf(wf.saveModelLinks(ctxOf(to), pA, { viewerUrl: 'http://viewer.example/{ref}' }));
+    const noRef = await whyOf(wf.saveModelLinks(ctxOf(to), pA, { viewerUrl: 'https://viewer.example/model' }));
     const badMTag = await slug(wf.saveModelLinks(ctxOf(to), pA, { rows: [{ tag: 'NO-SUCH-TAG', ref: 'G1' }] }));
     const ml = await wf.saveModelLinks(ctxOf(to), pA, { viewerUrl: 'https://viewer.example/model?select={ref}', rows: [{ tag: 'K1', ref: '3f2a-K1' }, { tag: 'A1-1001-W01', ref: '9b1c-W01' }] });
     const mv = await wf.modelLinks(ctxOf(to), pA);
