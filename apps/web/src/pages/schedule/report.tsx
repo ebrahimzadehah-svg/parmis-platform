@@ -110,7 +110,7 @@ function ReportBody({ d, c, month }: { d: ScheduleData; c: CostData | null; mont
       <H>{rp.s.summary}</H>
       <ul className="list-disc space-y-1 ps-5 text-sm">
         <li>{fill(l.progress, { a: fmt.pct(totals.actualPct), p: fmt.pct(totals.plannedPct), v: diff >= 0 ? fill(l.ahead, { d: fmt.pct(diff) }) : fill(l.behind, { d: fmt.pct(-diff) }) })}</li>
-        {e ? <li>{fill(l.evm, { spi: e.SPI === null ? '—' : fmt.qty(e.SPI), cpi: e.CPI === null ? '—' : fmt.qty(e.CPI), f: fmt.date(e.forecastFinish ?? totals.forecastFinish), b: fmt.date(e.plannedFinish), eac: fmt.money(e.EAC, c!.settings.baseCurrency) })}</li> : <li>{fill(l.finish, { f: fmt.date(totals.forecastFinish) })}</li>}
+        {e ? <li>{fill(l.evm, { spi: e.SPI === null ? '—' : fmt.qty(e.SPI), cpi: e.CPI === null ? '—' : fmt.qty(e.CPI), f: fmt.date(e.forecastFinish ?? totals.forecastFinish), b: fmt.date(e.plannedFinish), eac: e.EAC === null ? '—' : fmt.money(e.EAC, c!.settings.baseCurrency) })}</li> : <li>{fill(l.finish, { f: fmt.date(totals.forecastFinish) })}</li>}
         {ms.length > 0 && <li>{fill(l.milestones, { d: fmt.num(ms.filter((x) => x.a.actualFinish).length), n: fmt.num(ms.length), l: fmt.num(ms.filter((x) => x.status === 'late').length) })}</li>}
         {late.length > 0 && <li>{fill(l.delays, { n: fmt.num(late.length), d: fmt.num(late[0]!.result!.finishVariance!) })}</li>}
         <li>{fill(l.quality, { ok: fmt.num(score.ok), n: fmt.num(score.n) })}</li>
@@ -127,7 +127,7 @@ function ReportBody({ d, c, month }: { d: ScheduleData; c: CostData | null; mont
 
       {e && c && <>
         <H>{rp.s.evm}</H>
-        <T head={['', '']} rows={[['BAC', fmt.money(e.BAC, c.settings.baseCurrency)], ['PV', fmt.money(e.PV, c.settings.baseCurrency)], ['EV', fmt.money(e.EV, c.settings.baseCurrency)], ['AC', fmt.money(e.AC, c.settings.baseCurrency)], ['SPI / CPI', `${e.SPI === null ? '—' : fmt.qty(e.SPI)} / ${e.CPI === null ? '—' : fmt.qty(e.CPI)}`], ['EAC', fmt.money(e.EAC, c.settings.baseCurrency)], ['VAC', fmt.money(e.VAC, c.settings.baseCurrency)], [t.cost.k.es, fmt.date(e.forecastFinish)]]} />
+        <T head={['', '']} rows={[['BAC', fmt.money(e.BAC, c.settings.baseCurrency)], ['PV', fmt.money(e.PV, c.settings.baseCurrency)], ['EV', fmt.money(e.EV, c.settings.baseCurrency)], ['AC', fmt.money(e.AC, c.settings.baseCurrency)], ['SPI / CPI', `${e.SPI === null ? '—' : fmt.qty(e.SPI)} / ${e.CPI === null ? '—' : fmt.qty(e.CPI)}`], ['EAC', e.EAC === null ? '—' : fmt.money(e.EAC, c.settings.baseCurrency)], ['VAC', e.VAC === null ? '—' : fmt.money(e.VAC, c.settings.baseCurrency)], [t.cost.k.es, fmt.date(e.forecastFinish)]]} />
       </>}
 
       <H>{rp.s.milestones}</H>

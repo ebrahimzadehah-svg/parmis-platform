@@ -53,6 +53,19 @@ test('reference data: sections per family with kg/m and paint, search; units wit
   await page.locator('[data-units-from]').selectOption('t');
   await page.locator('[data-units-amount]').fill('2.5');
   await expect(page.locator('[data-units-result]')).toHaveAttribute('data-units-result', '2500');
+  /* AUD #22: gauge and absolute pressure are not converted into one another; a temperature difference has no offset */
+  await page.locator('[data-units-from]').selectOption('barg');
+  await page.locator('[data-units-to]').selectOption('bara');
+  await expect(page.locator('[data-units-result]')).toHaveAttribute('data-units-result', 'basis');
+  await expect(page.locator('[data-units-result]')).toContainText('atmospheric pressure');
+  await page.locator('[data-units-to]').selectOption('psig');
+  await page.locator('[data-units-amount]').fill('10');
+  await expect(page.locator('[data-units-result]')).toHaveAttribute('data-units-result', '145.03773773');
+  await expect(page.locator('[data-units-result]')).toContainText('psi(g)');
+  await page.locator('[data-units-from]').selectOption('dc');
+  await page.locator('[data-units-to]').selectOption('df');
+  await expect(page.locator('[data-units-result]')).toHaveAttribute('data-units-result', '18');
+  await expect(page.locator('[data-units-to] option[value="df"]')).toHaveText('Δ°F');
 });
 
 test('reference data in Persian: Persian digits and the Persian comma, no dot beside a Persian digit', async ({ page }) => {

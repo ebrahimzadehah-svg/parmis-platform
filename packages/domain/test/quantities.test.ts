@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { subjectLabel, convertToKg, convertUnit, kgPerMetre, kgPerSquareMetre, normalizeDesignation, paintNeed, paintPerMetre, parseDesignation, quantityText, sectionArea, sectionDims, sectionsOf, SECTION_FAMILIES, weighbridgeCheck, type SectionFamily } from '../src/quantities';
+import { subjectLabel, convertToKg, convertUnit, unitKind, kgPerMetre, kgPerSquareMetre, normalizeDesignation, paintNeed, paintPerMetre, parseDesignation, quantityText, sectionArea, sectionDims, sectionsOf, SECTION_FAMILIES, weighbridgeCheck, type SectionFamily } from '../src/quantities';
 import { STEEL_SECTIONS_VERSION } from '../src/steel-sections';
 import { BOOK } from './steel-book';
 
@@ -88,6 +88,25 @@ describe('units and paint', () => {
     expect(convertUnit('100', 'c', 'f')).toBe('212');
     expect(convertUnit('1', 'm', 'kg')).toBe('kind');
     expect(convertUnit('1', 'm', 'furlong')).toBe('unit');
+  });
+  it('AUD #22: a kind is part of the meaning (pressure basis, temperature difference, fractions); text is an issue', () => {
+    expect(convertUnit('10', 'barg', 'psig')).toBe('145.03773773');
+    expect(convertUnit('2', 'bara', 'kpaa')).toBe('200');
+    expect(convertUnit('1', 'barg', 'bara')).toBe('basis');
+    expect(convertUnit('1', 'bar', 'barg')).toBe('basis');
+    expect(convertUnit('1', 'psia', 'bar')).toBe('basis');
+    expect(convertUnit('10', 'dc', 'df')).toBe('18');
+    expect(convertUnit('10', 'dc', 'dk')).toBe('10');
+    expect(convertUnit('10', 'c', 'dc')).toBe('kind');
+    expect(convertUnit('25', 'pct', 'frac')).toBe('0.25');
+    expect(convertUnit('1.5', 'pctvol', 'ppmv')).toBe('15000');
+    expect(convertUnit('100', 'ppmv', 'ppmw')).toBe('kind');
+    expect(convertUnit('5', 'pct', 'pctvol')).toBe('kind');
+    expect(convertUnit('abc', 'm', 'mm')).toBe('number');
+    expect(convertUnit('', 'm', 'mm')).toBe('number');
+    expect(convertUnit('Infinity', 'm', 'mm')).toBe('number');
+    expect(unitKind('BARG')).toBe('pressure-gauge');
+    expect(unitKind('furlong')).toBeNull();
   });
   it('scenario H: 55 % solids at 75 µm with 30 % loss over 65 m²', () => {
     expect(paintNeed('55', '75', '30', '65')).toEqual({ theoretical: '7.33', litres: '12.7' });

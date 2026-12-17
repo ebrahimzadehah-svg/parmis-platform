@@ -552,7 +552,7 @@ export class ScheduleService {
   }
 
   /* one point per data date: the latest save of that date wins (D-07) */
-  private async point(trx: Transaction<any>, scheduleId: Buffer, dataDate: string | null, t: ScheduleTotals, version: number, actorUserId: string, evm: { currency: string; bac: number; pv: number; ev: number; ac: number; eac: number } | null = null) {
+  private async point(trx: Transaction<any>, scheduleId: Buffer, dataDate: string | null, t: ScheduleTotals, version: number, actorUserId: string, evm: { currency: string; bac: number; pv: number; ev: number; ac: number; eac: number | null } | null = null) {
     if (!dataDate) return;
     const v = { planned_pct: t.plannedPct, actual_pct: t.actualPct, forecast_finish: t.forecastFinish, schedule_version: version, recorded_at: instant(new Date()), recorded_by: toBin(actorUserId),
       currency: evm?.currency ?? null, bac: evm?.bac ?? null, pv: evm?.pv ?? null, ev: evm?.ev ?? null, ac: evm?.ac ?? null, eac: evm?.eac ?? null };

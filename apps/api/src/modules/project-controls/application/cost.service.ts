@@ -214,6 +214,6 @@ export class CostService {
     });
     const e = p.evm?.evm; if (!e) return null;
     const r2 = (v: number) => Math.round(v * 100) / 100;
-    return { currency: settings.baseCurrency, bac: r2(e.BAC), pv: r2(e.PV), ev: r2(e.EV), ac: r2(e.AC), eac: r2(e.EAC) };
+    return { currency: settings.baseCurrency, bac: r2(e.BAC), pv: r2(e.PV), ev: r2(e.EV), ac: r2(e.AC), eac: e.EAC === null ? null : r2(e.EAC) };
   }
 }

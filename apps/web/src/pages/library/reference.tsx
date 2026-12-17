@@ -2,7 +2,7 @@
    calculator, the steel sections of each family with their weight per metre, per 12 m piece and paint surface (computed
    by the one engine, dataset version shown), and a unit converter within one kind. No structural design values. */
 import { useMemo, useState } from 'react';
-import { convertUnit, kgPerMetre, paintPerMetre, sectionLabel, sectionsOf, SECTION_FAMILIES, STEEL_SECTIONS_VERSION, UNIT_CODES, type SectionFamily } from '@pax/domain';
+import { convertUnit, kgPerMetre, paintPerMetre, sectionLabel, sectionsOf, SECTION_FAMILIES, STEEL_SECTIONS_VERSION, UNIT_CODES, unitSymbol, type SectionFamily } from '@pax/domain';
 import { Panel, Segmented } from '@pax/ui';
 import { fill, useT } from '@/lib/i18n';
 import { QuantityField } from '@/lib/quantity-field';
@@ -40,10 +40,10 @@ export function ReferenceView() {
       <Panel title={R.unitsTitle}>
         <div className="flex flex-wrap items-end gap-2 p-4 text-sm" data-reference-units>
           <input className="h-9 w-28 rounded-md border border-line bg-surface px-2 num" dir="ltr" value={amt} onChange={(e) => setAmt(e.target.value)} aria-label={R.amount} data-units-amount />
-          <select className="h-9 rounded-md border border-line bg-surface px-2" value={from} onChange={(e) => setFrom(e.target.value)} aria-label={R.from} data-units-from>{UNIT_CODES.map((u) => <option key={u} value={u}>{u}</option>)}</select>
+          <select className="h-9 rounded-md border border-line bg-surface px-2" value={from} onChange={(e) => setFrom(e.target.value)} aria-label={R.from} data-units-from>{UNIT_CODES.map((u) => <option key={u} value={u}>{unitSymbol(u)}</option>)}</select>
           <span>→</span>
-          <select className="h-9 rounded-md border border-line bg-surface px-2" value={to} onChange={(e) => setTo(e.target.value)} aria-label={R.to} data-units-to>{UNIT_CODES.map((u) => <option key={u} value={u}>{u}</option>)}</select>
-          <span className="num font-semibold" data-units-result={conv ?? ''}>{conv === 'kind' ? R.kind : conv && conv !== 'unit' ? `= ${fmt.dec(conv)} ${to}` : ''}</span>
+          <select className="h-9 rounded-md border border-line bg-surface px-2" value={to} onChange={(e) => setTo(e.target.value)} aria-label={R.to} data-units-to>{UNIT_CODES.map((u) => <option key={u} value={u}>{unitSymbol(u)}</option>)}</select>
+          <span className="num font-semibold" data-units-result={conv ?? ''}>{conv === 'kind' ? R.kind : conv === 'basis' ? R.basis : conv && conv !== 'unit' && conv !== 'number' ? `= ${fmt.dec(conv)} ${unitSymbol(to)}` : ''}</span>
         </div>
       </Panel>
     </div>

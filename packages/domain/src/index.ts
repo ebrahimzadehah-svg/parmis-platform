@@ -106,4 +106,5 @@ export * from './cable-steps';
 export * from './pipe-welding';
 export * from './steel-nesting';
 export * from './quantities';
+export * from './decision-rule';
 export { STEEL_SECTIONS_VERSION } from './steel-sections';

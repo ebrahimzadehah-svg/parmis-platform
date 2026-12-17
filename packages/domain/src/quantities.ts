@@ -149,22 +149,44 @@ export function weighbridgeCheck(theoreticalKg: string, measuredKg: string, tole
   return { deviationPct: dev.toDecimalPlaces(2).toString(), outside: dev.abs().gt(tolerancePct) };
 }
 
-/* ------------------------------------------------------------------ general units (R-10): a factor to SI, same kind only */
-export type UnitKind = 'length' | 'mass' | 'volume' | 'area' | 'pressure' | 'temperature';
+/* ------------------------------------------------------------------ general units (R-10): a factor to SI, same kind only
+   AUD #22/#14/#28: a quantity's kind is part of its meaning, so these never convert into one another:
+   - pressure on an unstated basis (also a difference), gauge pressure (…g) and absolute pressure (…a): from one basis to the
+     other needs the atmosphere at the time, which the engine does not guess ('basis');
+   - a temperature (with its offset) and a temperature difference (Δ, no offset);
+   - a plain ratio (%, fraction), a volume (mole) fraction (ppmv, %vol) and a mass fraction (ppmw, %wt).
+   A text that is not a number is an issue ('number'), never an exception. */
+export type UnitKind = 'length' | 'mass' | 'volume' | 'area' | 'pressure' | 'pressure-gauge' | 'pressure-absolute' | 'temperature' | 'temperature-difference' | 'ratio' | 'volume-fraction' | 'mass-fraction';
 const UNITS: Record<string, { kind: UnitKind; f: number; o?: number }> = {
   mm: { kind: 'length', f: 0.001 }, cm: { kind: 'length', f: 0.01 }, m: { kind: 'length', f: 1 }, km: { kind: 'length', f: 1000 }, in: { kind: 'length', f: 0.0254 }, ft: { kind: 'length', f: 0.3048 },
   g: { kind: 'mass', f: 0.001 }, kg: { kind: 'mass', f: 1 }, t: { kind: 'mass', f: 1000 }, lb: { kind: 'mass', f: 0.45359237 },
   l: { kind: 'volume', f: 0.001 }, m3: { kind: 'volume', f: 1 }, gal: { kind: 'volume', f: 0.003785411784 },
   m2: { kind: 'area', f: 1 }, cm2: { kind: 'area', f: 0.0001 }, ft2: { kind: 'area', f: 0.09290304 }, ha: { kind: 'area', f: 10000 },
   pa: { kind: 'pressure', f: 1 }, kpa: { kind: 'pressure', f: 1000 }, mpa: { kind: 'pressure', f: 1e6 }, bar: { kind: 'pressure', f: 1e5 }, psi: { kind: 'pressure', f: 6894.757293168 },
+  kpag: { kind: 'pressure-gauge', f: 1000 }, barg: { kind: 'pressure-gauge', f: 1e5 }, psig: { kind: 'pressure-gauge', f: 6894.757293168 },
+  kpaa: { kind: 'pressure-absolute', f: 1000 }, bara: { kind: 'pressure-absolute', f: 1e5 }, psia: { kind: 'pressure-absolute', f: 6894.757293168 },
   c: { kind: 'temperature', f: 1, o: 273.15 }, k: { kind: 'temperature', f: 1, o: 0 }, f: { kind: 'temperature', f: 5 / 9, o: 255.3722222222222 },
+  dc: { kind: 'temperature-difference', f: 1 }, dk: { kind: 'temperature-difference', f: 1 }, df: { kind: 'temperature-difference', f: 5 / 9 },
+  pct: { kind: 'ratio', f: 0.01 }, frac: { kind: 'ratio', f: 1 },
+  ppmv: { kind: 'volume-fraction', f: 1e-6 }, pctvol: { kind: 'volume-fraction', f: 0.01 },
+  ppmw: { kind: 'mass-fraction', f: 1e-6 }, pctwt: { kind: 'mass-fraction', f: 0.01 },
 };
+const PRESSURES: readonly UnitKind[] = ['pressure', 'pressure-gauge', 'pressure-absolute'];
 export const UNIT_CODES = Object.keys(UNITS);
-export function convertUnit(qty: string, from: string, to: string): string | 'unit' | 'kind' {
+/* the symbol shown for each code (language-neutral) */
+const SYMBOLS: Record<string, string> = { m3: 'm³', m2: 'm²', cm2: 'cm²', ft2: 'ft²', pa: 'Pa', kpa: 'kPa', mpa: 'MPa', kpag: 'kPa(g)', barg: 'bar(g)', psig: 'psi(g)', kpaa: 'kPa(a)', bara: 'bar(a)', psia: 'psi(a)',
+  c: '°C', k: 'K', f: '°F', dc: 'Δ°C', dk: 'ΔK', df: 'Δ°F', pct: '%', frac: '—', ppmv: 'ppm(v)', pctvol: '%vol', ppmw: 'ppm(w)', pctwt: '%wt' };
+export const unitSymbol = (code: string): string => SYMBOLS[code.toLowerCase()] ?? code;
+export const unitKind = (code: string): UnitKind | null => UNITS[code.toLowerCase()]?.kind ?? null;
+export type UnitConvertIssue = 'unit' | 'kind' | 'basis' | 'number';
+export function convertUnit(qty: string, from: string, to: string): string | UnitConvertIssue {
   const a = UNITS[from.toLowerCase()]; const b = UNITS[to.toLowerCase()];
   if (!a || !b) return 'unit';
-  if (a.kind !== b.kind) return 'kind';
-  const si = D(qty).mul(a.f).plus(a.o ?? 0);
+  if (a.kind !== b.kind) return PRESSURES.includes(a.kind) && PRESSURES.includes(b.kind) ? 'basis' : 'kind';
+  let x: Decimal;
+  try { x = new Decimal(String(qty).trim()); } catch { return 'number'; }
+  if (!x.isFinite()) return 'number';
+  const si = x.mul(a.f).plus(a.o ?? 0);
   return si.minus(b.o ?? 0).div(b.f).toSignificantDigits(12).toString();
 }
 

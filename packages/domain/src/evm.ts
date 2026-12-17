@@ -83,8 +83,8 @@ export interface EvmInput {
 export interface EvmResult {
   BAC: number; PV: number; EV: number; AC: number; SV: number; CV: number; SPI: number | null; CPI: number | null;
   ES: number | null; AT: number; PD: number; SPIt: number | null; start: string; plannedFinish: string; forecastFinish: string | null; finishDelay: number | null;
-  EACs: Record<EacMethod, number | null>; EAC: number; ETC: number; VAC: number; TCPI: number | null;
-  plannedPct: number; earnedPct: number;
+  EACs: Record<EacMethod, number | null>; EAC: number | null; ETC: number | null; VAC: number | null; TCPI: number | null;
+  plannedPct: number | null; earnedPct: number | null;
 }
 
 const DAY = 86_400_000;
@@ -119,20 +119,21 @@ export function earnedValue(x: EvmInput): EvmResult | null {
   const AT = Math.max(1, dn(x.dataDate) - dn(start) + 1); const PD = dn(plannedFinish) - dn(start) + 1;
   const SPIt = ES !== null ? ES / AT : null;
   const forecastFinish = SPIt && SPIt > 0 ? isoOf(Math.round(dn(start) + PD / SPIt - 1)) : null;
-  const cpi = CPI ?? 1; const spi = SPI ?? 1;
+  /* AUD #12: a ratio whose denominator is zero is unavailable, never filled with 1 or 0: an EAC method that needs CPI or
+     SPI gives none until they exist, and the chosen method's EAC is then unavailable rather than another method's */
   const EACs: Record<EacMethod, number | null> = {
     cpi: CPI ? BAC / CPI : null,
-    cpispi: AC + (BAC - EV) / (cpi * spi),
+    cpispi: CPI && SPI ? AC + (BAC - EV) / (CPI * SPI) : null,
     bac: AC + (BAC - EV),
     mgmt: x.etcManual !== null && x.etcManual >= 0 ? AC + x.etcManual : null,
     cbs: x.cbsEac,
   };
-  const EAC = EACs[x.method] ?? EACs.cpispi!;
+  const EAC = EACs[x.method] ?? null;
   return {
     BAC, PV, EV, AC, SV: EV - PV, CV: EV - AC, SPI, CPI, ES, AT, PD, SPIt, start, plannedFinish, forecastFinish,
     finishDelay: forecastFinish ? dn(forecastFinish) - dn(plannedFinish) : null,
-    EACs, EAC, ETC: EAC - AC, VAC: BAC - EAC, TCPI: BAC - AC > 0 ? (BAC - EV) / (BAC - AC) : null,
-    plannedPct: BAC > 0 ? PV / BAC : 0, earnedPct: BAC > 0 ? EV / BAC : 0,
+    EACs, EAC, ETC: EAC === null ? null : EAC - AC, VAC: EAC === null ? null : BAC - EAC, TCPI: BAC - AC > 0 ? (BAC - EV) / (BAC - AC) : null,
+    plannedPct: BAC > 0 ? PV / BAC : null, earnedPct: BAC > 0 ? EV / BAC : null,
   };
 }
 

@@ -68,14 +68,14 @@ function Cost({ projectId, d, c }: { projectId: string; d: ScheduleData; c: Cost
           {!p.evm!.costWeighted && <p className="text-xs text-fg-3">{ct.durationWeighted}</p>}
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
             <KpiTile label={ct.k.bac} value={fmt.compact(e.BAC)} sub={m(e.BAC)} />
-            <KpiTile label={ct.k.pv} value={fmt.compact(e.PV)} sub={fmt.pct(e.plannedPct)} />
-            <KpiTile label={ct.k.ev} value={fmt.compact(e.EV)} sub={fmt.pct(e.earnedPct)} />
+            <KpiTile label={ct.k.pv} value={fmt.compact(e.PV)} sub={e.plannedPct === null ? '—' : fmt.pct(e.plannedPct)} />
+            <KpiTile label={ct.k.ev} value={fmt.compact(e.EV)} sub={e.earnedPct === null ? '—' : fmt.pct(e.earnedPct)} />
             <KpiTile label={ct.k.ac} value={fmt.compact(e.AC)} sub={fill(ct.k.toDate, { d: fmt.date(d.schedule.dataDate) })} />
             <KpiTile label={ct.k.spi} value={e.SPI === null ? '—' : fmt.qty(e.SPI)} tone={idx(e.SPI)} sub={`${ct.k.sv} ${fmt.compact(e.SV)}`} />
             <KpiTile label={ct.k.cpi} value={e.CPI === null ? '—' : fmt.qty(e.CPI)} tone={idx(e.CPI)} sub={`${ct.k.cv} ${fmt.compact(e.CV)}`} />
-            <KpiTile label={ct.k.eac} value={fmt.compact(e.EAC)} sub={ct.methods[c.settings.eacMethod]} />
-            <KpiTile label={ct.k.etc} value={fmt.compact(e.ETC)} />
-            <KpiTile label={ct.k.vac} value={fmt.compact(e.VAC)} tone={e.VAC < 0 ? 'danger' : 'success'} sub={e.VAC < 0 ? ct.k.overrun : ct.k.saving} />
+            <KpiTile label={ct.k.eac} value={e.EAC === null ? '—' : fmt.compact(e.EAC)} sub={e.EAC === null ? fill(ct.k.unavailable, { m: ct.methods[c.settings.eacMethod] }) : ct.methods[c.settings.eacMethod]} />
+            <KpiTile label={ct.k.etc} value={e.ETC === null ? '—' : fmt.compact(e.ETC)} />
+            <KpiTile label={ct.k.vac} value={e.VAC === null ? '—' : fmt.compact(e.VAC)} tone={e.VAC === null ? undefined : e.VAC < 0 ? 'danger' : 'success'} sub={e.VAC === null ? undefined : e.VAC < 0 ? ct.k.overrun : ct.k.saving} />
             <KpiTile label={ct.k.tcpi} value={e.TCPI === null ? '—' : fmt.qty(e.TCPI)} tone={e.TCPI !== null && e.TCPI > 1.1 ? 'danger' : undefined} sub={ct.k.toStay} />
             <div className="col-span-2"><KpiTile label={ct.k.es} value={fmt.date(e.forecastFinish)} tone={e.finishDelay !== null && e.finishDelay > 0 ? 'danger' : 'success'}
               sub={`${e.finishDelay === null ? '' : e.finishDelay > 0 ? fill(ct.k.late, { n: fmt.num(e.finishDelay) }) : e.finishDelay < 0 ? fill(ct.k.early, { n: fmt.num(-e.finishDelay) }) : ct.k.onPlan}${fmt.sep}${fill(ct.k.plannedFinish, { d: fmt.date(e.plannedFinish) })}`} /></div>
@@ -100,8 +100,8 @@ function Analysis({ p, base }: { p: CostPicture; base: string }) {
   const { t, fmt } = useT();
   const a = t.cost.a; const e = p.evm!.evm;
   const out: string[] = [];
-  if (e.SPI !== null) out.push(e.SPI >= 0.995 ? fill(a.onTime, { spi: fmt.qty(e.SPI) }) : `${fill(a.behind, { p: fmt.pct(Math.max(0, e.plannedPct - e.earnedPct)), spi: fmt.qty(e.SPI) })}${e.forecastFinish ? ` ${fill(a.fcFinish, { d: fmt.date(e.forecastFinish), n: e.finishDelay! > 0 ? fill(t.cost.k.late, { n: fmt.num(e.finishDelay!) }) : e.finishDelay! < 0 ? fill(t.cost.k.early, { n: fmt.num(-e.finishDelay!) }) : t.cost.k.onPlan })}` : ''}`);
-  if (e.CPI !== null) out.push(e.CPI >= 1 ? fill(a.costOk, { cpi: fmt.qty(e.CPI), eac: fmt.money(e.EAC, base), kind: e.VAC >= 0 ? t.cost.k.saving : t.cost.k.overrun, vac: fmt.money(Math.abs(e.VAC), base) }) : fill(a.costBad, { cpi: fmt.qty(e.CPI), eac: fmt.money(e.EAC, base), vac: fmt.money(Math.abs(e.VAC), base) }));
+  if (e.SPI !== null) out.push(e.SPI >= 0.995 ? fill(a.onTime, { spi: fmt.qty(e.SPI) }) : `${fill(a.behind, { p: fmt.pct(Math.max(0, (e.plannedPct ?? 0) - (e.earnedPct ?? 0))), spi: fmt.qty(e.SPI) })}${e.forecastFinish ? ` ${fill(a.fcFinish, { d: fmt.date(e.forecastFinish), n: e.finishDelay! > 0 ? fill(t.cost.k.late, { n: fmt.num(e.finishDelay!) }) : e.finishDelay! < 0 ? fill(t.cost.k.early, { n: fmt.num(-e.finishDelay!) }) : t.cost.k.onPlan })}` : ''}`);
+  if (e.CPI !== null && e.EAC !== null && e.VAC !== null) out.push(e.CPI >= 1 ? fill(a.costOk, { cpi: fmt.qty(e.CPI), eac: fmt.money(e.EAC, base), kind: e.VAC >= 0 ? t.cost.k.saving : t.cost.k.overrun, vac: fmt.money(Math.abs(e.VAC), base) }) : fill(a.costBad, { cpi: fmt.qty(e.CPI), eac: fmt.money(e.EAC, base), vac: fmt.money(Math.abs(e.VAC), base) }));
   if (e.TCPI !== null && e.TCPI > 1.1) out.push(fill(a.tcpi, { tcpi: fmt.qty(e.TCPI) }));
   return out.length ? <div className="flex flex-col gap-1.5 text-sm">{out.map((x) => <p key={x}>{x}</p>)}</div> : <p className="text-sm text-fg-2">{a.none}</p>;
 }
@@ -117,7 +117,7 @@ function Curves({ d, c, p }: { d: ScheduleData; c: CostData; p: CostPicture }) {
   const costs = c.costs.flatMap((x) => { const v = toBase({ amount: x.amount, currency: x.currency }, c.settings.baseCurrency, c.settings.rates); return v === null ? [] : [{ date: x.date, amount: v, accountId: null, commitmentId: null, advance: x.advance }]; });
   const evPts = [{ date: e.start, ev: 0 }, ...(d.schedule!.progressPoints ?? []).filter((x) => x.ev !== null && x.ev !== undefined && x.dataDate < dd && x.currency === c.settings.baseCurrency).map((x) => ({ date: x.dataDate, ev: x.ev! })), { date: dd, ev: e.EV }];
   const evAt = (x: string) => { if (x > dd) return undefined; const i = evPts.findIndex((q) => q.date >= x); if (i <= 0) return evPts[0]!.ev; const a = evPts[i - 1]!; const b = evPts[i]!; return a.ev + (b.ev - a.ev) * ((dn(x) - dn(a.date)) / Math.max(1, dn(b.date) - dn(a.date))); };
-  const top = Math.max(e.BAC, e.EAC, 1); const scale = top >= 1e10 ? 1e9 : top >= 1e7 ? 1e6 : top >= 1e4 ? 1e3 : 1;
+  const top = Math.max(e.BAC, e.EAC ?? 0, 1); const scale = top >= 1e10 ? 1e9 : top >= 1e7 ? 1e6 : top >= 1e4 ? 1e3 : 1;
   const unit = scale > 1 ? `×${fmt.compact(scale)} ${c.settings.baseCurrency}` : c.settings.baseCurrency;
   return (
     <Panel title={ct.curve} meta={unit}>

@@ -29,8 +29,28 @@ describe('earned value', () => {
     expect(r.EACs.mgmt).toBe(1200);
     expect(r.EACs.cbs).toBe(1300);
     expect(r.EAC).toBeCloseTo(r.EACs.cpispi!);
-    expect(r.VAC).toBeCloseTo(1000 - r.EAC);
+    expect(r.VAC).toBeCloseTo(1000 - r.EAC!);
     expect(r.TCPI).toBeCloseTo(600 / 500);
+  });
+
+  it('AUD #12: a zero denominator is unavailable, never a filled 1 or 0', () => {
+    /* nothing spent yet: no CPI, so the CPI methods have no EAC and the chosen one is unavailable, not another's */
+    const r = earnedValue({ bac: 1000, pv, ev: 0, ac: 0, dataDate: '2026-01-05', method: 'cpispi', etcManual: null, cbsEac: null })!;
+    expect(r.CPI).toBeNull();
+    expect(r.EACs.cpi).toBeNull(); expect(r.EACs.cpispi).toBeNull();
+    expect(r.EAC).toBeNull(); expect(r.ETC).toBeNull(); expect(r.VAC).toBeNull();
+    expect(r.EACs.bac).toBe(1000);
+    /* spent but nothing earned: CPI 0 gives no EAC by CPI, never Infinity */
+    const z = earnedValue({ bac: 1000, pv, ev: 0, ac: 200, dataDate: '2026-01-05', method: 'cpi', etcManual: null, cbsEac: null })!;
+    expect(z.CPI).toBe(0); expect(z.EACs.cpi).toBeNull(); expect(z.EACs.cpispi).toBeNull(); expect(z.EAC).toBeNull();
+    /* before the plan starts: PV 0, no SPI, so CPI × SPI is unavailable */
+    const early = earnedValue({ bac: 1000, pv, ev: 50, ac: 40, dataDate: '2025-12-20', method: 'cpispi', etcManual: null, cbsEac: null })!;
+    expect(early.SPI).toBeNull(); expect(early.EACs.cpispi).toBeNull(); expect(early.EACs.cpi).toBeCloseTo(800);
+    /* the chosen method that is available is used as it is */
+    expect(earnedValue({ bac: 1000, pv, ev: 0, ac: 0, dataDate: '2026-01-05', method: 'bac', etcManual: null, cbsEac: null })!.EAC).toBe(1000);
+    /* no budget: the percentages are unavailable, not 0 % */
+    const nb = earnedValue({ bac: 0, pv, ev: 0, ac: 0, dataDate: '2026-01-05', method: 'bac', etcManual: null, cbsEac: null })!;
+    expect(nb.plannedPct).toBeNull(); expect(nb.earnedPct).toBeNull();
   });
 
   it('converts currencies with the project rates and refuses a missing rate', () => {
