@@ -6,13 +6,18 @@ import { Ctx } from '../../../kernel/request-context';
 import { ZodPipe } from '../../../kernel/validation';
 import { MonthService } from '../application/month.service';
 
-const month = z.string().regex(/^\d{4}-\d{2}$/);
+/* ADR-097 (HR-1): a Gregorian month or a Persian one (P1405-09) */
+const month = z.string().regex(/^(P\d{4}|\d{4})-\d{2}$/);
 const ref = z.string().regex(/^(emp:)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 
 /* Monthly time records (ADR-059): the service checks who may approve, lock and export */
 @Controller('v1/hr/months')
 export class MonthController {
   constructor(@Inject(MonthService) private readonly months: MonthService) {}
+
+  /* ADR-097 (HR-1): the company's HR calendar and current month */
+  @Get('calendar') @Authenticated()
+  calendar(@Ctx() ctx: RequestContext) { return this.months.calendar(ctx); }
 
   @Get() @Authenticated()
   list(@Ctx() ctx: RequestContext, @Query(new ZodPipe(z.strictObject({ month, view: z.enum(['mine', 'team', 'all']).default('mine') }))) q: { month: string; view: 'mine' | 'team' | 'all' }) { return this.months.list(ctx, q.month, q.view); }

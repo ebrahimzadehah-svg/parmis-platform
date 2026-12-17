@@ -67,7 +67,7 @@ export class ShiftService {
   async assignments(ctx: RequestContext, on: string): Promise<{ people: { ref: string; name: string; current: AssignmentView | null; history: AssignmentView[] }[]; projects: { id: string; code: string }[] }> {
     await this.authz.assert(ctx, 'hr.attendance.manage', COMPANY);
     const db = this.db(ctx);
-    const people = await this.attendance.peopleOf(ctx);
+    const people = await this.attendance.activeOf(ctx);
     const all = await this.load(ctx, db, people.map((p) => p.ref));
     const proj = await this.projects(ctx);
     return {
@@ -95,7 +95,7 @@ export class ShiftService {
   async assign(ctx: RequestContext, input: { ref: string; from: string; shiftId: string | null; projectId: string | null; costCenter: string | null }): Promise<void> {
     await this.authz.assert(ctx, 'hr.attendance.manage', COMPANY);
     const db = this.db(ctx); const me = this.me(ctx);
-    if (!(await this.attendance.peopleOf(ctx)).some((p) => p.ref === input.ref)) throw new ProblemException(400, 'validation', 'Only active employees', {}, [{ path: 'ref', message: input.ref }]);
+    if (!(await this.attendance.activeOf(ctx)).some((p) => p.ref === input.ref)) throw new ProblemException(400, 'validation', 'Only active employees', {}, [{ path: 'ref', message: input.ref }]);
     if (input.shiftId && !(await db.selectFrom('hr_shifts').select('id').where('id', '=', toBin(input.shiftId)).where('active', '=', 1).executeTakeFirst())) throw new ProblemException(400, 'validation', 'An active shift', {}, [{ path: 'shiftId', message: 'unknown' }]);
     if (input.projectId && !(await this.projects(ctx)).has(input.projectId)) throw new ProblemException(400, 'validation', 'A project of this company', {}, [{ path: 'projectId', message: 'unknown' }]);
     await db.transaction().execute(async (trx) => {

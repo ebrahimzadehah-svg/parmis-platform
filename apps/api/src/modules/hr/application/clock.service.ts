@@ -13,6 +13,7 @@ import { fromBin, toBin, uuidv7 } from '@pax/db';
 import { clockHours, isTimeZone, MAX_CLOCK_LINES, pairPunches, readClockFile, type ClockLoose, type ClockMapping, type ClockReject } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
+import { lockedOn, lockedPeriods } from './periods';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
 import { AuthzService } from '../../company-core/public-api';
@@ -64,10 +65,8 @@ export class ClockService {
     const rows = await db.selectFrom('hr_clock_badges').select(['badge', 'person_ref']).execute();
     return new Map(rows.map((r: Row) => [r.badge as string, r.person_ref as string]));
   }
-  private async lockedMonths(db: Kysely<any>): Promise<Set<string>> {
-    const rows = await db.selectFrom('hr_month_locks').select('month').where('state', '=', 'locked').execute();
-    return new Set(rows.map((r: Row) => String(r.month)));
-  }
+  /* ADR-097 (HR-1): the locked months in either calendar; a day is locked when a lock's bounds hold it */
+  private async lockedMonths(db: Kysely<any>): Promise<string[]> { return lockedPeriods(db); }
 
   /* the punches already kept for these badges, around [fromAt, toAt] (a night shift may cross the edge) */
   private async keptPunches(db: Kysely<any>, badges: string[], fromAt: number, toAt: number): Promise<Punch[]> {
@@ -103,8 +102,8 @@ export class ClockService {
     for (const i of paired.intervals) { const ref = map.get(i.badge); if (ref && i.workDate >= from && i.workDate <= to) slot(ref, i.workDate).minutes.push(i.minutes); }
     for (const l of paired.loose) { const ref = map.get(l.badge); if (ref && l.workDate >= from && l.workDate <= to) slot(ref, l.workDate).incomplete = true; }
     const days = [...perDay.values()].sort((a, b) => a.date.localeCompare(b.date) || a.ref.localeCompare(b.ref));
-    const open = days.filter((d) => !locked.has(d.date.slice(0, 7)));
-    const after = days.filter((d) => locked.has(d.date.slice(0, 7)));
+    const open = days.filter((d) => !lockedOn(locked, d.date));
+    const after = days.filter((d) => lockedOn(locked, d.date));
     const name = (ref: string) => people.get(ref) ?? ref;
     const fileBadges = new Set(badges);
     const summary: ClockSummary = {
@@ -149,10 +148,10 @@ export class ClockService {
   }
 
   /* the device facts of these people over [from, to] are replaced by the computed days, except in locked months */
-  private async writeFacts(trx: Kysely<any>, refs: string[], from: string, to: string, days: { ref: string; date: string; minutes: number[]; incomplete: boolean }[], locked: Set<string>, me: string) {
+  private async writeFacts(trx: Kysely<any>, refs: string[], from: string, to: string, days: { ref: string; date: string; minutes: number[]; incomplete: boolean }[], locked: readonly string[], me: string) {
     if (!refs.length) return;
     const old = await trx.selectFrom('hr_attendance_facts').select(['id', 'on_date']).where('source', '=', 'device').where('person_ref', 'in', refs).where('on_date', '>=', from).where('on_date', '<=', to).execute();
-    const drop = old.filter((r: Row) => !locked.has(String(r.on_date).slice(0, 7))).map((r: Row) => r.id);
+    const drop = old.filter((r: Row) => !lockedOn(locked, String(r.on_date instanceof Date ? r.on_date.toISOString() : r.on_date).slice(0, 10))).map((r: Row) => r.id);
     if (drop.length) await trx.deleteFrom('hr_attendance_facts').where('id', 'in', drop).execute();
     for (const d of days) {
       await trx.insertInto('hr_attendance_facts').values({ id: toBin(uuidv7()), person_ref: d.ref, on_date: d.date, kind: 'present', hours: d.minutes.length ? clockHours(d.minutes) : null, source: 'device', source_ref: 'device', note: d.incomplete ? 'incomplete' : null, created_by: toBin(me), updated_by: toBin(me) }).execute();
@@ -195,7 +194,7 @@ export class ClockService {
         const slot = (r: string, date: string) => { const k = `${r}|${date}`; let v = per.get(k); if (!v) { v = { ref: r, date, minutes: [], incomplete: false }; per.set(k, v); } return v; };
         for (const i of paired.intervals) if (i.workDate >= from && i.workDate <= to) slot(map.get(i.badge)!, i.workDate).minutes.push(i.minutes);
         for (const l of paired.loose) if (l.workDate >= from && l.workDate <= to) slot(map.get(l.badge)!, l.workDate).incomplete = true;
-        await this.writeFacts(trx, refs, from, to, [...per.values()].filter((d) => !locked.has(d.date.slice(0, 7))), locked, me);
+        await this.writeFacts(trx, refs, from, to, [...per.values()].filter((d) => !lockedOn(locked, d.date)), locked, me);
       }
       await this.audit.record(trx, ctx, { action: 'hr.clock.badge', objectModule: 'hr', objectType: 'clock-badge', objectId: uuidv7(), changes: { badge, before, after: ref } });
     });

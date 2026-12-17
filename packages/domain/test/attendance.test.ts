@@ -87,3 +87,20 @@ describe('exceptions (ADR-061)', () => {
     expect(v.conflicts).toEqual(['changed-after-decision']);
   });
 });
+
+/* DEF-223 (ADR-097, HR-3): a day outside the employment is "not employed", counted apart, never unrecorded; a month
+   without such a day keeps the summary it had (approved summaries compare equal) */
+import { employedOn as employedOnX, monthSummary as monthSummaryX, NOT_EMPLOYED as NOT_EMPLOYED_X, monthDates as monthDatesX } from '../src/attendance';
+describe('not employed (DEF-223)', () => {
+  it('days after the end are not employed, counted apart; the key is absent when there are none', () => {
+    expect(employedOnX('2026-12-06', '2024-01-01', '2026-12-06')).toBe(true);
+    expect(employedOnX('2026-12-07', '2024-01-01', '2026-12-06')).toBe(false);
+    expect(employedOnX('2023-12-31', '2024-01-01', null)).toBe(false);
+    const s = monthSummaryX([NOT_EMPLOYED_X, NOT_EMPLOYED_X]);
+    expect(s.notEmployed).toBe(2);
+    expect(s.unrecorded).toBe(0);
+    expect('notEmployed' in monthSummaryX([])).toBe(false);
+    expect(monthDatesX('P1405-09')).toHaveLength(30);
+    expect(monthDatesX('2026-02')).toHaveLength(28);
+  });
+});

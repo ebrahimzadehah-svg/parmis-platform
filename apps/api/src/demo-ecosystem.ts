@@ -449,3 +449,76 @@ export async function topUpEcosystemOperations(app: INestApplicationContext, dat
   try { await fin.setup(as(ids.chief!), le, { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 0, firstYear: 1405, template: 'standard' }); console.log('ecosystem operations: books set up'); }
   catch (e) { console.log(`ecosystem operations: books kept (${(e as { slug?: string }).slug ?? (e as Error).message})`); }
 }
+
+/* ADR-097 on staging (F-13): a small synthetic Iranian company, demo-pay, kept apart so locking its Persian months never
+   touches the shared demonstration companies (other staging tests walk back through their months). Built once and
+   kept: an administrator, two HR officers (each certifies the other's month), a payroll officer who prepares and a
+   payroll approver who approves (never the same person), an accountant with the Iranian books, three site workers
+   without an account with issued decrees, and Aban 1405 entered, approved, certified and locked. The staging browser
+   test runs the month's payroll there; the owner can join it ("owner-join demo-pay"). Synthetic only. */
+export async function buildPayrollDemo(app: INestApplicationContext, database: Database, mig: Kysely<any>, credentialsFile: string) {
+  const { IdentityService } = await import('./modules/identity/public-api');
+  const { PlatformService } = await import('./modules/platform/public-api');
+  const { CompanyService, CalendarService } = await import('./modules/company-core/public-api');
+  const { RoleTemplateService } = await import('./modules/company-core/application/role-template.service');
+  const { EmployeeService } = await import('./modules/staff/public-api');
+  const { AttendanceService, MonthService } = await import('./modules/hr/public-api');
+  const { PayDecreeService } = await import('./modules/hr/application/pay-decree.service');
+  const { FinanceService } = await import('./modules/finance/application/finance.service');
+  const { isWorkday, periodDates } = await import('@pax/domain');
+  const { appendFileSync } = await import('node:fs');
+  const identity = app.get(IdentityService); const platform = app.get(PlatformService); const company = app.get(CompanyService);
+  const slug = 'demo-pay';
+  if (await mig.selectFrom('plat_tenants').select('id').where('slug', '=', slug).executeTakeFirst()) { console.log(`payroll demo: ${slug} exists, kept`); return; }
+  const people = [
+    { key: 'admin', name: 'Administrator (synthetic)' }, { key: 'hra', name: 'HR officer A (synthetic)' }, { key: 'hrb', name: 'HR officer B (synthetic)' },
+    { key: 'officer', name: 'Payroll officer (synthetic)' }, { key: 'approver', name: 'Payroll approver (synthetic)' }, { key: 'acc', name: 'Chief accountant (synthetic)' },
+  ];
+  const ids: Record<string, string> = {};
+  for (const p of people) {
+    const email = `${slug}.${p.key}@example.invalid`; const pw = `${randomToken(15)}-${randomToken(6)}`;
+    ids[p.key] = await identity.createUser(email, p.name, pw, { verified: true });
+    appendFileSync(credentialsFile, `${email}\t${pw}\n`, { mode: 0o600 }); chmodSync(credentialsFile, 0o600);
+  }
+  const tid = await platform.createTenant({ slug, displayName: 'آرین سازه (حقوق نمونه)', kind: 'sandbox', country: 'IR', locale: 'fa', timezone: 'Asia/Tehran', currency: 'IRR', createdVia: 'test' } as never);
+  await platform.subscribe(tid, [{ code: 'internal-all' }], 'active', 'demo');
+  await platform.activateTenant(tid, 'demo');
+  for (const key of ['hr', 'finance']) await platform.addOverride(tid, { kind: 'grant', key, expiresAt: null, reason: 'Payroll demonstration company (synthetic, ADR-097)' } as never);
+  const { legalEntityId: le } = await company.setupCompany(tid, { name: 'آرین سازه (حقوق نمونه)', legalName: 'شرکت آرین سازه نمونه', country: 'IR', currency: 'IRR', locale: 'fa', timezone: 'Asia/Tehran' }, ids.admin!);
+  await app.get(RoleTemplateService).sync(tid);
+  const sys: RequestContext = systemContext('demo-payroll', 'demo', tid);
+  const as = (key: string): RequestContext => ({ requestId: 'demo-payroll', actor: { kind: 'user', userId: ids[key]!, channel: 'ui' }, tenantId: tid, locale: 'fa', startedAt: Date.now() });
+  for (const key of ['hra', 'hrb', 'officer', 'approver', 'acc']) { await platform.reserve(tid, 'users_full'); await company.activate(tid, ids[key]!, []); }
+  const members = await company.listMembers(sys);
+  const mid = (key: string) => members.find((m) => m.userId === ids[key])!.id;
+  for (const [key, role] of [['hra', 'hr-officer'], ['hrb', 'hr-officer'], ['officer', 'payroll-officer'], ['approver', 'payroll-approver'], ['acc', 'chief-accountant']] as const) {
+    await company.assignRole(sys, { membershipId: mid(key), roleKey: role, scope: { type: 'company', id: null } as never, reason: 'Payroll demonstration (synthetic)' }, ids.admin!);
+  }
+  await app.get(FinanceService).setup(as('acc'), le, { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 0, firstYear: 1405, template: 'standard' });
+  const staff = app.get(EmployeeService);
+  const workers = [
+    { name: 'کارگر نمونه یک', code: 'DP-01', hire: '2024-04-01', daily: '5541850', married: true, children: 2, ins: '9000000001' },
+    { name: 'کارگر نمونه دو', code: 'DP-02', hire: '2025-02-01', daily: '6200000', married: false, children: 0, ins: '9000000002' },
+    { name: 'سرکارگر نمونه', code: 'DP-03', hire: '2023-09-01', daily: '8500000', married: true, children: 1, ins: '9000000003' },
+  ];
+  const decrees = app.get(PayDecreeService);
+  const refs: string[] = [];
+  for (const w of workers) {
+    const { id } = await staff.create(as('hra'), { fullName: w.name, staffCode: w.code, hireDate: w.hire });
+    refs.push(`emp:${id}`);
+    const d = await decrees.create(as('officer'), { employeeId: id, legalEntityId: le, validFrom: '2026-03-21', validTo: null, contractType: 'permanent', dailyWage: w.daily, seniorityDaily: w.code === 'DP-03' ? '333334' : '0', housing: null, food: null, marriage: null,
+      married: w.married, children: w.children, hardWork: false, shift: 'none', taxReduction: 'none', items: [], insuranceNo: w.ins, workshopCode: '5550001234' });
+    await decrees.issue(as('approver'), d.id);
+  }
+  /* Aban 1405: present eight hours on every working day, then approved, certified and locked by two HR officers */
+  const M = 'P1405-08';
+  const cal = await app.get(CalendarService).company(database.tenant(sys));
+  const att = app.get(AttendanceService); const months = app.get(MonthService);
+  for (const d of periodDates(M)) if (isWorkday(d, cal as never)) await att.saveSheet(as('hra'), d, refs.map((ref) => ({ ref, kind: 'present' as const, hours: 8 })));
+  for (const x of (await months.list(as('hra'), M, 'all')).items) {
+    const by = x.ref === ids.hra ? 'hrb' : 'hra';
+    await months.approve(as(by), M, x.ref); await months.certify(as(by), M, x.ref);
+  }
+  await months.lock(as('hra'), M);
+  console.log(`payroll demo: ${slug} built (three workers, Aban 1405 locked)`);
+}

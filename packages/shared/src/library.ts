@@ -25,6 +25,9 @@ export const LIBRARY_CATEGORIES = [
   /* E-2l: a published reference dataset (e.g. the CFIHOS reference data library) that modules read directly: nothing is
      adopted or copied into a company; its rows are kept with the version (plat_ref_rows) */
   { key: 'reference-data', module: 'engineering', payload: 'refdata@1', status: 'available' },
+  /* ADR-097: a country's legal numbers (payroll: minimum wage, allowances, insurance rates and ceiling, tax brackets), each
+     dated, with its official source, confidence and status; read directly by the module that runs it, never copied */
+  { key: 'legal-rules', module: 'hr', payload: 'legal-rules@1', status: 'available' },
 ] as const satisfies readonly LibraryCategoryDef[];
 export type LibraryCategory = (typeof LIBRARY_CATEGORIES)[number]['key'];
 export const LIBRARY_CATEGORY_KEYS = LIBRARY_CATEGORIES.map((c) => c.key) as unknown as readonly [LibraryCategory, ...LibraryCategory[]];
@@ -63,6 +66,35 @@ export const LIBRARY_PAYLOADS = {
     /* who allowed PAX to offer it, as recorded by PAX staff */
     permission: z.string().trim().min(2).max(500),
     tables: z.array(z.strictObject({ key: z.string().regex(/^[a-z][a-z0-9-]{1,39}$/), rows: z.number().int().min(0), sha256: z.string().regex(/^[0-9a-f]{64}$/) })).min(1).max(40),
+  }),
+  /* ADR-097: a legal rules pack. A new year or a new directive is a new row from its date in a new version, never an edit
+     of the old row; a row whose official text was not found is a draft (LEGAL-REGISTER-1405) */
+  'legal-rules@1': z.strictObject({
+    country: z.string().regex(/^[A-Z]{2}$/),
+    domain: z.enum(['payroll']),
+    rules: z.array(z.strictObject({
+      key: z.string().regex(/^[a-z]{2}\.[a-z0-9-]{2,60}$/),
+      lr: z.string().regex(/^LR-[A-Z]{2,4}-\d{2}$/).nullable(),
+      value: z.string().regex(/^-?\d+(\.\d+)?(\/\d+)?$/).optional(),
+      brackets: z.array(z.strictObject({ from: z.string().regex(/^\d+(\.\d+)?$/), rate: z.string().regex(/^\d+(\.\d+)?(\/\d+)?$/) })).min(1).max(20).optional(),
+      unit: z.string().trim().min(1).max(120),
+      validFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      validTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+      status: z.enum(['source-read', 'draft']),
+      confidence: z.enum(['high', 'medium', 'low']),
+      source: z.strictObject({ document: z.string().trim().min(5).max(300), via: z.string().trim().min(2).max(300), url: z.string().url().max(300).nullable().optional() }),
+      overridable: z.boolean(),
+      label: z.strictObject({ fa: z.string().trim().min(1).max(200), en: z.string().trim().min(1).max(200), fr: z.string().trim().min(1).max(200) }),
+      note: z.strictObject({ fa: z.string().trim().max(500), en: z.string().trim().max(500), fr: z.string().trim().max(500) }).nullable().optional(),
+    }).refine((r) => (r.value === undefined) !== (r.brackets === undefined), 'a value or brackets')).min(1).max(300),
+    elements: z.array(z.strictObject({
+      code: z.string().regex(/^[a-z][a-z0-9-]{1,39}$/),
+      label: z.strictObject({ fa: z.string().trim().min(1).max(120), en: z.string().trim().min(1).max(120), fr: z.string().trim().min(1).max(120) }),
+      kind: z.enum(['earning', 'deduction', 'employer', 'accrual']),
+      insurable: z.boolean(), taxable: z.boolean(),
+      role: z.string().regex(/^payroll-[a-z-]{2,40}$/),
+      lr: z.string().regex(/^LR-[A-Z]{2,4}-\d{2}$/).nullable().optional(),
+    })).min(1).max(100),
   }),
 } as const;
 export type LibraryPayloadType = keyof typeof LIBRARY_PAYLOADS;

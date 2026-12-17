@@ -4,6 +4,7 @@ import { Badge, Button, Panel, Segmented, cn } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { useT } from '@/lib/i18n';
+import { PeriodPicker } from '@/lib/period';
 import { useReady } from '@/lib/session';
 import { FormDialog, TextField, useToast } from '@/lib/ui';
 import { Loaded } from '../common';
@@ -35,7 +36,7 @@ export function ExceptionsPanel({ month, onMonth }: { month: string; onMonth: (m
     <Panel title={E.title} icon={<AlertTriangle className="size-4" />} actions={<span className="flex flex-wrap items-center gap-2">
       <Segmented ariaLabel={E.title} value={scope} onChange={setScope} options={opts} />
       <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={settled} onChange={(e) => setSettled(e.target.checked)} data-show-settled />{E.showSettled}</label>
-      <input type="month" aria-label={t.attendance.month} value={month} onChange={(e) => e.target.value && onMonth(e.target.value)} className={field} dir="ltr" />
+      <PeriodPicker value={month} onChange={onMonth} ariaLabel={t.attendance.month} />
     </span>}>
       <p className="mb-3 text-xs text-fg-2">{E.hint}</p>
       <Loaded r={r}>{(d) => (

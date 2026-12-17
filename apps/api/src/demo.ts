@@ -4,6 +4,7 @@
      node dist/demo.js experiment-fulltext   PR-15: Persian FULLTEXT on this MariaDB (temporary table, removed after)
      node dist/demo.js smtp-check       checks the SMTP connection and login, sends nothing
      node dist/demo.js ecosystem-correspondence   demo-epc: correspondence roles and a synthetic signatory (ADR-094)
+     node dist/demo.js ecosystem-payroll   demo-pay: a small synthetic Iranian company for payroll, Aban 1405 locked (ADR-097)
      node dist/demo.js release-beta <module> [...]   moves business modules from coming soon to beta (staging only)
      node dist/demo.js catalogue-planned <module>      back to planned (a test or a mistake made it live; the owner decides releases)
      node dist/demo.js owner-roles      gives the owner's account in the demo company the safety officer, quality control and site
@@ -34,7 +35,7 @@ import { MemoryMailer, SmtpMailer, allowedRecipient, mailerFromEnv, smtpFromEnv 
 import { MODULES } from './modules';
 import { purgeTenant, purgeUser } from './tools/purge';
 import { resetQaCompany } from './demo-qa';
-import { buildEcosystem, removeEcosystem, resetE2eLibraryCompany, topUpEcosystemRoles, topUpEcosystemOperations, topUpEcosystemCorrespondence } from './demo-ecosystem';
+import { buildEcosystem, buildPayrollDemo, removeEcosystem, resetE2eLibraryCompany, topUpEcosystemRoles, topUpEcosystemOperations, topUpEcosystemCorrespondence } from './demo-ecosystem';
 
 const home = envHome();
 const appEnv = readEnvFile(resolve(home, '.env'));
@@ -132,6 +133,11 @@ const PEOPLE = [
     if (cmd === 'ecosystem-correspondence') {
       const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('demo app error', id, e), release: 'demo' });
       try { await topUpEcosystemCorrespondence(app, database, mig, ECOSYSTEM_CREDENTIALS); } finally { await app.close(); }
+      return;
+    }
+    if (cmd === 'ecosystem-payroll') {
+      const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('demo app error', id, e), release: 'demo' });
+      try { await buildPayrollDemo(app, database, mig, ECOSYSTEM_CREDENTIALS); } finally { await app.close(); }
       return;
     }
     if (cmd === 'ecosystem-roles') {

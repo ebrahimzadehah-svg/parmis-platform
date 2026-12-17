@@ -9,7 +9,7 @@ import { AttendanceService } from '../application/attendance.service';
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const ref = z.string().regex(/^(emp:)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 const sheetBody = z.strictObject({ date, lines: z.array(z.strictObject({ ref, kind: z.enum(['present', 'absent', 'sick']), hours: z.number().min(0).max(24).nullable() })).max(2000) });
-const monthQuery = z.strictObject({ month: z.string().regex(/^\d{4}-\d{2}$/), view: z.enum(['mine', 'team', 'all']).default('mine') });
+const monthQuery = z.strictObject({ month: z.string().regex(/^(P\d{4}|\d{4})-\d{2}$/), view: z.enum(['mine', 'team', 'all']).default('mine') });
 
 /* Daily attendance (ADR-058): the service checks hr.attendance.view / manage and who may see whom */
 @Controller('v1/hr/attendance')

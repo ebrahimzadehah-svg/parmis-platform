@@ -94,6 +94,17 @@ export class EmployeeService implements OnModuleInit {
     return rows.map((r) => ({ ref: r.user_id ? fromBin(r.user_id) : `emp:${fromBin(r.id)}`, name: r.full_name as string, userId: r.user_id ? fromBin(r.user_id) : null }));
   }
 
+  /* ADR-097 (HR-3): everyone employed at some day of [from, to], ended or not, with their dates: the month of a person who
+     left on the 15th is still approved, certified, locked and paid; a day outside the employment is "not employed" */
+  async employedPeople(ctx: RequestContext, db: Kysely<any>, from: string, to: string): Promise<{ ref: string; name: string; userId: string | null; employeeId: string; hireDate: string | null; endDate: string | null }[]> {
+    await this.sync(ctx, db);
+    const rows = await db.selectFrom('stf_employees').select(['id', 'user_id', 'full_name', 'hire_date', 'end_date', 'status'])
+      .where((eb) => eb.or([eb('hire_date', 'is', null), eb('hire_date', '<=', to)]))
+      .where((eb) => eb.or([eb('status', '=', 'active'), eb.and([eb('end_date', 'is not', null), eb('end_date', '>=', from)])]))
+      .orderBy('full_name').execute();
+    return rows.map((r) => ({ ref: r.user_id ? fromBin(r.user_id) : `emp:${fromBin(r.id)}`, name: r.full_name as string, userId: r.user_id ? fromBin(r.user_id) : null, employeeId: fromBin(r.id), hireDate: day(r.hire_date), endDate: r.status === 'ended' ? day(r.end_date) : null }));
+  }
+
   /* ADR-058: the employees without an account whose line manager is this user */
   async reportsWithoutAccount(db: Kysely<any>, userId: string): Promise<string[]> {
     if (!userId) return [];

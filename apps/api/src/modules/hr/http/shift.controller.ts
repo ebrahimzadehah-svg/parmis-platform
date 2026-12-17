@@ -31,5 +31,5 @@ export class ShiftController {
   async assign(@Ctx() ctx: RequestContext, @Body(new ZodPipe(assignBody)) b: z.infer<typeof assignBody>) { await this.shifts.assign(ctx, b); }
 
   @Get('allocation') @Authenticated()
-  allocation(@Ctx() ctx: RequestContext, @Query(new ZodPipe(z.strictObject({ month: z.string().regex(/^\d{4}-\d{2}$/) }))) q: { month: string }) { return this.shifts.allocation(ctx, q.month); }
+  allocation(@Ctx() ctx: RequestContext, @Query(new ZodPipe(z.strictObject({ month: z.string().regex(/^(P\d{4}|\d{4})-\d{2}$/) }))) q: { month: string }) { return this.shifts.allocation(ctx, q.month); }
 }

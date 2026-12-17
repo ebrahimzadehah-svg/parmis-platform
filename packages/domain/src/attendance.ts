@@ -3,12 +3,14 @@
    is computed from them, the company's calendar, the leave register and approved trip orders. When two sources do not
    agree the day is a conflict for a person to settle: nothing picks one by itself. */
 import { isWorkday, type WorkCalendar } from './calendar';
+import { periodDates } from './pay-period';
 
 export type AttendanceFactKind = 'present' | 'absent' | 'sick';
 export type AttendanceSource = 'site-report' | 'group-entry' | 'device';
 /* incomplete: a time-clock punch that could not be paired (ADR-060): the person was there, the hours are unknown */
 export interface AttendanceFact { kind: AttendanceFactKind; hours: number | null; source: AttendanceSource; incomplete?: boolean }
-export type DayStatus = 'present' | 'absent' | 'sick' | 'leave' | 'mission' | 'off' | 'unrecorded';
+/* not-employed (ADR-097, HR-3): a day before the person's hire or after their end, neither unrecorded nor absent */
+export type DayStatus = 'present' | 'absent' | 'sick' | 'leave' | 'mission' | 'off' | 'unrecorded' | 'not-employed';
 export type DayConflict = 'present-on-leave' | 'present-on-mission' | 'absent-but-reported' | 'sick-but-reported' | 'absent-but-clocked' | 'hours-differ' | 'clock-incomplete' | 'changed-after-decision';
 /* two sources that both say present differ by at least this many hours: a conflict, never silently certified (AUD-006) */
 export const HOURS_TOLERANCE = 0.25;
@@ -73,16 +75,16 @@ export function attendanceDay(date: string, cal: WorkCalendar | null, facts: rea
   return { status, hours: status === 'present' ? hours : null, conflict, conflicts, restDay: status === 'present' && !workday, sources, resolved: false, stale };
 }
 
-/* the dates of a month (YYYY-MM), for the monthly sheet */
-export function monthDates(month: string): string[] {
-  if (!/^\d{4}-\d{2}$/.test(month)) return [];
-  const [y, m] = month.split('-').map(Number) as [number, number];
-  const n = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  return Array.from({ length: n }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`);
-}
+/* the dates of a month, for the monthly sheet: a Gregorian `YYYY-MM` or a Persian `P1405-09` (ADR-097, HR-1) */
+export function monthDates(month: string): string[] { return periodDates(month); }
+
+/* ADR-097 (HR-3): the day of a person outside their employment (before the hire, after the end) */
+export const NOT_EMPLOYED: DayView = { status: 'not-employed', hours: null, conflict: null, conflicts: [], restDay: false, sources: [], resolved: false, stale: false };
+export const employedOn = (d: string, hire: string | null, end: string | null): boolean => (!hire || hire <= d) && (!end || d <= end);
 
 /* ADR-059 (H-3): the summary of a person's month, from their days */
-export interface MonthSummary { worked: number; hours: number; restDayHours: number; absent: number; sick: number; leave: number; mission: number; off: number; unrecorded: number; conflicts: number }
+/* notEmployed (HR-3) is present only when above zero, so the summaries approved before it keep comparing equal */
+export interface MonthSummary { worked: number; hours: number; restDayHours: number; absent: number; sick: number; leave: number; mission: number; off: number; unrecorded: number; conflicts: number; notEmployed?: number }
 export function monthSummary(days: readonly DayView[]): MonthSummary {
   const s: MonthSummary = { worked: 0, hours: 0, restDayHours: 0, absent: 0, sick: 0, leave: 0, mission: 0, off: 0, unrecorded: 0, conflicts: 0 };
   for (const d of days) {
@@ -93,6 +95,7 @@ export function monthSummary(days: readonly DayView[]): MonthSummary {
     else if (d.status === 'leave') s.leave++;
     else if (d.status === 'mission') s.mission++;
     else if (d.status === 'off') s.off++;
+    else if (d.status === 'not-employed') s.notEmployed = (s.notEmployed ?? 0) + 1;
     else s.unrecorded++;
   }
   s.hours = Math.round(s.hours * 10) / 10; s.restDayHours = Math.round(s.restDayHours * 10) / 10;

@@ -110,3 +110,5 @@ export * from './quantities';
 export * from './decision-rule';
 export { STEEL_SECTIONS_VERSION } from './steel-sections';
 export * from './flange-joints';
+export * from './pay-period';
+export * from './payroll-ir';

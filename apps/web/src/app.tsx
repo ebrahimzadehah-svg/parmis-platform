@@ -25,6 +25,7 @@ import { LeavePage } from '@/pages/staff/leave';
 import { EmployeesPage } from '@/pages/staff/employees';
 import { HrHomePage } from './pages/hr/home';
 import { AttendancePage } from '@/pages/hr/attendance';
+import { PayrollPage } from '@/pages/hr/payroll';
 import { PettyCashPage } from '@/pages/finance/petty-cash';
 import { SafetyOverviewPage } from '@/pages/hse/overview';
 import { MemberAccessPage, MyAccessPage } from '@/pages/company/access';
@@ -128,6 +129,8 @@ function Router() {
           case 'employees': return <EmployeesPage />;
           case 'attendance': return <AttendancePage />;
           case 'hr': return <HrHomePage />;
+          /* ADR-097: Iranian payroll */
+          case 'payroll': return <PayrollPage />;
           case 'petty-cash': return <PettyCashPage />;
           case 'requests': return second ? <RequestPage key={second} id={second} /> : <InboxPage />;
           case 'forms':

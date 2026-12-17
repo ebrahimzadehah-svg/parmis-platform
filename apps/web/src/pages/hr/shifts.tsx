@@ -4,6 +4,7 @@ import { Badge, Button, Panel, cn } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { useT } from '@/lib/i18n';
+import { PeriodPicker } from '@/lib/period';
 import { FormDialog, TextField, useToast } from '@/lib/ui';
 import { Loaded } from '../common';
 
@@ -123,7 +124,7 @@ export function AllocationPanel({ month, onMonth }: { month: string; onMonth: (m
   const S = t.attendance.shifts;
   const r = useResource((signal) => api<Alloc>('GET', `/hr/allocation?month=${month}`, { signal }), [month], ['attendance']);
   return (
-    <Panel title={S.allocation} icon={<PieChart className="size-4" />} flush actions={<input type="month" aria-label={t.attendance.month} value={month} onChange={(e) => e.target.value && onMonth(e.target.value)} className={field} dir="ltr" />}>
+    <Panel title={S.allocation} icon={<PieChart className="size-4" />} flush actions={<PeriodPicker value={month} onChange={onMonth} ariaLabel={t.attendance.month} />}>
       <p className="border-b border-line bg-info-soft px-4 py-1.5 text-xs text-info">{S.allocationHint}</p>
       <Loaded r={r}>{(d) => (
         <table className="w-full text-sm" data-allocation>

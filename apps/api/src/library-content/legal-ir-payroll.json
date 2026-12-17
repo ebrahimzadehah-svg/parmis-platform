@@ -1,0 +1,967 @@
+{
+ "country": "IR",
+ "domain": "payroll",
+ "rules": [
+  {
+   "key": "ir.min-daily-wage",
+   "lr": "LR-LAB-01",
+   "unit": "IRR/day",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "high",
+   "source": {
+    "document": "Directive 6682 of the Minister of Labour, 1405/01/31 (Supreme Labour Council session 341, 1404/12/24), clause 1",
+    "via": "ekhtebar.ir (full text); kartaban",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "حداقل مزد روزانه",
+    "en": "Minimum daily wage",
+    "fr": "Salaire minimum journalier"
+   },
+   "note": null,
+   "value": "5541850"
+  },
+  {
+   "key": "ir.wage-increase-factor",
+   "lr": "LR-LAB-02",
+   "unit": "ratio",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "high",
+   "source": {
+    "document": "Directive 6682 of the Minister of Labour, 1405/01/31 (Supreme Labour Council session 341, 1404/12/24), clause 1 and note",
+    "via": "ekhtebar.ir; kartaban",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "ضریب افزایش سطوح دیگر مزد",
+    "en": "Increase factor of other wage levels",
+    "fr": "Coefficient de hausse des autres niveaux de salaire"
+   },
+   "note": {
+    "fa": "مزد روزانه‌ی جدید = مزد آخر ۱۴۰۴ × ۱٫۴۵ + ۵۱۹٬۵۴۹، نه کمتر از حداقل؛ برای پیشنهاد حکم سال تازه.",
+    "en": "New daily wage = last 1404 wage × 1.45 + 519,549, not below the minimum; used to propose the new year’s decree.",
+    "fr": "Nouveau salaire journalier = dernier salaire 1404 × 1,45 + 519 549, pas moins que le minimum ; sert à proposer l’arrêté de la nouvelle année."
+   },
+   "value": "1.45"
+  },
+  {
+   "key": "ir.wage-increase-fixed-daily",
+   "lr": "LR-LAB-02",
+   "unit": "IRR/day",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "high",
+   "source": {
+    "document": "Directive 6682 of the Minister of Labour, 1405/01/31 (Supreme Labour Council session 341, 1404/12/24), clause 1",
+    "via": "ekhtebar.ir; kartaban (549,519 elsewhere is a typo)",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "مبلغ ثابت افزایش روزانه",
+    "en": "Fixed daily increase",
+    "fr": "Hausse journalière fixe"
+   },
+   "note": null,
+   "value": "519549"
+  },
+  {
+   "key": "ir.housing-monthly",
+   "lr": "LR-LAB-03",
+   "unit": "IRR/month",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "high",
+   "source": {
+    "document": "Cabinet decree 9234, 1405/02/15 (session 1405/02/06)",
+    "via": "shenasname.ir (text of the decree)",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "حق مسکن ماهانه",
+    "en": "Monthly housing allowance",
+    "fr": "Indemnité mensuelle de logement"
+   },
+   "note": null,
+   "value": "30000000"
+  },
+  {
+   "key": "ir.food-monthly",
+   "lr": "LR-LAB-04",
+   "unit": "IRR/month",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "high",
+   "source": {
+    "document": "Directive 6682 of the Minister of Labour, 1405/01/31 (Supreme Labour Council session 341, 1404/12/24), clause 3",
+    "via": "ekhtebar.ir; asriran",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "بن (کمک‌هزینه‌ی اقلام مصرفی خانوار) ماهانه",
+    "en": "Monthly household goods allowance (bon)",
+    "fr": "Indemnité mensuelle de biens de consommation (bon)"
+   },
+   "note": null,
+   "value": "22000000"
+  },
+  {
+   "key": "ir.marriage-monthly",
+   "lr": "LR-LAB-05",
+   "unit": "IRR/month",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "high",
+   "source": {
+    "document": "Directive 6682 of the Minister of Labour, 1405/01/31 (Supreme Labour Council session 341, 1404/12/24), clause 4",
+    "via": "ekhtebar.ir",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "حق تأهل ماهانه",
+    "en": "Monthly marriage allowance",
+    "fr": "Indemnité mensuelle de mariage"
+   },
+   "note": null,
+   "value": "5000000"
+  },
+  {
+   "key": "ir.child-days",
+   "lr": "LR-LAB-06",
+   "unit": "days of minimum wage per child per month",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "medium",
+   "source": {
+    "document": "Social Security Act 1354, art. 86 (amended)",
+    "via": "asriran; entekhab 913943",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "حق اولاد: روز حداقل مزد برای هر فرزند",
+    "en": "Child allowance: days of minimum wage per child",
+    "fr": "Allocation par enfant : jours de salaire minimum par enfant"
+   },
+   "note": {
+    "fa": "شرط‌ها: ۷۲۰ روز سابقه‌ی بیمه؛ فرزند زیر ۱۸ سال، محصل یا ازکارافتاده. شمار فرزندان مشمول روی حکم.",
+    "en": "Conditions: 720 days of insurance record; child under 18, in education or disabled. The number of eligible children is on the decree.",
+    "fr": "Conditions : 720 jours d’assurance ; enfant de moins de 18 ans, scolarisé ou invalide. Le nombre d’enfants ouvrant droit est sur l’arrêté."
+   },
+   "value": "3"
+  },
+  {
+   "key": "ir.seniority-daily",
+   "lr": "LR-LAB-07",
+   "unit": "IRR/day per year",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "high",
+   "source": {
+    "document": "Directive 6682 of the Minister of Labour, 1405/01/31 (Supreme Labour Council session 341, 1404/12/24), clause 2",
+    "via": "ekhtebar.ir; kartaban",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "پایه سنوات روزانه (برای هر سال)",
+    "en": "Daily seniority base (per year)",
+    "fr": "Base d’ancienneté journalière (par année)"
+   },
+   "note": null,
+   "value": "166667"
+  },
+  {
+   "key": "ir.hours-divisor",
+   "lr": "LR-LAB-10",
+   "unit": "hours per day",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "high",
+   "source": {
+    "document": "Labour Code 1369, art. 51 (44 hours a week ÷ 6 days)",
+    "via": "ekhtebar.ir",
+    "url": null
+   },
+   "overridable": true,
+   "label": {
+    "fa": "مقسوم‌علیه مزد ساعتی",
+    "en": "Hourly wage divisor",
+    "fr": "Diviseur du salaire horaire"
+   },
+   "note": {
+    "fa": "مزد ساعتی = (مزد روزانه + پایه سنوات) ÷ ۷٫۳۳.",
+    "en": "Hourly wage = (daily wage + seniority) ÷ 7.33.",
+    "fr": "Salaire horaire = (salaire journalier + ancienneté) ÷ 7,33."
+   },
+   "value": "7.33"
+  },
+  {
+   "key": "ir.overtime-rate",
+   "lr": "LR-LAB-11",
+   "unit": "premium",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "high",
+   "source": {
+    "document": "Labour Code 1369, art. 59",
+    "via": "ekhtebar.ir",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "اضافه‌ی اضافه‌کار",
+    "en": "Overtime premium",
+    "fr": "Majoration des heures supplémentaires"
+   },
+   "note": null,
+   "value": "0.40"
+  },
+  {
+   "key": "ir.overtime-max-daily-hours",
+   "lr": "LR-LAB-11",
+   "unit": "hours per day",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "high",
+   "source": {
+    "document": "Labour Code 1369, art. 59",
+    "via": "ekhtebar.ir",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "سقف اضافه‌کار روزانه",
+    "en": "Daily overtime limit",
+    "fr": "Plafond journalier d’heures supplémentaires"
+   },
+   "note": null,
+   "value": "4"
+  },
+  {
+   "key": "ir.night-rate",
+   "lr": "LR-LAB-11",
+   "unit": "premium",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "high",
+   "source": {
+    "document": "Labour Code 1369, art. 58",
+    "via": "ekhtebar.ir",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "اضافه‌ی شب‌کاری",
+    "en": "Night work premium",
+    "fr": "Majoration du travail de nuit"
+   },
+   "note": null,
+   "value": "0.35"
+  },
+  {
+   "key": "ir.shift-rate-two",
+   "lr": "LR-LAB-11",
+   "unit": "share of wage",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "high",
+   "source": {
+    "document": "Labour Code 1369, art. 55-57; ministry instruction 22",
+    "via": "ekhtebar.ir; shenasname",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "نوبت‌کاری صبح و عصر",
+    "en": "Shift work, morning and evening",
+    "fr": "Travail posté, matin et soir"
+   },
+   "note": null,
+   "value": "0.10"
+  },
+  {
+   "key": "ir.shift-rate-three",
+   "lr": "LR-LAB-11",
+   "unit": "share of wage",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "high",
+   "source": {
+    "document": "Labour Code 1369, art. 55-57; ministry instruction 22",
+    "via": "ekhtebar.ir; shenasname",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "نوبت‌کاری صبح، عصر و شب",
+    "en": "Shift work, morning, evening and night",
+    "fr": "Travail posté, matin, soir et nuit"
+   },
+   "note": null,
+   "value": "0.15"
+  },
+  {
+   "key": "ir.shift-rate-night",
+   "lr": "LR-LAB-11",
+   "unit": "share of wage",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "high",
+   "source": {
+    "document": "Labour Code 1369, art. 55-57; ministry instruction 22",
+    "via": "ekhtebar.ir; shenasname",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "نوبت‌کاری با شب",
+    "en": "Shift work including nights",
+    "fr": "Travail posté avec nuits"
+   },
+   "note": null,
+   "value": "0.225"
+  },
+  {
+   "key": "ir.holiday-work-rate",
+   "lr": "LR-LAB-11",
+   "unit": "premium",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "high",
+   "source": {
+    "document": "Labour Code 1369, art. 62",
+    "via": "ekhtebar.ir",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "اضافه‌ی کار در جمعه و تعطیل",
+    "en": "Premium for work on a rest day or holiday",
+    "fr": "Majoration du travail le jour de repos ou férié"
+   },
+   "note": {
+    "fa": "برای جمعه بالا؛ برای تعطیل رسمی عرف (متوسط).",
+    "en": "High for Fridays; custom for public holidays (medium).",
+    "fr": "Élevé pour le vendredi ; usage pour les jours fériés (moyen)."
+   },
+   "value": "0.40"
+  },
+  {
+   "key": "ir.sso-employee",
+   "lr": "LR-SSO-01",
+   "unit": "share",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "high",
+   "source": {
+    "document": "Social Security Act 1354, art. 28",
+    "via": "edalatsara.com",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "حق بیمه‌ی سهم کارگر",
+    "en": "Employee social security share",
+    "fr": "Part salariale de sécurité sociale"
+   },
+   "note": null,
+   "value": "0.07"
+  },
+  {
+   "key": "ir.sso-employer",
+   "lr": "LR-SSO-01",
+   "unit": "share",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "high",
+   "source": {
+    "document": "Social Security Act 1354, art. 28",
+    "via": "edalatsara.com",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "حق بیمه‌ی سهم کارفرما",
+    "en": "Employer social security share",
+    "fr": "Part patronale de sécurité sociale"
+   },
+   "note": null,
+   "value": "0.20"
+  },
+  {
+   "key": "ir.unemployment",
+   "lr": "LR-SSO-01",
+   "unit": "share",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "high",
+   "source": {
+    "document": "Unemployment Insurance Act 1369",
+    "via": "edalatsara.com",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "بیمه‌ی بیکاری (کارفرما)",
+    "en": "Unemployment insurance (employer)",
+    "fr": "Assurance chômage (employeur)"
+   },
+   "note": null,
+   "value": "0.03"
+  },
+  {
+   "key": "ir.hard-work-extra",
+   "lr": "LR-SSO-02",
+   "unit": "share",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "draft",
+   "confidence": "medium",
+   "source": {
+    "document": "Social Security Act 1354, note 2 added to art. 76 (amendment 1380)",
+    "via": "bankeaval (secondary)",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "حق بیمه‌ی اضافه‌ی کار سخت و زیان‌آور",
+    "en": "Extra contribution for arduous work",
+    "fr": "Cotisation supplémentaire pour travaux pénibles"
+   },
+   "note": {
+    "fa": "متن رسمی در دسترس نبود؛ منبع ثانوی.",
+    "en": "Official text not reached; secondary source.",
+    "fr": "Texte officiel non consulté ; source secondaire."
+   },
+   "value": "0.04"
+  },
+  {
+   "key": "ir.sso-ceiling-multiple",
+   "lr": "LR-SSO-03",
+   "unit": "times the minimum daily wage",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "medium",
+   "source": {
+    "document": "Social Security Act 1354, art. 35; social security wage directive 1405 (number not found)",
+    "via": "asriran 1159121; mohasebaan",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "سقف دستمزد مشمول بیمه (برابر حداقل مزد روزانه)",
+    "en": "Insurable wage ceiling (times the minimum daily wage)",
+    "fr": "Plafond du salaire assujetti (fois le salaire minimum journalier)"
+   },
+   "note": {
+    "fa": "سقف = ۷ × حداقل مزد روزانه × روزهای بیمه؛ فرمول، نه عدد ثابت.",
+    "en": "Ceiling = 7 × minimum daily wage × days insured: a formula, not a fixed number.",
+    "fr": "Plafond = 7 × salaire minimum journalier × jours assurés : une formule, pas un montant fixe."
+   },
+   "value": "7"
+  },
+  {
+   "key": "ir.tax-brackets-monthly",
+   "lr": "LR-TAX-06",
+   "unit": "IRR per month, before scaling by the months of the year",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "medium",
+   "source": {
+    "document": "Budget Act 1405 (clause number not found) with Direct Taxes Act art. 84",
+    "via": "ecoiran (1405/01/13); mohasebaan; iran-estekhdam (tax office method)",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "پله‌های مالیات حقوق (ماهانه، روی کل حقوق مشمول)",
+    "en": "Salary tax brackets (monthly, on the whole taxable pay)",
+    "fr": "Barème de l’impôt sur les salaires (mensuel, sur tout le salaire imposable)"
+   },
+   "note": {
+    "fa": "تا ۴۰۰ میلیون معاف؛ روش تجمیعی: پله‌ها × شماره‌ی ماه.",
+    "en": "Exempt up to 400 million; cumulative method: brackets × the month’s number.",
+    "fr": "Exonéré jusqu’à 400 millions ; méthode cumulative : tranches × numéro du mois."
+   },
+   "brackets": [
+    {
+     "from": "0",
+     "rate": "0"
+    },
+    {
+     "from": "400000000",
+     "rate": "0.10"
+    },
+    {
+     "from": "800000000",
+     "rate": "0.15"
+    },
+    {
+     "from": "1000000000",
+     "rate": "0.20"
+    },
+    {
+     "from": "1200000000",
+     "rate": "0.25"
+    },
+    {
+     "from": "1400000000",
+     "rate": "0.30"
+    }
+   ]
+  },
+  {
+   "key": "ir.tax-sso-deduction",
+   "lr": "LR-TAX-11",
+   "unit": "share of the employee insurance",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "draft",
+   "confidence": "low",
+   "source": {
+    "document": "Direct Taxes Act art. 137; Administrative Court ruling 591 (text and date not found)",
+    "via": "sepidarsystem.com; e-estekhdam.com (contradictory)",
+    "url": null
+   },
+   "overridable": true,
+   "label": {
+    "fa": "کسر حق بیمه‌ی سهم کارگر از پایه‌ی مالیات",
+    "en": "Employee insurance deducted from the salary tax base",
+    "fr": "Cotisation salariale déduite de la base de l’impôt"
+   },
+   "note": {
+    "fa": "منبع رسمی پیدا نشد. پیش‌فرض محافظه‌کارانه‌ی ۲/۷؛ شرکت می‌تواند با دلیل ۷/۷ بگذارد.",
+    "en": "No official source found. Conservative default 2/7; a company may set 7/7 with its reason.",
+    "fr": "Aucune source officielle trouvée. Défaut prudent 2/7 ; une société peut fixer 7/7 avec sa raison."
+   },
+   "value": "2/7"
+  },
+  {
+   "key": "ir.tax-reduction-less-developed",
+   "lr": "LR-TAX-06",
+   "unit": "share of the tax",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "draft",
+   "confidence": "medium",
+   "source": {
+    "document": "Direct Taxes Act art. 92",
+    "via": "charguon; ravihesab; radeh",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "کاهش مالیات مناطق کمتر توسعه‌یافته",
+    "en": "Tax reduction in less developed areas",
+    "fr": "Réduction d’impôt des zones moins développées"
+   },
+   "note": null,
+   "value": "0.5"
+  },
+  {
+   "key": "ir.eidi-days",
+   "lr": "LR-LAB-08",
+   "unit": "days of the last wage",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "high",
+   "source": {
+    "document": "New Year bonus Act (single article) 1370",
+    "via": "iran-estekhdam; ekhtebar",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "عیدی: روز آخرین مزد",
+    "en": "New Year bonus: days of the last wage",
+    "fr": "Prime de Nouvel An : jours du dernier salaire"
+   },
+   "note": null,
+   "value": "60"
+  },
+  {
+   "key": "ir.eidi-cap-days",
+   "lr": "LR-LAB-08",
+   "unit": "days of the minimum wage",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "high",
+   "source": {
+    "document": "New Year bonus Act (single article) 1370",
+    "via": "iran-estekhdam; ekhtebar",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "سقف عیدی: روز حداقل مزد",
+    "en": "New Year bonus cap: days of the minimum wage",
+    "fr": "Plafond de la prime : jours du salaire minimum"
+   },
+   "note": null,
+   "value": "90"
+  },
+  {
+   "key": "ir.eidi-tax-exempt",
+   "lr": null,
+   "unit": "IRR per year",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "medium",
+   "source": {
+    "document": "Direct Taxes Act art. 91 clause 10 (one twelfth of the annual exemption)",
+    "via": "charguon; ravihesab; radeh",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "بخش معاف عیدی از مالیات",
+    "en": "Tax-exempt part of the New Year bonus",
+    "fr": "Part exonérée de la prime de Nouvel An"
+   },
+   "note": null,
+   "value": "400000000"
+  },
+  {
+   "key": "ir.severance-days-per-year",
+   "lr": "LR-LAB-09",
+   "unit": "days of the last base wage per year",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "high",
+   "source": {
+    "document": "Labour Code 1369, art. 24",
+    "via": "ekhtebar.ir",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "سنوات پایان کار: روز برای هر سال",
+    "en": "Severance: days per year of service",
+    "fr": "Indemnité de fin de contrat : jours par année"
+   },
+   "note": {
+    "fa": "پایه = مزد روزانه + پایه سنوات، بی مسکن و بن و اولاد (تبصره‌ی ۳ م. ۳۶). معاف از بیمه و مالیات.",
+    "en": "Base = daily wage + seniority, without housing, bon or child allowance (art. 36 note 3). Exempt from insurance and tax.",
+    "fr": "Base = salaire journalier + ancienneté, sans logement, bon ni allocation enfant (art. 36 note 3). Exonéré de cotisations et d’impôt."
+   },
+   "value": "30"
+  },
+  {
+   "key": "ir.leave-carry-max-days",
+   "lr": null,
+   "unit": "days",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "high",
+   "source": {
+    "document": "Labour Code 1369, art. 66",
+    "via": "ekhtebar.ir",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "سقف ذخیره‌ی مرخصی سالانه",
+    "en": "Annual leave carry-over limit",
+    "fr": "Plafond de report des congés"
+   },
+   "note": null,
+   "value": "9"
+  }
+ ],
+ "elements": [
+  {
+   "code": "wage",
+   "label": {
+    "fa": "مزد",
+    "en": "Wage",
+    "fr": "Salaire"
+   },
+   "kind": "earning",
+   "insurable": true,
+   "taxable": true,
+   "role": "payroll-wage",
+   "lr": "LR-LAB-01"
+  },
+  {
+   "code": "seniority",
+   "label": {
+    "fa": "پایه سنوات",
+    "en": "Seniority base",
+    "fr": "Ancienneté"
+   },
+   "kind": "earning",
+   "insurable": true,
+   "taxable": true,
+   "role": "payroll-seniority",
+   "lr": "LR-LAB-07"
+  },
+  {
+   "code": "housing",
+   "label": {
+    "fa": "حق مسکن",
+    "en": "Housing allowance",
+    "fr": "Indemnité de logement"
+   },
+   "kind": "earning",
+   "insurable": true,
+   "taxable": true,
+   "role": "payroll-housing",
+   "lr": "LR-LAB-03"
+  },
+  {
+   "code": "food",
+   "label": {
+    "fa": "بن",
+    "en": "Household goods allowance",
+    "fr": "Indemnité de biens de consommation"
+   },
+   "kind": "earning",
+   "insurable": true,
+   "taxable": true,
+   "role": "payroll-food",
+   "lr": "LR-LAB-04"
+  },
+  {
+   "code": "marriage",
+   "label": {
+    "fa": "حق تأهل",
+    "en": "Marriage allowance",
+    "fr": "Indemnité de mariage"
+   },
+   "kind": "earning",
+   "insurable": true,
+   "taxable": true,
+   "role": "payroll-other",
+   "lr": "LR-LAB-05"
+  },
+  {
+   "code": "child",
+   "label": {
+    "fa": "حق اولاد",
+    "en": "Child allowance",
+    "fr": "Allocation par enfant"
+   },
+   "kind": "earning",
+   "insurable": false,
+   "taxable": true,
+   "role": "payroll-child",
+   "lr": "LR-LAB-06"
+  },
+  {
+   "code": "shift",
+   "label": {
+    "fa": "نوبت‌کاری",
+    "en": "Shift work",
+    "fr": "Travail posté"
+   },
+   "kind": "earning",
+   "insurable": true,
+   "taxable": true,
+   "role": "payroll-shift",
+   "lr": "LR-LAB-11"
+  },
+  {
+   "code": "overtime",
+   "label": {
+    "fa": "اضافه‌کار",
+    "en": "Overtime",
+    "fr": "Heures supplémentaires"
+   },
+   "kind": "earning",
+   "insurable": true,
+   "taxable": true,
+   "role": "payroll-overtime",
+   "lr": "LR-LAB-11"
+  },
+  {
+   "code": "holiday-work",
+   "label": {
+    "fa": "کار در تعطیل",
+    "en": "Work on rest days",
+    "fr": "Travail les jours de repos"
+   },
+   "kind": "earning",
+   "insurable": true,
+   "taxable": true,
+   "role": "payroll-overtime",
+   "lr": "LR-LAB-11"
+  },
+  {
+   "code": "night",
+   "label": {
+    "fa": "شب‌کاری",
+    "en": "Night work",
+    "fr": "Travail de nuit"
+   },
+   "kind": "earning",
+   "insurable": true,
+   "taxable": true,
+   "role": "payroll-night",
+   "lr": "LR-LAB-11"
+  },
+  {
+   "code": "sso-employee",
+   "label": {
+    "fa": "حق بیمه‌ی سهم کارگر",
+    "en": "Employee social security",
+    "fr": "Sécurité sociale salariale"
+   },
+   "kind": "deduction",
+   "insurable": false,
+   "taxable": false,
+   "role": "payroll-sso-payable",
+   "lr": "LR-SSO-01"
+  },
+  {
+   "code": "income-tax",
+   "label": {
+    "fa": "مالیات حقوق",
+    "en": "Salary tax",
+    "fr": "Impôt sur le salaire"
+   },
+   "kind": "deduction",
+   "insurable": false,
+   "taxable": false,
+   "role": "payroll-tax-payable",
+   "lr": "LR-TAX-06"
+  },
+  {
+   "code": "sso-employer",
+   "label": {
+    "fa": "حق بیمه‌ی سهم کارفرما",
+    "en": "Employer social security",
+    "fr": "Sécurité sociale patronale"
+   },
+   "kind": "employer",
+   "insurable": false,
+   "taxable": false,
+   "role": "payroll-employer-sso",
+   "lr": "LR-SSO-01"
+  },
+  {
+   "code": "unemployment",
+   "label": {
+    "fa": "بیمه‌ی بیکاری",
+    "en": "Unemployment insurance",
+    "fr": "Assurance chômage"
+   },
+   "kind": "employer",
+   "insurable": false,
+   "taxable": false,
+   "role": "payroll-unemployment",
+   "lr": "LR-SSO-01"
+  },
+  {
+   "code": "hard-work",
+   "label": {
+    "fa": "بیمه‌ی کار سخت و زیان‌آور",
+    "en": "Arduous work contribution",
+    "fr": "Cotisation travaux pénibles"
+   },
+   "kind": "employer",
+   "insurable": false,
+   "taxable": false,
+   "role": "payroll-employer-sso",
+   "lr": "LR-SSO-02"
+  },
+  {
+   "code": "eidi-accrual",
+   "label": {
+    "fa": "ذخیره‌ی عیدی",
+    "en": "New Year bonus accrual",
+    "fr": "Provision prime de Nouvel An"
+   },
+   "kind": "accrual",
+   "insurable": false,
+   "taxable": false,
+   "role": "payroll-eidi",
+   "lr": "LR-LAB-08"
+  },
+  {
+   "code": "severance-accrual",
+   "label": {
+    "fa": "ذخیره‌ی سنوات",
+    "en": "Severance accrual",
+    "fr": "Provision indemnité de fin de contrat"
+   },
+   "kind": "accrual",
+   "insurable": false,
+   "taxable": false,
+   "role": "payroll-severance",
+   "lr": "LR-LAB-09"
+  },
+  {
+   "code": "eidi",
+   "label": {
+    "fa": "عیدی و پاداش",
+    "en": "New Year bonus",
+    "fr": "Prime de Nouvel An"
+   },
+   "kind": "earning",
+   "insurable": false,
+   "taxable": true,
+   "role": "payroll-eidi-provision",
+   "lr": "LR-LAB-08"
+  },
+  {
+   "code": "severance",
+   "label": {
+    "fa": "سنوات پایان کار",
+    "en": "Severance pay",
+    "fr": "Indemnité de fin de contrat"
+   },
+   "kind": "earning",
+   "insurable": false,
+   "taxable": false,
+   "role": "payroll-severance-provision",
+   "lr": "LR-LAB-09"
+  },
+  {
+   "code": "leave-buyout",
+   "label": {
+    "fa": "بازخرید مرخصی",
+    "en": "Unused leave paid out",
+    "fr": "Congés non pris payés"
+   },
+   "kind": "earning",
+   "insurable": false,
+   "taxable": false,
+   "role": "payroll-leave",
+   "lr": "LR-LAB-11"
+  }
+ ]
+}

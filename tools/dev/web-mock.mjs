@@ -11,6 +11,7 @@ import { inventoryRoutes } from './mock-inventory-scenario.mjs';
 import { procurementRoutes } from './mock-procurement-scenario.mjs';
 import { equipmentRoutes } from './mock-equipment-scenario.mjs';
 import { workFrontsRoutes } from './mock-workfronts-scenario.mjs';
+import { payrollPerms, payrollRoutes } from './mock-payroll-scenario.mjs';
 const RECALLS = [
   { versionNo: 1, reason: 'Guardrail height check was wrong', at: '2026-12-03 04:00:00', current: false, all: Array.from({ length: 20 }, (_, k) => ({ label: `QC-CHK-${String(k + 1).padStart(3, '0')}`, link: `/quality/checklist/c${k + 1}` })) },
   { versionNo: 2, reason: 'Toe-board check missing', at: '2026-12-04 04:00:00', current: true, all: Array.from({ length: 5 }, (_, k) => ({ label: `QC-CHK-${String(k + 21).padStart(3, '0')}`, link: `/quality/checklist/c${k + 21}` })) },
@@ -22,7 +23,7 @@ const names = { [U1]: 'مدیر نمونه', [U2]: 'سارا احمدی' };
 const perms = ['site.workfront.view', 'site.workfront.plan', 'site.workfront.risk-approve', 'equipment.machine.view', 'equipment.machine.manage', 'equipment.usage.record', 'equipment.maintenance.manage', 'equipment.rate.manage', 'equipment.safety.permit', 'procurement.requisition.create', 'procurement.requisition.approve', 'procurement.order.view', 'procurement.order.manage', 'procurement.order.approve', 'inventory.stock.view', 'inventory.stock.receive', 'inventory.stock.issue', 'inventory.stock.count', 'inventory.stock.adjust', 'inventory.settings.manage', 'hr.attendance.view', 'hr.attendance.manage', 'hr.clock.import', 'staff.employee.view', 'staff.employee.manage', 'staff.leave.view', 'company-core.legal-entity.view', 'company-core.legal-entity.manage', 'company-core.org-unit.view', 'library.template.view', 'library.template.manage', 'finance.ledger.view', 'finance.voucher.write', 'finance.payment.request', 'finance.payment.approve', 'finance.voucher.post', 'finance.chart.manage', 'finance.period.manage', 'quality.record.view', 'quality.record.request', 'quality.record.manage', 'company-core.project.view', 'company-core.member.view', 'company-core.profile.view', 'company-core.management-profile.view', 'company-core.management-profile.manage', 'company-core.operational-unit.view',
   'hse-quality.report.create', 'hse-quality.record.view', 'hse-quality.record.manage', 'site.report.view', 'forms.entry.create', 'project-controls.schedule.view',
   'engineering.document.view', 'engineering.document.manage', 'engineering.document.approve', 'engineering.transmittal.send', 'engineering.external.review',
-  'contracts.contract.view', 'contracts.contract.manage', 'contracts.certificate.prepare', 'contracts.certificate.approve', 'contracts.revision.approve', 'contracts.rates.view', ...corPerms];
+  'contracts.contract.view', 'contracts.contract.manage', 'contracts.certificate.prepare', 'contracts.certificate.approve', 'contracts.revision.approve', 'contracts.rates.view', ...corPerms, ...payrollPerms];
 const project = { id: P1, code: 'A', name: 'برج مسکونی الف', legalEntityId: 'le1', orgUnitId: null, operationalUnitId: null, status: 'active', contractScope: ['G', 'E', 'P', 'C'] };
 
 const Lz = (fa, en, fr) => ({ fa, en, fr });
@@ -771,7 +772,7 @@ const routes = [
 routes.unshift(
   /* a company without project controls: engineering offers no activity to link (module independence, ADR-089) */
   ['GET', /^\/engineering\/projects\/[^/]+\/activities$/, (u, raw) => (droppedModules.includes('project-controls') ? [200, { items: [], schedule: false }] : engineeringRoutes.find(([m, re]) => m === 'GET' && re.test(u))[2](u, raw))],
-  ...scenarioRoutes, ...ncrRoutes, ...vendorRoutes, ...queryRoutes, ...compareRoutes, ...handoverRoutes, ...distributionRoutes, ...tagRoutes, ...engineeringRoutes, ...progressRoutes(modulesOn), ...inventoryRoutes(), ...procurementRoutes(), ...equipmentRoutes(), ...workFrontsRoutes(),
+  ...scenarioRoutes, ...ncrRoutes, ...vendorRoutes, ...queryRoutes, ...compareRoutes, ...handoverRoutes, ...distributionRoutes, ...tagRoutes, ...engineeringRoutes, ...progressRoutes(modulesOn), ...inventoryRoutes(), ...procurementRoutes(), ...equipmentRoutes(), ...workFrontsRoutes(), ...payrollRoutes(),
   ['POST', /^\/__e2e\/modules$/, (_u, raw) => { const b = JSON.parse(raw || '{}'); extraModules = b.add ?? []; droppedModules = b.drop ?? []; return [204, null]; }]);
 http.createServer((req, res) => {
   let raw = ''; req.on('data', (c) => { raw += c; }); req.on('end', () => {

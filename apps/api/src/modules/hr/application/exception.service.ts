@@ -10,6 +10,7 @@ import { fromBin, toBin, uuidv7 } from '@pax/db';
 import { daySignature, monthDates, type DayConflict, type ResolvedStatus } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
+import { isLockedOn } from './periods';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
 import { AuthzService } from '../../company-core/public-api';
@@ -85,7 +86,7 @@ export class ExceptionService {
 
   private async open(ctx: RequestContext, db: Kysely<any>, ref: string, date: string) {
     if (!ISO.test(date)) throw new ProblemException(400, 'validation', 'A date');
-    if (await this.months.locked(db, date.slice(0, 7))) throw new ProblemException(409, 'month-locked', 'This month is locked');
+    if (await isLockedOn(db, date)) throw new ProblemException(409, 'month-locked', 'This month is locked');
     const days = await this.attendance.monthFor(ctx, date.slice(0, 7), ref);
     const v = days?.find((_, k) => monthDates(date.slice(0, 7))[k] === date);
     if (!v) throw new ProblemException(404, 'not-found', 'No such person or day');

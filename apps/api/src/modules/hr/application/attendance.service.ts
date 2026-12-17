@@ -6,9 +6,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { attendanceDay, monthDates, type AttendanceFact, type DayResolution, type DayView } from '@pax/domain';
+import { attendanceDay, employedOn, monthDates, NOT_EMPLOYED, type AttendanceFact, type DayResolution, type DayView } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
+import { isLockedOn, lockedOn, lockedPeriods } from './periods';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
 import { AuthzService, CalendarService, CompanyService } from '../../company-core/public-api';
@@ -58,8 +59,9 @@ export class AttendanceService {
     const haveKeys = have.map((h) => key(h.person_ref, h.hours)).sort().join('|');
     if (!at && !have.length) return 'none';
     if (wantKeys === haveKeys) return 'same';
-    const months = new Set<string>([...(at ? [at.date.slice(0, 7)] : []), ...have.map((h) => String(h.on_date instanceof Date ? h.on_date.toISOString() : h.on_date).slice(0, 7))]);
-    const locked = (await db.selectFrom('hr_month_locks').select(['month', 'state']).where('month', 'in', [...months]).execute() as { month: string; state: string }[]).some((m) => m.state === 'locked');
+    /* ADR-097 (HR-1): locked in either calendar, by the lock's bounds */
+    const keys = await lockedPeriods(db);
+    const locked = [...(at ? [at.date] : []), ...have.map((h) => String(h.on_date instanceof Date ? h.on_date.toISOString() : h.on_date).slice(0, 10))].some((d) => lockedOn(keys, d));
     if (locked) {
       const people = new Set([...(want?.people ?? []).map((p) => p.ref), ...have.map((h) => h.person_ref)]);
       const date = at?.date ?? String(have[0]?.on_date).slice(0, 10);
@@ -104,7 +106,8 @@ export class AttendanceService {
     if (!ISO.test(date)) throw new ProblemException(400, 'validation', 'A date');
     await this.authz.assert(ctx, 'hr.attendance.manage', COMPANY);
     const db = this.db(ctx);
-    const people = await this.employees.activePeople(ctx, db);
+    /* DEF-223 (HR-3): everyone employed that day, an employee whose end is recorded later included, up to their end */
+    const people = await this.employees.employedPeople(ctx, db, date, date);
     const facts = await db.selectFrom('hr_attendance_facts').selectAll().where('on_date', '=', date).execute();
     return {
       date,
@@ -122,11 +125,10 @@ export class AttendanceService {
     await this.authz.assert(ctx, 'hr.attendance.manage', COMPANY);
     const db = this.db(ctx);
     /* ADR-059: a locked month is not changed */
-    const lock = await db.selectFrom('hr_month_locks').select('state').where('month', '=', date.slice(0, 7)).executeTakeFirst();
-    if (lock?.state === 'locked') throw new ProblemException(409, 'month-locked', 'This month is locked');
-    const known = new Set((await this.employees.activePeople(ctx, db)).map((p) => p.ref));
+    if (await isLockedOn(db, date)) throw new ProblemException(409, 'month-locked', 'This month is locked');
+    const known = new Set((await this.employees.employedPeople(ctx, db, date, date)).map((p) => p.ref));
     const bad = lines.filter((l) => !known.has(l.ref));
-    if (bad.length) throw new ProblemException(400, 'validation', 'Only active employees', {}, bad.map((b) => ({ path: 'lines', message: b.ref })));
+    if (bad.length) throw new ProblemException(400, 'validation', 'Only people employed on that day', {}, bad.map((b) => ({ path: 'lines', message: b.ref })));
     await db.transaction().execute(async (trx) => {
       for (const l of lines) {
         await trx.deleteFrom('hr_attendance_facts').where('person_ref', '=', l.ref).where('on_date', '=', date).where('source', '=', 'group-entry').execute();
@@ -156,25 +158,32 @@ export class AttendanceService {
     };
   }
 
-  /* ADR-059: the active employees, and the days of one person's month (for the month's approval, whoever approves) */
-  async peopleOf(ctx: RequestContext): Promise<{ ref: string; name: string }[]> { return this.employees.activePeople(ctx, this.db(ctx)); }
+  /* ADR-059, ADR-097 (HR-3): the people employed in a month, and the days of one person's month (for the month's approval,
+     whoever approves); a day outside the employment is "not employed" */
+  async activeOf(ctx: RequestContext): Promise<{ ref: string; name: string }[]> { return this.employees.activePeople(ctx, this.db(ctx)); }
+  async peopleOf(ctx: RequestContext, month: string): Promise<{ ref: string; name: string }[]> {
+    const dates = monthDates(month);
+    return dates.length ? this.employees.employedPeople(ctx, this.db(ctx), dates[0]!, dates.at(-1)!) : [];
+  }
   async monthFor(ctx: RequestContext, month: string, ref: string): Promise<DayView[] | null> {
     const dates = monthDates(month);
     const db = this.db(ctx);
-    if (!dates.length || !(await this.employees.activePeople(ctx, db)).some((p) => p.ref === ref)) return null;
+    if (!dates.length) return null;
     const from = dates[0]!; const to = dates.at(-1)!;
+    const p = (await this.employees.employedPeople(ctx, db, from, to)).find((x) => x.ref === ref);
+    if (!p) return null;
     const cal = await this.calendars.company(db);
     const i = await this.inputs(db, [ref], from, to);
-    return dates.map((d) => attendanceDay(d, cal, i.factsOf(ref, d), i.onLeave(ref, d), i.onMission(ref, d), i.resolution(ref, d)));
+    return dates.map((d) => (employedOn(d, p.hireDate, p.endDate) ? attendanceDay(d, cal, i.factsOf(ref, d), i.onLeave(ref, d), i.onMission(ref, d), i.resolution(ref, d)) : NOT_EMPLOYED));
   }
 
   /* a month of days: mine, my team's, or everyone's (hr.attendance.view) */
   async month(ctx: RequestContext, month: string, view: 'mine' | 'team' | 'all'): Promise<{ month: string; dates: string[]; people: { ref: string; name: string; days: Record<string, DayView>; conflicts: number }[]; canAll: boolean; hasTeam: boolean }> {
     const dates = monthDates(month);
-    if (!dates.length) throw new ProblemException(400, 'validation', 'A month (YYYY-MM)');
+    if (!dates.length) throw new ProblemException(400, 'validation', 'A month (YYYY-MM or P1405-09)');
     const db = this.db(ctx); const me = this.me(ctx);
     const canAll = (await this.authz.check(ctx, 'hr.attendance.view', COMPANY)).allowed;
-    const all = await this.employees.activePeople(ctx, db);
+    const all = await this.employees.employedPeople(ctx, db, dates[0]!, dates.at(-1)!);
     const team = new Set(await this.company.reportsOf(db, me));
     const teamEmp = new Set((await this.employees.reportsWithoutAccount(db, me)).map((id) => `emp:${id}`));
     const hasTeam = team.size + teamEmp.size > 0;
@@ -190,7 +199,7 @@ export class AttendanceService {
         const days: Record<string, DayView> = {};
         let conflicts = 0;
         for (const d of dates) {
-          const v = attendanceDay(d, cal, i.factsOf(p.ref, d), i.onLeave(p.ref, d), i.onMission(p.ref, d), i.resolution(p.ref, d));
+          const v = employedOn(d, p.hireDate, p.endDate) ? attendanceDay(d, cal, i.factsOf(p.ref, d), i.onLeave(p.ref, d), i.onMission(p.ref, d), i.resolution(p.ref, d)) : NOT_EMPLOYED;
           if (v.conflict) conflicts++;
           days[d] = v;
         }

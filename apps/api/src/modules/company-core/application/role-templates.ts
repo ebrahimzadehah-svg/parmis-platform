@@ -80,6 +80,17 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     key, version: key === 'project-manager' ? 11 : key === 'qc-engineer' ? 10 : key === 'site-supervisor' ? 10 : key === 'engineering-lead' ? 7 : key === 'document-controller' ? 6 : key === 'hr-officer' ? 12 : key === 'storekeeper' ? 7 : 5, maxScope: 'company', locked: false, assignableToExternal: false, name,
     permissions: (all) => ['company-core.project.view', 'company-core.operational-unit.view', 'forms.entry.create', 'forms.approval.decide', 'hse-quality.report.create', ...extra].filter((p) => all.includes(p)),
   })),
+  /* payroll (ADR-097): who prepares a run never approves it, so the two are separate roles */
+  {
+    key: 'payroll-officer', version: 1, maxScope: 'company', locked: false, assignableToExternal: false, module: 'hr',
+    name: { fa: 'کارشناس حقوق و دستمزد', en: 'Payroll officer', fr: 'Gestionnaire de paie' },
+    permissions: (all) => ['staff.employee.view', 'staff.position.view', 'hr.attendance.view', 'hr.payroll.view-salaries', 'hr.payroll.prepare', 'hr.payroll.rules'].filter((p) => all.includes(p)),
+  },
+  {
+    key: 'payroll-approver', version: 1, maxScope: 'company', locked: false, assignableToExternal: false, module: 'hr',
+    name: { fa: 'تأییدکننده‌ی حقوق', en: 'Payroll approver', fr: 'Valideur de paie' },
+    permissions: (all) => ['staff.employee.view', 'hr.attendance.view', 'hr.payroll.view-salaries', 'hr.payroll.approve'].filter((p) => all.includes(p)),
+  },
   {
     /* Site (docs/modules/site.md 5): report units, their reporters and approvers, the list of works; reads every report; v2: reports and sees safety records (6.3a); v3: the reporting permission renamed */
     /* v5: work fronts (WF-1): plans packages and decides their risk */

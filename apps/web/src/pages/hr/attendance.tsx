@@ -9,12 +9,13 @@ import { useReady } from '@/lib/session';
 import { FormDialog, TextField, errorText, useToast } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
 import { useHrNav } from '@/lib/hr-nav';
+import { PeriodPicker, useHrCalendar } from '@/lib/period';
 import { Loaded, PageHeader } from '../common';
 import { ClockPanel } from './clock';
 import { ExceptionsPanel } from './exceptions';
 import { AllocationPanel, ShiftsPanel } from './shifts';
 
-type Status = 'present' | 'absent' | 'sick' | 'leave' | 'mission' | 'off' | 'unrecorded';
+type Status = 'present' | 'absent' | 'sick' | 'leave' | 'mission' | 'off' | 'unrecorded' | 'not-employed';
 interface DayView { status: Status; hours: number | null; conflict: string | null; restDay: boolean; sources: string[] }
 interface Month { month: string; dates: string[]; people: { ref: string; name: string; days: Record<string, DayView>; conflicts: number }[]; canAll: boolean; hasTeam: boolean }
 interface Line { ref: string; name: string; kind: 'present' | 'absent' | 'sick'; hours: number | null; fromReport: boolean }
@@ -24,7 +25,7 @@ interface MonthLine { ref: string; name: string; summary: Summary; approved: { b
 
 const TONE: Record<Status, string> = {
   present: 'bg-success-soft text-success', absent: 'bg-danger-soft text-danger', sick: 'bg-warning-soft text-warning', leave: 'bg-info-soft text-info',
-  mission: 'bg-info-soft text-info', off: 'text-fg-3', unrecorded: 'text-fg-3',
+  mission: 'bg-info-soft text-info', off: 'text-fg-3', unrecorded: 'text-fg-3', 'not-employed': 'bg-surface-2 text-fg-3',
 };
 
 /* Daily attendance (ADR-058, H-2): the month of each person, computed from approved daily site reports, the group entry,
@@ -37,8 +38,10 @@ export function AttendancePage() {
   const { can } = useReady();
   const q = route.query.get('view');
   const view: View = q === 'team' || q === 'all' || q === 'entry' || q === 'months' || q === 'exceptions' || (q === 'shifts' && can('hr.attendance.manage')) || (q === 'allocation' && can('hr.attendance.view')) || (q === 'clock' && can('hr.clock.import')) ? q : 'mine';
-  const month = route.query.get('month') ?? new Date().toISOString().slice(0, 7);
-  const r = useResource((signal) => (view === 'entry' || view === 'months' || view === 'clock' || view === 'exceptions' || view === 'shifts' || view === 'allocation' ? Promise.resolve(null) : api<Month>('GET', `/hr/attendance/month?month=${month}&view=${view}`, { signal })), [view, month], ['attendance']);
+  /* ADR-097 (HR-1): the company's HR calendar decides the month (Persian for an Iranian employer) */
+  const cal = useHrCalendar();
+  const month = route.query.get('month') ?? cal?.current ?? '';
+  const r = useResource((signal) => (!month || view === 'entry' || view === 'months' || view === 'clock' || view === 'exceptions' || view === 'shifts' || view === 'allocation' ? Promise.resolve(null) : api<Month>('GET', `/hr/attendance/month?month=${month}&view=${view}`, { signal })), [view, month], ['attendance']);
   const go = (v: View, m = month) => navigate('/attendance', { view: v === 'mine' ? undefined : v, month: m }, { replace: true });
   /* ADR-084: the pages are in the HR menu (one menu); who is shown (mine, my team, everyone) is a filter of the month */
   const moduleNav = useHrNav();
@@ -48,7 +51,7 @@ export function AttendancePage() {
     <Shell crumbs={moduleNav ? [{ label: t.hr.title, path: '/hr' }, { label: pageLabel }] : [{ label: A.title }]} moduleNav={moduleNav}>
       <PageHeader title={moduleNav ? pageLabel : A.title} sub={A.sub} />
       {view === 'shifts' ? <ShiftsPanel /> : view === 'allocation' ? <AllocationPanel month={month} onMonth={(m2) => go('allocation', m2)} /> : view === 'clock' ? <ClockPanel /> : view === 'exceptions' ? <ExceptionsPanel month={month} onMonth={(m2) => go('exceptions', m2)} /> : view === 'months' ? <MonthsPanel month={month} onMonth={(m2) => go('months', m2)} /> : view === 'entry' ? <DailyEntry /> : (
-        <Panel title={A.title} icon={<CalendarCheck2 className="size-4" />} flush actions={<><Segmented ariaLabel={t.hr.scope} value={view} onChange={(v) => go(v)} options={scopes} /><input type="month" aria-label={A.month} value={month} onChange={(e) => e.target.value && go(view, e.target.value)} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm" dir="ltr" /></>}>
+        <Panel title={A.title} icon={<CalendarCheck2 className="size-4" />} flush actions={<><Segmented ariaLabel={t.hr.scope} value={view} onChange={(v) => go(v)} options={scopes} />{month && <PeriodPicker value={month} onChange={(m2) => go(view, m2)} ariaLabel={A.month} />}</>}>
           <Loaded r={r}>{(d) => !d || d.people.length === 0 ? <p className="p-4 text-sm text-fg-2" data-attendance-empty>{view === 'team' ? A.noTeam : A.none}</p> : <MonthGrid d={d} />}</Loaded>
         </Panel>
       )}
@@ -65,7 +68,7 @@ function MonthGrid({ d }: { d: Month }) {
       <table className="text-2xs" data-attendance-month>
         <thead><tr className="bg-surface-2 text-fg-2">
           <th className="sticky start-0 bg-surface-2 px-2 py-1 text-start font-medium">{A.person}</th>
-          {d.dates.map((x) => <th key={x} className="num px-1 py-1 font-medium">{Number(x.slice(8))}</th>)}
+          {d.dates.map((x, i) => <th key={x} className="num px-1 py-1 font-medium" title={x}>{i + 1}</th>)}
           <th className="px-2 py-1 font-medium">{A.conflicts}</th>
         </tr></thead>
         <tbody className="divide-y divide-line">
@@ -166,7 +169,7 @@ function MonthsPanel({ month, onMonth }: { month: string; onMonth: (m: string) =
   return (
     <Loaded r={r}>{(d) => (
       <Panel title={A.months} flush actions={<span className="flex items-center gap-2">
-        <input type="month" aria-label={A.month} value={month} onChange={(e) => e.target.value && onMonth(e.target.value)} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm" dir="ltr" />
+        <PeriodPicker value={month} onChange={onMonth} ariaLabel={A.month} />
         {d.locked && <Badge tone="info" data-month-locked><Lock className="size-3" />{A.locked}</Badge>}
         {d.canLock && !d.locked && <Button size="sm" variant="primary" data-lock-month onClick={() => void act(() => api('POST', '/hr/months/lock', { body: { month } }))}><Lock className="size-3.5" />{A.lock}</Button>}
         {d.canLock && d.locked && <><Button size="sm" variant="secondary" onClick={() => void download()} data-export-month><Download className="size-3.5" />{A.export}</Button>

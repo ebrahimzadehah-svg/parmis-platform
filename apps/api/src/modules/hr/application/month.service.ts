@@ -6,7 +6,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { monthSummary, type MonthSummary } from '@pax/domain';
+import { localDay, monthSummary, type MonthSummary } from '@pax/domain';
+import { currentPeriod, hrCalendar } from './periods';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -40,6 +41,13 @@ export class MonthService {
   ) {}
   private db(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }
   private me(ctx: RequestContext): string { return ctx.actor.kind === 'user' ? ctx.actor.userId : ''; }
+
+  /* ADR-097 (HR-1): the company's HR calendar (Persian for an Iranian employer) and its current month */
+  async calendar(ctx: RequestContext): Promise<{ calendar: 'persian' | 'gregorian'; current: string }> {
+    const db = this.db(ctx);
+    const calendar = await hrCalendar(db);
+    return { calendar, current: currentPeriod(calendar, localDay(calendar === 'persian' ? 'IR' : null)) };
+  }
 
   async locked(db: Kysely<any>, month: string): Promise<boolean> {
     const r = await db.selectFrom('hr_month_locks').select('state').where('month', '=', month).executeTakeFirst();
@@ -133,6 +141,8 @@ export class MonthService {
     await this.authz.assert(ctx, 'hr.month.lock', COMPANY);
     const db = this.db(ctx);
     if (!(await this.locked(db, month))) throw new ProblemException(409, 'invalid-state', 'This month is not locked');
+    /* ADR-097: once a payroll run of the month is approved, the month is reopened only by returning that run */
+    if (await db.selectFrom('hr_pay_runs').select('id').where('period_key', '=', month).where('kind', '=', 'monthly').where('state', 'in', ['approved', 'posted']).executeTakeFirst()) throw new ProblemException(409, 'payroll-approved', 'The payroll of this month is approved: return it before reopening the month');
     await db.transaction().execute(async (trx) => {
       await trx.updateTable('hr_month_locks').set((eb) => ({ state: 'unlocked', unlock_reason: reason.trim().slice(0, 500), updated_by: toBin(this.me(ctx)), version: eb('version', '+', 1) })).where('month', '=', month).execute();
       await this.audit.record(trx, ctx, { action: 'hr.month.unlocked', objectModule: 'hr', objectType: 'month', objectId: uuidv7(), changes: { month, reason } });
@@ -162,7 +172,7 @@ export class MonthService {
     await this.authz.assert(ctx, 'hr.month.lock', COMPANY);
     const db = this.db(ctx); const me = this.me(ctx);
     if (!(await this.locked(db, month))) throw new ProblemException(409, 'month-not-locked', 'Lock the month before exporting it');
-    const people = await this.attendance.peopleOf(ctx);
+    const people = await this.attendance.peopleOf(ctx, month);
     const rows = await db.selectFrom('hr_month_sheets').selectAll().where('month', '=', month).execute();
     const lines: ExportLine[] = [];
     for (const p of people) { const r = rows.find((x: Row) => x.person_ref === p.ref); if (r?.payroll_summary) lines.push({ ref: p.ref, name: p.name, summary: json<MonthSummary>(r.payroll_summary) }); }

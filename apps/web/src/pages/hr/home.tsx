@@ -10,6 +10,7 @@ import { fill, useT } from '@/lib/i18n';
 import { navigate } from '@/lib/router';
 import { useReady } from '@/lib/session';
 import { useHrNav } from '@/lib/hr-nav';
+import { useHrCalendar } from '@/lib/period';
 import { NowLine } from '@/lib/now';
 import { useCounts } from '@/shell/counts';
 import { Shell } from '@/shell/shell';
@@ -31,7 +32,9 @@ export function HrHomePage() {
   const { ready, can } = useReady();
   const counts = useCounts();
   const moduleNav = useHrNav();
-  const month = todayIso().slice(0, 7);
+  /* ADR-097 (HR-1): this month in the company's HR calendar */
+  const cal = useHrCalendar();
+  const month = cal?.current ?? todayIso().slice(0, 7);
   const scope = can('hr.attendance.view') ? 'all' : 'team';
   const r = useResource(async (signal) => {
     const [employees, grid, months, exceptions, leave] = await Promise.all([

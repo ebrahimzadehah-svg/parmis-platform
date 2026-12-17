@@ -293,6 +293,16 @@ export class GlobalLibraryService {
     if (this.hashOf(payload) !== r.payload_hash) throw new ProblemException(500, 'integrity', 'Library content failed its integrity check');
     return { id: r.id as Buffer, versionNo: Number(r.version_no), payload };
   }
+  /* ADR-097: the current published version of a legal rules pack (its hash checked), for the module that runs it; the
+     run keeps the version number and hash it used */
+  async legalPack(key: string): Promise<{ versionNo: number; validity: Validity; hash: string; payload: unknown } | null> {
+    const r = await this.db.selectFrom('plat_lib_items as i').innerJoin('plat_lib_versions as v', (j) => j.onRef('v.item_id', '=', 'i.id').onRef('v.version_no', '=', 'i.current_version_no'))
+      .select(['v.version_no', 'v.payload', 'v.payload_hash', 'v.validity']).where('i.item_key', '=', key).where('i.category', '=', 'legal-rules').where('i.status', '=', 'active').where('v.state', '=', 'published').executeTakeFirst();
+    if (!r) return null;
+    const payload = json<unknown>(r.payload, null);
+    if (this.hashOf(payload) !== r.payload_hash) throw new ProblemException(500, 'integrity', 'Library content failed its integrity check');
+    return { versionNo: Number(r.version_no), validity: r.validity as Validity, hash: String(r.payload_hash), payload };
+  }
   private refView = (r: Row) => ({ code: r.code as string, short: (r.short ?? null) as string | null, name: r.name as string, parent: (r.parent ?? null) as string | null, data: json<Record<string, string>>(r.data, {}) });
   async refInfo(key: string) { const v = await this.refVersion(key); return v ? { key, versionNo: v.versionNo, manifest: v.payload } : null; }
   /* a table searched: every word of the query in the name (or a code), the best first */

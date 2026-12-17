@@ -6,6 +6,7 @@ import { checkFormDefinition, type FormDefinition } from './forms';
 import { formTemplate } from './form-templates';
 import { checkProcedure, type ProcedureGraph } from './procedure';
 import { HSE_PROCEDURE_CONTROLS } from './hse-procedures';
+import { checkLegalPack, type LegalRulesPack } from './payroll-ir';
 
 /* ---------------------------------------------------------------- governance of global content (console) */
 export type LibraryStep = 'submit' | 'accept-review' | 'return' | 'publish' | 'retire';
@@ -132,6 +133,9 @@ export interface ContentIssue { path: string; code: string }
 /* By payload contract: the same rules the running engine applies when its users save a template themselves */
 export const LIBRARY_CONTENT_CHECKS: Readonly<Record<string, (payload: unknown) => ContentIssue[]>> = {
   'checklist@1': (p) => checkTemplate(p as ChecklistTemplate),
+  /* ADR-097: the payroll engine's own rules on a legal pack: every rule it reads is there, two rows of one rule never
+     overlap in time, an element is defined once */
+  'legal-rules@1': (p) => checkLegalPack(p as LegalRulesPack),
   /* the form builder's own rules on the fields, and a ready-made form of this build to attach them to */
   'form@1': (p) => {
     const f = p as { templateKey: string; definition: FormDefinition };

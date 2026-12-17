@@ -192,6 +192,8 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
     await workFrontsSelftest(app, mig, selftestEmails, selftestTenants);
     /* 18. Correspondence and secretariat (ADR-094, COR-1) */
     await correspondenceSelftest(app, mig, selftestEmails, selftestTenants);
+    /* 19. Iranian payroll (ADR-097, F-13) */
+    await payrollSelftest(app, mig, selftestEmails, selftestTenants);
   } catch (e) {
     record('selftest ran to completion', false, `${errCode(e)}: ${String((e as Error).message ?? '').slice(0, 160)}`);
     console.error((e as Error).stack?.split('\n').slice(0, 6).join('\n'));
@@ -7141,6 +7143,157 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
       !!nl.learned && nl.learned.packages === 1 && nl.learned.norm === null && badUrl === 'viewer-url' && noRef === 'viewer-url' && badMTag === 'unknown-tag' && ml.linked === 2
         && mv.viewerUrl === 'https://viewer.example/model?select={ref}' && mv.links.K1 === '3f2a-K1' && mv.links['A1-1001-W01'] === '9b1c-W01',
       JSON.stringify({ learned: nl.learned, badUrl, noRef, badMTag, ml, mv: { url: mv.viewerUrl, k1: mv.links.K1 } }));
+  } finally {
+    await app.close();
+    for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }
+  }
+}
+
+/* ADR-097 (F-13): Iranian payroll on a real database. An Iranian company with HR and finance: the HR month in the Persian
+   calendar (HR-1) with an employee who left on the 15th still in it (HR-3); decrees written by one person and issued by
+   another, below the floor refused; the run reads the locked and certified month only, the preparer never approves, a
+   warning needs its reason; scenario A (net 240,878,715) and J (120,439,357) on the server; the payslip released to its
+   employee only, the lists, the voucher balanced by posting roles, the HR month kept closed by the approved run; the New
+   Year bonus run; the final settlement prepared by one and approved by another. */
+async function payrollSelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
+  const keys = ['hr', 'finance'];
+  const prev = await mig.selectFrom('plat_modules').select(['key', 'availability']).where('key', 'in', keys).execute();
+  for (const k of keys) if (!['beta', 'ga'].includes(String(prev.find((p) => p.key === k)?.availability))) await mig.updateTable('plat_modules').set({ availability: 'beta' }).where('key', '=', k).execute();
+  const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
+  const slug = async (p: Promise<unknown>) => { try { await p; return 'ok'; } catch (e) { return (e as { slug?: string }).slug ?? String((e as Error).message); } };
+  try {
+    const { IdentityService } = await import('./modules/identity/public-api');
+    const { CompanyService, CalendarService } = await import('./modules/company-core/public-api');
+    const { RoleTemplateService } = await import('./modules/company-core/application/role-template.service');
+    const { EmployeeService } = await import('./modules/staff/public-api');
+    const { AttendanceService, MonthService } = await import('./modules/hr/public-api');
+    const { PayDecreeService } = await import('./modules/hr/application/pay-decree.service');
+    const { PayRunService } = await import('./modules/hr/application/pay-run.service');
+    const { PaySettlementService } = await import('./modules/hr/application/pay-settlement.service');
+    const { FinanceService } = await import('./modules/finance/application/finance.service');
+    const { isWorkday, periodDates, eidiIr, ruleBook } = await import('@pax/domain');
+    const identity = app.get(IdentityService); const platform = app.get(PlatformService); const company = app.get(CompanyService);
+    const staff = app.get(EmployeeService); const att = app.get(AttendanceService); const months = app.get(MonthService);
+    const decrees = app.get(PayDecreeService); const runs = app.get(PayRunService); const settle = app.get(PaySettlementService); const fin = app.get(FinanceService);
+    const stamp = Date.now();
+    const tid = await platform.createTenant({ slug: `selftest-pay-${stamp}`, displayName: 'Selftest payroll', kind: 'sandbox', country: 'IR', locale: 'fa', timezone: 'Asia/Tehran', currency: 'IRR', createdVia: 'test' } as never);
+    tenants.push(tid);
+    await platform.subscribe(tid, [{ code: 'internal-all' }], 'active', 'selftest'); await platform.activateTenant(tid, 'selftest');
+    const user = async (label: string) => { const email = `selftest+pay${label}${stamp}@example.invalid`; emails.push(email); return identity.createUser(email, `PAY ${label}`, `${randomToken(18)} long enough`); };
+    const [admin, hrA, hrB, officer, approver, acc, emp] = [await user('admin'), await user('hra'), await user('hrb'), await user('officer'), await user('approver'), await user('acc'), await user('emp')];
+    await company.setupCompany(tid, { name: 'Selftest PAY', country: 'IR', currency: 'IRR', locale: 'fa', timezone: 'Asia/Tehran' }, admin);
+    for (const key of keys) await platform.addOverride(tid, { kind: 'grant', key, expiresAt: null, reason: 'selftest payroll' });
+    await app.get(RoleTemplateService).sync(tid);
+    const sys = { ...anonymousContext('selftest-pay'), actor: { kind: 'system' as const, channel: 'system' as const, process: 'selftest' }, tenantId: tid };
+    for (const u of [hrA, hrB, officer, approver, acc, emp]) await company.activate(tid, u, []);
+    const members = await company.listMembers(sys);
+    const mid = (u: string) => members.find((m) => m.userId === u)!.id;
+    const ctxOf = (u: string) => ({ ...anonymousContext('selftest-pay'), actor: { kind: 'user' as const, userId: u, channel: 'ui' as const }, tenantId: tid });
+    const le = (await company.listLegalEntities(sys))[0]!.id;
+    const grant = (u: string, role: string) => company.assignRole(sys, { membershipId: mid(u), roleKey: role, scope: { type: 'company', id: null } as never, reason: 'selftest' }, admin);
+    await grant(hrA, 'hr-officer'); await grant(hrB, 'hr-officer'); await grant(officer, 'payroll-officer'); await grant(approver, 'payroll-approver'); await grant(acc, 'chief-accountant');
+    await fin.setup(ctxOf(acc), le, { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 0, firstYear: 1405, template: 'standard' });
+    /* two site workers without an account: one married with two children, one who leaves on 15 Mehr (scenarios A and J) */
+    const w1 = await staff.create(ctxOf(hrA), { fullName: 'Selftest Worker A', staffCode: `PA-${stamp}`, hireDate: '2025-01-01' });
+    const w2 = await staff.create(ctxOf(hrA), { fullName: 'Selftest Worker J', staffCode: `PJ-${stamp}`, hireDate: '2024-01-01' });
+    await staff.end(ctxOf(hrA), w2.id, '2026-10-07');
+    const empRec = (await staff.list(ctxOf(hrA))).items.find((x) => x.userId === emp)!;
+    const M = 'P1405-07';
+    const cal = await months.calendar(ctxOf(hrA));
+    record('payroll (HR-1): an Iranian company keeps Persian HR months; Mehr 1405 is 30 days from 2026-09-23', cal.calendar === 'persian' && /^P\d{4}-\d{2}$/.test(cal.current) && periodDates(M).length === 30 && periodDates(M)[0] === '2026-09-23', JSON.stringify(cal));
+    /* the month recorded: present 8 hours on every workday while employed */
+    const db = database.tenant(sys);
+    const wcal = await app.get(CalendarService).company(db);
+    for (const d of periodDates(M)) {
+      if (!isWorkday(d, wcal as never)) continue;
+      const lines = [{ ref: `emp:${w1.id}`, kind: 'present' as const, hours: 8 }, ...(d <= '2026-10-07' ? [{ ref: `emp:${w2.id}`, kind: 'present' as const, hours: 8 }] : []), { ref: emp, kind: 'present' as const, hours: 8 }];
+      await att.saveSheet(ctxOf(hrA), d, lines);
+    }
+    const grid = await att.month(ctxOf(hrA), M, 'all');
+    const jRow = grid.people.find((p) => p.ref === `emp:${w2.id}`);
+    record('payroll (HR-3): the employee who left on 15 Mehr is still in the month; the days after are "not employed", not unrecorded',
+      !!jRow && jRow.days['2026-10-08']?.status === 'not-employed' && jRow.days['2026-10-07']?.status !== 'not-employed', JSON.stringify(jRow ? [jRow.days['2026-10-07']?.status, jRow.days['2026-10-08']?.status] : null));
+    /* the decrees: below the floor refused; the writer does not issue */
+    const base = { legalEntityId: le, validFrom: '2026-03-21', contractType: 'permanent' as const, seniorityDaily: '0', housing: null, food: null, marriage: null, hardWork: false, shift: 'none' as const, taxReduction: 'none' as const, items: [], workshopCode: '1234567890' };
+    const low = await slug(decrees.create(ctxOf(officer), { ...base, employeeId: w1.id, dailyWage: '5000000', married: true, children: 2, insuranceNo: '11111111' }));
+    const d1 = await decrees.create(ctxOf(officer), { ...base, employeeId: w1.id, dailyWage: '5541850', married: true, children: 2, insuranceNo: '11111111', nationalId: '0012345678' });
+    const d2 = await decrees.create(ctxOf(officer), { ...base, employeeId: w2.id, dailyWage: '5541850', married: true, children: 2, insuranceNo: '22222222' });
+    const d3 = await decrees.create(ctxOf(officer), { ...base, employeeId: empRec.id, dailyWage: '6000000', married: false, children: 0, insuranceNo: '33333333' });
+    const ownIssue = await slug(decrees.issue(ctxOf(officer), d1.id));
+    for (const d of [d1, d2, d3]) await decrees.issue(ctxOf(approver), d.id);
+    record('payroll (P-01): a decree below the minimum daily wage is refused; whoever wrote a decree does not issue it; a second person does',
+      low === 'decree-floor' && ownIssue === 'permission-denied' && (await decrees.list(ctxOf(officer), le)).items.filter((x) => x.state === 'issued').length === 3, `${low} ${ownIssue}`);
+    /* the run waits for the HR month to be locked */
+    const early = await slug(runs.calculate(ctxOf(officer), { legalEntityId: le, period: M, kind: 'monthly' }));
+    const ml = await months.list(ctxOf(hrA), M, 'all');
+    for (const x of ml.items) { await months.approve(ctxOf(x.ref === hrA ? hrB : hrA), M, x.ref); await months.certify(ctxOf(x.ref === hrA ? hrB : hrA), M, x.ref); }
+    const lockErr = await slug(months.lock(ctxOf(hrA), M));
+    const run = await runs.calculate(ctxOf(officer), { legalEntityId: le, period: M, kind: 'monthly' });
+    let r1 = await runs.get(ctxOf(officer), run.id);
+    const net = (name: string) => r1.slips.find((s) => s.name === name)?.net;
+    record('payroll (P-04, scenarios A and J): the run reads only the locked month; minimum wage, married with two children: net 240,878,715; the one who left on the 15th: 120,439,357; the input replays to the same hash',
+      early === 'month-not-locked' && lockErr === 'ok' && net('Selftest Worker A') === '240878715' && net('Selftest Worker J') === '120439357' && r1.slips.length === 3 && r1.inputChanged === false,
+      JSON.stringify({ early, lockErr, slips: r1.slips.map((s) => [s.name, s.days, s.net]), changed: r1.inputChanged }));
+    /* the draft rule (2/7) is a warning to accept with a reason; the preparer never approves; nobody approves their own pay */
+    const draft = r1.checks.find((c) => c.code === 'draft-rule');
+    const subEarly = await slug(runs.step(ctxOf(officer), run.id, 'submit'));
+    if (draft) await runs.acceptCheck(ctxOf(officer), draft.id, 'No official text found; two sevenths kept as the conservative default');
+    for (const c of (await runs.get(ctxOf(officer), run.id)).checks) if (c.severity === 'warning' && !c.acceptedBy) await runs.acceptCheck(ctxOf(officer), c.id, 'Reviewed by the payroll officer');
+    const sub = await slug(runs.step(ctxOf(officer), run.id, 'submit'));
+    const inputLate = await slug(runs.saveInput(ctxOf(officer), { legalEntityId: le, period: M, employeeId: w1.id, code: 'overtime-hours', amount: '10', reason: 'Late overtime' }));
+    const own = await slug(runs.step(ctxOf(officer), run.id, 'approve'));
+    const paidSelf = await slug(runs.step(ctxOf(emp), run.id, 'approve'));
+    const appr = await slug(runs.step(ctxOf(approver), run.id, 'approve'));
+    record('payroll (P-05, scenario H): a warning is accepted with its reason before submitting; nothing changes a submitted run; the preparer does not approve; a person without the right does not; a second person approves',
+      !!draft && subEarly === 'open-warnings' && sub === 'ok' && inputLate === 'invalid-state' && own === 'permission-denied' && paidSelf === 'permission-denied' && appr === 'ok',
+      JSON.stringify({ draft: !!draft, subEarly, sub, inputLate, own, paidSelf, appr }));
+    const unlock = await slug(months.unlock(ctxOf(hrA), M, 'A late correction of the month'));
+    record('payroll: an HR month whose payroll is approved is not reopened (ADR-097)', unlock === 'payroll-approved', unlock);
+    /* the payslip: released to its employee, never to a colleague; the why of the insurance line */
+    r1 = await runs.get(ctxOf(approver), run.id);
+    const sA = r1.slips.find((s) => s.name === 'Selftest Worker A')!; const sE = r1.slips.find((s) => s.self === false && s.employeeId === empRec.id)!;
+    const slipA = await runs.slip(ctxOf(approver), sA.id);
+    const why = slipA.result.lines.find((l) => l.code === 'sso-employee')!.why;
+    const mineE = await runs.mine(ctxOf(emp));
+    const peek = await slug(runs.slip(ctxOf(emp), sA.id));
+    const ownSlip = await slug(runs.slip(ctxOf(emp), sE.id));
+    const noRight = await slug(runs.list(ctxOf(emp), le));
+    record('payroll (P-07, UP-03, UP-09): the payslip\'s insurance line explains base 223,255,500 at 7 %; an employee sees their own payslip only, never a colleague\'s nor the runs',
+      why.inputs.base === '223255500' && why.inputs.rate === '0.07' && mineE.items.length === 1 && peek === 'not-found' && ownSlip === 'ok' && noRight === 'permission-denied', JSON.stringify({ base: why.inputs.base, mine: mineE.items.length, peek, ownSlip, noRight }));
+    /* the lists from the approved run */
+    const sso = await runs.ssoList(ctxOf(approver), run.id, 'workers'); const kar = await runs.ssoList(ctxOf(approver), run.id, 'workshop'); const tax = await runs.taxList(ctxOf(approver), run.id);
+    record('payroll (P-08): the social security list has each person with the insurance base and share (DSKWOR00 fields) and the workshop summary; the tax list has each person',
+      sso.includes('DSW_ID1') && sso.includes('11111111') && sso.includes('223255500') && sso.includes('15627885') && kar.includes('1234567890') && tax.split('\r\n').filter(Boolean).length === 4, sso.split('\r\n').slice(0, 2).join(' | ').slice(0, 240));
+    /* the voucher by posting roles */
+    const post = await slug(runs.step(ctxOf(approver), run.id, 'post'));
+    const posted = await runs.get(ctxOf(approver), run.id);
+    const v = posted.run.voucherId ? await fin.voucher(ctxOf(acc), posted.run.voucherId) as { lines: { account: string; debit: string; credit: string }[] } : null;
+    const sum = (side: 'debit' | 'credit', acct?: string) => (v?.lines ?? []).filter((l) => !acct || l.account === acct).reduce((a, l) => a + Number(l[side]), 0);
+    const nets = 240878715 + 120439357 + Number(r1.slips.find((s) => s.employeeId === empRec.id)!.net);
+    record('payroll (P-09): the voucher balances; what is owed to the people is the sum of the net pays on 211102; wage on 611001, employer insurance on 611017',
+      post === 'ok' && !!v && sum('debit') === sum('credit') && sum('credit', '211102') === nets && sum('debit', '611001') > 0 && sum('debit', '611017') > 0, JSON.stringify({ post, d: sum('debit'), c: sum('credit'), net: sum('credit', '211102'), nets }));
+    /* the New Year bonus run of the year (Esfand): full year for those still employed, pro rata for the one who left */
+    const ei = await runs.calculate(ctxOf(officer), { legalEntityId: le, period: 'P1405-12', kind: 'eidi' });
+    const er = await runs.get(ctxOf(officer), ei.id);
+    for (const c of er.checks) if (c.severity === 'warning' && !c.acceptedBy) await runs.acceptCheck(ctxOf(officer), c.id, 'Reviewed by the payroll officer');
+    await runs.step(ctxOf(officer), ei.id, 'submit'); await runs.step(ctxOf(approver), ei.id, 'approve');
+    const pack = (await decrees.rulesView(ctxOf(officer)));
+    const book = ruleBook({ rules: pack.rules as never });
+    const expJ = eidiIr(book, '2027-03-20', { baseDaily: '5541850', workedDays: 201, yearDays: 365 }).amount;
+    const er2 = await runs.get(ctxOf(approver), ei.id);
+    record('payroll (P-10): the New Year bonus: 60 days of the minimum wage for a full year (332,511,000), pro rata by days for the one who left (201 of 365)',
+      er2.run.state === 'approved' && er2.slips.find((s) => s.name === 'Selftest Worker A')?.gross === '332511000' && er2.slips.find((s) => s.name === 'Selftest Worker J')?.gross === expJ, JSON.stringify(er2.slips.map((s) => [s.name, s.gross])));
+    /* the final settlement of the one who left: severance and leave, the bonus already paid by the bonus run */
+    const sb = { employeeId: w2.id, legalEntityId: le, endDate: '2026-10-07', reason: 'resignation' as const, leaveDays: 5, deductions: [] };
+    const pv = await settle.preview(ctxOf(officer), sb);
+    const st = await settle.create(ctxOf(officer), sb);
+    const selfAppr = await slug(settle.approve(ctxOf(officer), st.id));
+    const okAppr = await slug(settle.approve(ctxOf(approver), st.id));
+    const stPost = await slug(settle.post(ctxOf(approver), st.id));
+    const years = Number(pv.inputs.years);
+    record('payroll (P-10, scenario F): the settlement gives severance 30 days × last base wage × years and the unused leave; the bonus is not paid twice; prepared by one, approved by another, posted',
+      pv.result.lines.some((l) => l.code === 'severance' && Number(l.amount) === Math.round(5541850 * 30 * years)) && pv.result.lines.some((l) => l.code === 'leave-buyout' && l.amount === String(5541850 * 5)) && !pv.result.lines.some((l) => l.code === 'eidi')
+        && selfAppr === 'permission-denied' && okAppr === 'ok' && stPost === 'ok', JSON.stringify({ lines: pv.result.lines.map((l) => [l.code, l.amount]), years, selfAppr, okAppr, stPost }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }
