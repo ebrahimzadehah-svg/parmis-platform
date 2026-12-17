@@ -9,12 +9,13 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { chequeSettles, type ChequeState, DISCOUNT_DEFAULTS, discountIssue, discountLines, DEFAULT_TAX_CODES, aging, allocationIssue, type CertificateInvoice, invoiceTotals, invoiceVoucherLines, postable, type InvoiceKind, type PostingRole, type InvoiceLineIn, type InvoiceTotals, type TaxCode } from '@pax/domain';
+import { chequeSettles, type ChequeState, DISCOUNT_DEFAULTS, discountIssue, discountLines, DEFAULT_TAX_CODES, aging, allocationIssue, type CertificateInvoice, invoiceTotals, invoiceVoucherLines, postable, type InvoiceKind, type PostingRole, type InvoiceLineIn, type InvoiceTotals, type TaxCode, type EdocSubject, idDigits } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
 import { FinanceService, type PostingQualifiers } from './finance.service';
 import { InvoiceHoldRegistry } from './invoice-holds';
+import { IrTaxService } from './ir-tax.service';
 
 type Row = Record<string, any>;
 const json = <T>(v: unknown, d: T): T => { if (v === null || v === undefined) return d; if (typeof v !== 'string') return v as T; try { return JSON.parse(v) as T; } catch { return d; } };
@@ -24,7 +25,7 @@ const denied = (m: string) => new ProblemException(403, 'permission-denied', m);
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const IBAN = /^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/;
 
-export interface PartyInput { code: string; name: string; role: 'customer' | 'supplier' | 'both'; nationalId?: string | null; economicCode?: string | null; siret?: string | null; vatNo?: string | null; iban?: string | null; paymentDays?: number; active?: boolean }
+export interface PartyInput { code: string; name: string; role: 'customer' | 'supplier' | 'both'; nationalId?: string | null; economicCode?: string | null; siret?: string | null; vatNo?: string | null; iban?: string | null; paymentDays?: number; active?: boolean; buyerType?: string | null; postalCode?: string | null; branchCode?: string | null; outsideSystem?: boolean }
 export interface InvoiceInput { kind: InvoiceKind; partyCode: string; partyAccount: string; date: string; dueDate?: string | null; reference?: string | null; description?: string | null; lines: InvoiceLineIn[]; deductions: string[] }
 
 @Injectable()
@@ -33,6 +34,7 @@ export class InvoiceService {
     @Inject(FinanceService) private readonly finance: FinanceService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(InvoiceHoldRegistry) private readonly holds: InvoiceHoldRegistry,
+    @Inject(IrTaxService) private readonly tax: IrTaxService,
   ) {}
 
   private async rights(ctx: RequestContext, le: string, need: 'read' | 'write' | 'issue') {
@@ -83,18 +85,21 @@ export class InvoiceService {
   async parties(ctx: RequestContext, le: string) {
     const r = await this.rights(ctx, le, 'read');
     const rows = await r.db.selectFrom('fin_parties').selectAll().where('legal_entity_id', '=', toBin(le)).orderBy('code').execute();
-    return { can: { write: r.invWrite, approve: r.invIssue }, me: r.me, items: rows.map((p: Row) => ({ code: p.code, name: p.name, role: p.role, nationalId: p.national_id ?? null, economicCode: p.economic_code ?? null, siret: p.siret ?? null, vatNo: p.vat_no ?? null, iban: p.iban ?? null, pendingIban: p.pending_iban ?? null, pendingBy: p.pending_by ? fromBin(p.pending_by) : null, paymentDays: Number(p.payment_days), active: !!p.active, version: Number(p.version) })) };
+    return { can: { write: r.invWrite, approve: r.invIssue }, me: r.me, items: rows.map((p: Row) => ({ code: p.code, name: p.name, role: p.role, nationalId: p.national_id ?? null, economicCode: p.economic_code ?? null, siret: p.siret ?? null, vatNo: p.vat_no ?? null, iban: p.iban ?? null, pendingIban: p.pending_iban ?? null, pendingBy: p.pending_by ? fromBin(p.pending_by) : null, paymentDays: Number(p.payment_days), active: !!p.active, buyerType: p.buyer_type ?? null, postalCode: p.postal_code ?? null, branchCode: p.branch_code ?? null, outsideSystem: !!p.outside_system, version: Number(p.version) })) };
   }
   async saveParty(ctx: RequestContext, le: string, b: PartyInput): Promise<{ pendingBankChange: boolean }> {
     const r = await this.rights(ctx, le, 'write');
     const iban = b.iban ? b.iban.replace(/\s+/g, '').toUpperCase() : null;
     if (iban && !IBAN.test(iban)) throw new ProblemException(400, 'validation', 'An IBAN (country, check digits, account)', {}, [{ path: 'iban', message: 'format' }]);
+    if (b.postalCode && !/^\d{10}$/.test(idDigits(b.postalCode))) throw new ProblemException(400, 'validation', 'A postal code of ten digits', {}, [{ path: 'postalCode', message: 'postal-code' }]);
     const cur = await r.db.selectFrom('fin_parties').selectAll().where('legal_entity_id', '=', toBin(le)).where('code', '=', b.code).executeTakeFirst();
     /* D-80: a new or changed bank account of an existing party waits for a second person; a new party starts with its own */
     const bankChange = !!cur && (cur.iban ?? null) !== iban;
     await r.db.transaction().execute(async (trx) => {
       await this.finance.saveDetailIn(trx, le, r.me, b.code, b.name, 'party', b.nationalId ?? null);
-      const v = { name: b.name, role: b.role, national_id: b.nationalId ?? null, economic_code: b.economicCode ?? null, siret: b.siret ?? null, vat_no: b.vatNo ?? null, payment_days: b.paymentDays ?? 30, active: b.active ?? true };
+      /* F-12: the tax system's party data; Persian digits are kept as Latin ones (the check digits are tested at issue) */
+      const digits = (x: string | null | undefined) => (x ? idDigits(x) || null : null);
+      const v = { name: b.name, role: b.role, national_id: digits(b.nationalId) ?? (b.nationalId ?? null), economic_code: digits(b.economicCode) ?? (b.economicCode ?? null), siret: b.siret ?? null, vat_no: b.vatNo ?? null, payment_days: b.paymentDays ?? 30, active: b.active ?? true, buyer_type: b.buyerType ?? null, postal_code: digits(b.postalCode), branch_code: b.branchCode ?? null, outside_system: b.outsideSystem ?? false };
       if (cur) await trx.updateTable('fin_parties').set((eb) => ({ ...v, ...(bankChange ? { pending_iban: iban ?? '', pending_by: toBin(r.me), pending_at: now() } : {}), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', cur.id).execute();
       else await trx.insertInto('fin_parties').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), code: b.code, ...v, iban, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       await this.audit.record(trx, ctx, { action: cur ? 'finance.party.changed' : 'finance.party.added', objectModule: 'finance', objectType: 'party', objectId: le, changes: { code: b.code, name: b.name, bankChange: bankChange ? { from: cur?.iban ?? null, to: iban, pending: true } : null } });
@@ -119,7 +124,10 @@ export class InvoiceService {
     if (!party?.active) throw new ProblemException(400, 'validation', 'An active party', {}, [{ path: 'partyCode', message: 'unknown' }]);
     if (b.kind === 'sales' && party.role === 'supplier') throw new ProblemException(400, 'validation', 'A customer', {}, [{ path: 'partyCode', message: 'role' }]);
     if (b.kind === 'purchase' && party.role === 'customer') throw new ProblemException(400, 'validation', 'A supplier', {}, [{ path: 'partyCode', message: 'role' }]);
-    const { totals, issues } = invoiceTotals(b.lines, b.deductions, await this.codeList(db, le), decimals);
+    /* F-12: the rate of the invoice date (no rate for the date: refused) */
+    const at = await this.tax.codesAt(db, le, await this.codeList(db, le), b.date);
+    if (at.missing.length) throw new ProblemException(400, 'invoice-invalid', 'No rate covers the date of the invoice', {}, [{ path: 'date', message: 'no-rate-for-date' }]);
+    const { totals, issues } = invoiceTotals(b.lines, b.deductions, at.codes, decimals);
     if (issues.length) throw new ProblemException(400, 'invoice-invalid', 'Some lines are not valid', {}, issues.map((i) => ({ path: i.path, message: i.issue })));
     return { totals, party };
   }
@@ -159,8 +167,22 @@ export class InvoiceService {
     if (Number(inv.version) !== expectedVersion) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
     return r.db.transaction().execute(async (trx) => this.issueIn(trx, ctx, r.me, le, inv));
   }
-  private async issueIn(trx: Kysely<any>, ctx: RequestContext, me: string, le: string, inv: Row): Promise<{ number: number; voucherId: string }> {
+  private async issueIn(trx: Kysely<any>, ctx: RequestContext, me: string, le: string, inv0: Row, credit?: { originalId: Buffer; plan: { subject: EdocSubject | null; withdraw: boolean } | null; reason: string }): Promise<{ number: number; voucherId: string }> {
+    let inv = inv0;
     const date = day(inv.date)!;
+    /* F-12: a sales invoice is complete for the tax system before it is issued, and its totals take the rate of its date
+       as it stands now (a rate added since the draft counts) */
+    if (!inv.credit) {
+      await this.tax.beforeIssue(trx, le, inv);
+      if (await this.tax.enabledFor(trx, le)) {
+        const at = await this.tax.codesAt(trx, le, await this.codeList(trx, le), date);
+        if (at.missing.length) throw new ProblemException(400, 'invoice-invalid', 'No rate covers the date of the invoice', {}, [{ path: 'date', message: 'no-rate-for-date' }]);
+        const re = invoiceTotals(json<InvoiceLineIn[]>(inv.lines, []), json<string[]>(inv.deductions, []), at.codes, (await this.finance.bookOf(trx, le)).decimals);
+        if (re.issues.length) throw new ProblemException(400, 'invoice-invalid', 'Some lines are not valid', {}, re.issues.map((i) => ({ path: i.path, message: i.issue })));
+        await trx.updateTable('fin_invoices').set({ totals: JSON.stringify(re.totals), payable: re.totals.payable }).where('id', '=', inv.id).execute();
+        inv = { ...inv, totals: JSON.stringify(re.totals), payable: re.totals.payable };
+      }
+    }
     const fy = await trx.selectFrom('fin_fiscal_years').select(['id']).where('legal_entity_id', '=', toBin(le)).where('starts_on', '<=', date).where('ends_on', '>=', date).executeTakeFirst();
     if (!fy) throw new ProblemException(400, 'no-fiscal-year', 'No fiscal year covers this date', {}, [{ path: 'date', message: 'year' }]);
     const number = await this.nextNumber(trx, le, me, fy.id, `${inv.kind}${inv.credit ? '-credit' : ''}`);
@@ -171,6 +193,8 @@ export class InvoiceService {
     const voucherId = await this.finance.systemVoucher(trx, ctx, le, me, { date, description: `${label} · ${inv.description ?? inv.party_code}`.slice(0, 1000), reference: inv.reference ?? label, lines: vlines, sourceType: inv.credit ? 'credit-note' : 'invoice', sourceKey: fromBin(inv.id) });
     await trx.updateTable('fin_invoices').set((eb) => ({ state: 'issued', number, fiscal_year_id: fy.id, voucher_id: toBin(voucherId), issued_by: toBin(me), issued_at: now(), updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', inv.id).execute();
     await this.audit.record(trx, ctx, { action: inv.credit ? 'finance.credit-note.issued' : 'finance.invoice.issued', objectModule: 'finance', objectType: 'invoice', objectId: fromBin(inv.id), changes: { label, payable: String(inv.payable), voucher: voucherId } });
+    /* F-12: the invoice's record in the e-document gateway, or the record of its chain for a credit note */
+    await this.tax.afterIssue(trx, ctx, me, le, inv.id, credit ? { originalId: credit.originalId, subject: credit.plan?.subject ?? null, withdraw: credit.plan?.withdraw ?? false, reason: credit.reason } : undefined);
     return { number, voucherId };
   }
 
@@ -219,6 +243,9 @@ export class InvoiceService {
       reference: e.reference?.slice(0, 120) ?? null, description: e.description?.slice(0, 500) ?? null, lines: JSON.stringify(v.lines), deductions: JSON.stringify([]), totals: JSON.stringify(v.totals), payable: v.payable, voucher_id: toBin(e.voucherId), issued_by: toBin(me), issued_at: now(),
       source_module: e.source.module, source_type: e.source.type, source_key: e.source.key, created_by: toBin(me), updated_by: toBin(me) }).execute();
     await this.audit.record(trx, ctx, { action: v.credit ? 'finance.credit-note.issued' : 'finance.invoice.issued', objectModule: 'finance', objectType: 'invoice', objectId: id, changes: { label, payable: v.payable, voucher: e.voucherId, source: `${e.source.module}:${e.source.type}:${e.source.key}` } });
+    /* F-12 T-12: a contract certificate's invoice gets its record (contracting pattern); what is missing for the tax system
+       is listed on the record to fix before export, never a reason to refuse the certificate */
+    if (!v.credit) await this.tax.afterIssue(trx, ctx, me, le, toBin(id));
     return { id, label };
   }
   /* the invoices made from a module's documents, by source key (a module shows its document's invoice) */
@@ -250,7 +277,7 @@ export class InvoiceService {
   }
 
   /* a credit note of an issued invoice: some or all of its lines (quantities at most the invoice's), issued at once */
-  async creditNote(ctx: RequestContext, id: string, b: { date: string; lines: { index: number; quantity: string }[]; reason: string }): Promise<{ id: string; number: number; voucherId: string }> {
+  async creditNote(ctx: RequestContext, id: string, b: { date: string; lines: { index: number; quantity: string }[]; reason: string; subject?: 'correction' | 'return' | null }): Promise<{ id: string; number: number; voucherId: string }> {
     const { inv, le } = await this.row(ctx, id);
     const r = await this.rights(ctx, le, 'issue');
     if (inv.state !== 'issued' || inv.credit) throw new ProblemException(409, 'invalid-state', 'A credit note corrects an issued invoice');
@@ -266,13 +293,17 @@ export class InvoiceService {
       if (!s || new Decimal(l.quantity).lte(0) || new Decimal(l.quantity).plus(already[l.index]!).gt(s.quantity)) throw new ProblemException(400, 'validation', 'At most the quantity of the invoice not yet credited', {}, [{ path: `lines.${l.index}`, message: 'quantity' }]);
       lines.push({ ...s, quantity: l.quantity, from: l.index });
     }
-    const { totals, issues } = invoiceTotals(lines, json<string[]>(inv.deductions, []), await this.codeList(r.db, le), r.book.decimals);
+    /* a credit note takes the rates of its invoice's date (F-12), and says what it does to the invoice's record */
+    const at = await this.tax.codesAt(r.db, le, await this.codeList(r.db, le), day(inv.date)!);
+    const { totals, issues } = invoiceTotals(lines, json<string[]>(inv.deductions, []), at.codes, r.book.decimals);
     if (issues.length) throw new ProblemException(400, 'invoice-invalid', 'Some lines are not valid', {}, issues.map((i) => ({ path: i.path, message: i.issue })));
+    const full = src.every((s0, i) => new Decimal(already[i]!).plus(lines.filter((l) => l.from === i).reduce((a, l) => a.plus(l.quantity), new Decimal(0))).gte(s0.quantity));
+    const plan = await this.tax.creditPlan(r.db, le, inv, full, b.subject ?? null);
     const cid = uuidv7();
     const res = await r.db.transaction().execute(async (trx) => {
       await trx.insertInto('fin_invoices').values({ id: toBin(cid), legal_entity_id: toBin(le), kind: inv.kind, credit: true, credit_of: inv.id, state: 'draft', party_code: inv.party_code, party_account: inv.party_account, date: b.date, due_date: b.date, reference: inv.number ? `${inv.kind === 'sales' ? 'S' : 'P'}-${inv.number}` : null, description: b.reason.slice(0, 500), lines: JSON.stringify(lines), deductions: JSON.stringify(json<string[]>(inv.deductions, [])), totals: JSON.stringify(totals), payable: totals.payable, created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
       const row = await trx.selectFrom('fin_invoices').selectAll().where('id', '=', toBin(cid)).executeTakeFirst();
-      return this.issueIn(trx, ctx, r.me, le, row!);
+      return this.issueIn(trx, ctx, r.me, le, row!, { originalId: inv.id, plan, reason: b.reason });
     });
     return { id: cid, ...res };
   }

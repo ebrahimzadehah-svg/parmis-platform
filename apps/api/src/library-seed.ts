@@ -98,3 +98,4 @@ export const LIBRARY_PROCEDURES_SEED: readonly SeedItem[] = (['essentials', 'pro
   meta: meta({ languages: ['fa', 'en', 'fr'], dependencies: { modules: ['hse-quality'], items: [] } }),
   payload: { procKey: `hse-quality.incident.${k}`, graph: hseIncidentProcedure(k) },
 }));
+

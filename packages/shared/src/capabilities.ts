@@ -82,6 +82,8 @@ const core: [ModuleId, L3, DevStatus, string[]?][] = [
   ['forms', n('Forms engine', 'Moteur de formulaires', 'موتور فرم'), 'in-development', ['form-definition', 'form-submission']],
   ['staff', n('Staff services: personal requests, line managers, leave register', 'Services au personnel : demandes, responsables, registre des congés', 'خدمات کارکنان: درخواست شخصی، مدیر مستقیم، دفتر مرخصی'), 'in-development', ['leave-entry']],
   ['numbering', n('Numbering', 'Numérotation', 'شماره‌گذاری'), 'functional-preview', ['number-series', 'issued-number']],
+  /* ADR-088, ADR-098: the gateway of statutory e-documents (Iran's tax system; later France's platforms) */
+  ['edoc', n('Statutory e-documents gateway (manual export; direct connections off)', 'Passerelle des documents électroniques légaux (export manuel ; connexions directes désactivées)', 'دروازه‌ی اسناد الکترونیکی قانونی (خروجی دستی؛ اتصال مستقیم خاموش)'), 'functional-preview', ['e-document', 'e-document-batch']],
   ['notification', n('Notifications and e-mail', 'Notifications et e-mail', 'اعلان و ایمیل'), 'functional-preview', ['notification']],
   ['audit', n('Audit trail', "Piste d'audit", 'ردپای عملیات'), 'functional-preview', ['audit-event']],
   ['jobs', n('Background jobs and events', 'Tâches et événements', 'کارهای پس‌زمینه و رویدادها'), 'functional-preview'],

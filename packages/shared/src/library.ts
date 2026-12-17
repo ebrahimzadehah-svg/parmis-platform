@@ -26,7 +26,8 @@ export const LIBRARY_CATEGORIES = [
      adopted or copied into a company; its rows are kept with the version (plat_ref_rows) */
   { key: 'reference-data', module: 'engineering', payload: 'refdata@1', status: 'available' },
   /* ADR-097: a country's legal numbers (payroll: minimum wage, allowances, insurance rates and ceiling, tax brackets), each
-     dated, with its official source, confidence and status; read directly by the module that runs it, never copied */
+     dated, with its official source, confidence and status; read directly by the module that runs it, never copied.
+     ADR-098 (F-12): the Iranian tax pack legal.ir.tax is a second item of the same category (domain 'tax'), read by finance */
   { key: 'legal-rules', module: 'hr', payload: 'legal-rules@1', status: 'available' },
 ] as const satisfies readonly LibraryCategoryDef[];
 export type LibraryCategory = (typeof LIBRARY_CATEGORIES)[number]['key'];
@@ -71,15 +72,19 @@ export const LIBRARY_PAYLOADS = {
      of the old row; a row whose official text was not found is a draft (LEGAL-REGISTER-1405) */
   'legal-rules@1': z.strictObject({
     country: z.string().regex(/^[A-Z]{2}$/),
-    domain: z.enum(['payroll']),
+    domain: z.enum(['payroll', 'tax']),
     rules: z.array(z.strictObject({
       key: z.string().regex(/^[a-z]{2}\.[a-z0-9-]{2,60}$/),
-      lr: z.string().regex(/^LR-[A-Z]{2,4}-\d{2}$/).nullable(),
-      value: z.string().regex(/^-?\d+(\.\d+)?(\/\d+)?$/).optional(),
+      /* ADR-098: a suffix names the rows of one register entry (LR-TAX-13-S2: its extension for a period) */
+      lr: z.string().regex(/^LR-[A-Z]{2,4}-\d{2}(-[A-Z0-9]{1,3})?$/).nullable(),
+      /* a decimal, a fraction, or (ADR-098: a deadline) an ISO date */
+      value: z.string().regex(/^(-?\d+(\.\d+)?(\/\d+)?|\d{4}-\d{2}-\d{2})$/).optional(),
       brackets: z.array(z.strictObject({ from: z.string().regex(/^\d+(\.\d+)?$/), rate: z.string().regex(/^\d+(\.\d+)?(\/\d+)?$/) })).min(1).max(20).optional(),
       unit: z.string().trim().min(1).max(120),
       validFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
       validTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+      /* ADR-098: a row of one tax period only (a circular extending a quarter's deadline), apart from the dated rows */
+      period: z.string().regex(/^\d{4}-Q[1-4]$/).nullable().optional(),
       status: z.enum(['source-read', 'draft']),
       confidence: z.enum(['high', 'medium', 'low']),
       source: z.strictObject({ document: z.string().trim().min(5).max(300), via: z.string().trim().min(2).max(300), url: z.string().url().max(300).nullable().optional() }),
@@ -94,7 +99,8 @@ export const LIBRARY_PAYLOADS = {
       insurable: z.boolean(), taxable: z.boolean(),
       role: z.string().regex(/^payroll-[a-z-]{2,40}$/),
       lr: z.string().regex(/^LR-[A-Z]{2,4}-\d{2}$/).nullable().optional(),
-    })).min(1).max(100),
+    /* ADR-098: a tax pack has no pay elements; the payroll pack's own check still requires its statutory ones */
+    })).max(100),
   }),
 } as const;
 export type LibraryPayloadType = keyof typeof LIBRARY_PAYLOADS;

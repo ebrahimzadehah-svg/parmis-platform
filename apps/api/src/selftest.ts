@@ -190,6 +190,7 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
     await equipmentSelftest(app, mig, selftestEmails, selftestTenants);
     /* work fronts WF-1a (WORK-FRONTS.md, WORK-FRONTS-WF1-UI.md) */
     await workFrontsSelftest(app, mig, selftestEmails, selftestTenants);
+    await irTaxSelftest(app, mig, selftestEmails, selftestTenants);
     /* 18. Correspondence and secretariat (ADR-094, COR-1) */
     await correspondenceSelftest(app, mig, selftestEmails, selftestTenants);
     /* 19. Iranian payroll (ADR-097, F-13) */
@@ -4993,6 +4994,253 @@ async function contractsSelftest(database: Database, mig: Kysely<any>, emails: s
     record('contracts: a subcontractor\'s certificate of 600 books Dr cost 600 / Cr payable 570, insurance deposit 30; then only the 400 difference (380, 20); a correction down to 900 books the difference back (payable 95, deposit 5 debited, cost 100 credited); the rules are fixed once a certificate is approved (F-11a scenario B)',
       lineSet(vb1) === '211001:0:570,211109:0:30,511103:600:0' && lineSet(vb2) === '211001:0:380,211109:0:20,511103:400:0' && lineSet(vb3) === '211001:95:0,211109:5:0,511103:0:100' && rulesLocked === 'invalid-state',
       JSON.stringify({ b1: lineSet(vb1), b2: lineSet(vb2), b3: lineSet(vb3), rulesLocked, asAcc }));
+  } finally {
+    await app.close();
+    for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }
+  }
+}
+
+/* F-12 (ADR-098): Iranian tax and statutory on the real database: scenarios A to I of docs/research/rnd/F-12-iran-tax.md
+   §6.2 with their figures (rates in the scenarios are samples). Q1 1405: records, chain and checks (B, F); Q2: the
+   tax system against the quarterly file (C, AUD-008); Q3: the VAT return and the inbox (D, E); Q4: dated rates (A);
+   the year end (G) and the statutory books (I). Nothing is sent anywhere: receipts come from the stand-in. */
+async function irTaxSelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
+  const keys = ['finance'];
+  const prev = await mig.selectFrom('plat_modules').select(['key', 'availability']).where('key', 'in', keys).execute();
+  for (const k of keys) if (!['beta', 'ga'].includes(String(prev.find((p) => p.key === k)?.availability))) await mig.updateTable('plat_modules').set({ availability: 'beta' }).where('key', '=', k).execute();
+  const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
+  const slug = async (p: Promise<unknown>) => { try { await p; return 'ok'; } catch (e) { return (e as { slug?: string }).slug ?? String((e as Error).message); } };
+  const issuesOf = async (p: Promise<unknown>) => { try { await p; return 'ok'; } catch (e) { return `${(e as { slug?: string }).slug}:${((e as { errors?: { message: string }[] }).errors ?? []).map((x) => x.message).join(',')}`; } };
+  try {
+    const { IdentityService } = await import('./modules/identity/public-api');
+    const { CompanyService } = await import('./modules/company-core/public-api');
+    const { RoleTemplateService } = await import('./modules/company-core/application/role-template.service');
+    const { FinanceService } = await import('./modules/finance/public-api');
+    const { InvoiceService } = await import('./modules/finance/application/invoice.service');
+    const { IrTaxService } = await import('./modules/finance/application/ir-tax.service');
+    const { simulateTaxSystem, taxNumber: tnOf } = await import('@pax/domain');
+    const identity = app.get(IdentityService); const platform = app.get(PlatformService); const company = app.get(CompanyService);
+    const fin = app.get(FinanceService); const iv = app.get(InvoiceService); const tax = app.get(IrTaxService);
+    const stamp = Date.now();
+    const tid = await platform.createTenant({ slug: `selftest-tax-${stamp}`, displayName: 'Selftest tax', kind: 'sandbox', country: 'IR', locale: 'fa', timezone: 'Asia/Tehran', currency: 'IRR', createdVia: 'test' } as never);
+    tenants.push(tid);
+    await platform.subscribe(tid, [{ code: 'internal-all' }], 'active', 'selftest'); await platform.activateTenant(tid, 'selftest');
+    const user = async (label: string) => { const email = `selftest+tax${label}${stamp}@example.invalid`; emails.push(email); return identity.createUser(email, `TAX ${label}`, `${randomToken(18)} long enough`); };
+    const [admin, acc, chief, boss] = [await user('admin'), await user('acc'), await user('chief'), await user('boss')];
+    await company.setupCompany(tid, { name: 'Selftest TAX', country: 'IR', currency: 'IRR', locale: 'fa', timezone: 'Asia/Tehran' }, admin);
+    for (const key of keys) await platform.addOverride(tid, { kind: 'grant', key, expiresAt: null, reason: 'selftest tax' });
+    await app.get(RoleTemplateService).sync(tid);
+    const sys = { ...anonymousContext('selftest-tax'), actor: { kind: 'system' as const, channel: 'system' as const, process: 'selftest' }, tenantId: tid };
+    for (const u of [acc, chief, boss]) await company.activate(tid, u, []);
+    const members = await company.listMembers(sys);
+    const mid = (u: string) => members.find((m) => m.userId === u)!.id;
+    const ctxOf = (u: string) => ({ ...anonymousContext('selftest-tax'), actor: { kind: 'user' as const, userId: u, channel: 'ui' as const }, tenantId: tid });
+    const le = (await company.listLegalEntities(sys))[0]!.id;
+    const grant = (u: string, role: string) => company.assignRole(sys, { membershipId: mid(u), roleKey: role, scope: { type: 'company', id: null } as never, reason: 'selftest' }, admin);
+    await grant(acc, 'accountant'); await grant(chief, 'chief-accountant'); await grant(boss, 'chief-accountant');
+    await fin.setup(ctxOf(chief), le, { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 0, firstYear: 1405, template: 'standard' });
+    await iv.codes(ctxOf(chief), le);
+    const party = (code: string, name: string, role: 'customer' | 'supplier', nationalId: string | null, buyerType: string | null, postalCode: string | null, outsideSystem = false) => iv.saveParty(ctxOf(acc), le, { code, name, role, nationalId, buyerType, postalCode, outsideSystem, paymentDays: 30 });
+    await party('C1', 'Client one', 'customer', '0012345679', 'natural', '1234567890');
+    await party('C2', 'Client bad ID', 'customer', '0012345678', 'natural', '1234567890');
+    await party('C3', 'Walk-in', 'customer', null, 'final-consumer', null);
+    await party('C4', 'Client bad postal', 'customer', '۰۰۱۲۳۴۵۶۷۹', 'natural', '1234567899');
+    await party('V1', 'Supplier one', 'supplier', '14101234563', 'legal', '1234567890');
+    await party('V2', 'Supplier two', 'supplier', '10860249535', 'legal', '1234567890');
+    await party('V3', 'Supplier three', 'supplier', '10101010103', 'legal', '1234567890');
+    const ITEM = '2330000000017';
+    const sale = (partyCode: string, date: string, price: string, o: { item?: string | null; taxes?: string[]; qty?: string } = {}) => iv.create(ctxOf(acc), le, { kind: 'sales', partyCode, partyAccount: '111201', date, deductions: [], lines: [{ description: 'Works', quantity: o.qty ?? '1', unitPrice: price, account: '411003', taxes: o.taxes ?? ['VAT'], itemId: o.item === undefined ? ITEM : o.item }] });
+    const buy = (partyCode: string, date: string, price: string, reference: string | null = null) => iv.create(ctxOf(acc), le, { kind: 'purchase', partyCode, partyAccount: '211001', date, reference, deductions: [], lines: [{ description: 'Materials', quantity: '1', unitPrice: price, account: '511101', taxes: ['VAT'] }] });
+    const issue = async (id: string) => iv.issue(ctxOf(chief), id, (await iv.get(ctxOf(chief), id)).version);
+    const docOf = async (invoiceId: string) => (await tax.documents(ctxOf(acc), le, {})).items.find((d) => d.invoiceId === invoiceId)!;
+
+    /* ---------- F-12 off: invoices as before; the accountant keeps no settings ---------- */
+    const off = await sale('C1', '2026-04-05', '100');
+    await issue(off.id);
+    const noDoc = !(await tax.documents(ctxOf(acc), le, {})).items.some((d) => d.invoiceId === off.id);
+    const accSettings = await slug(tax.saveSettings(ctxOf(acc), le, { enabled: true, companyType: 'private-joint-stock', defaultItemId: null, sellerLegalId: '10101010103', economicCode: null, memoryId: 'A1B2C3', expectedVersion: 0 }));
+    const badSeller = await slug(tax.saveSettings(ctxOf(chief), le, { enabled: true, companyType: null, defaultItemId: null, sellerLegalId: '10101010104', economicCode: null, memoryId: 'A1B2C3', expectedVersion: 0 }));
+    await tax.saveSettings(ctxOf(chief), le, { enabled: true, companyType: 'private-joint-stock', defaultItemId: null, sellerLegalId: '10101010103', economicCode: null, memoryId: 'A1B2C3', expectedVersion: 0 });
+    const ov = await tax.overview(ctxOf(acc), le);
+    record('tax F-12: switched off, an invoice is issued as before with no record; the settings are the chief accountant\'s (not the accountant\'s); a wrong company national ID is refused; the legal rules come from the library (legal.ir.tax) (ADR-098)',
+      noDoc && accSettings === 'permission-denied' && badSeller === 'validation' && ov.enabled && ov.library.found && ov.settings.memoryId === 'A1B2C3', JSON.stringify({ noDoc, accSettings, badSeller, enabled: ov.enabled, library: ov.library }));
+
+    /* ---------- F: checked before issue ---------- */
+    const f1 = await sale('C2', '2026-04-10', '1000');
+    const fBadId = await issuesOf(issue(f1.id));
+    const f2 = await sale('C1', '2026-04-10', '1000', { item: null });
+    const fNoItem = await issuesOf(issue(f2.id));
+    const f3 = await sale('C3', '2026-04-10', '500');
+    await issue(f3.id);
+    const d3 = await docOf(f3.id);
+    const persianPostal = (await iv.parties(ctxOf(acc), le)).items.find((x) => x.code === 'C4')!.nationalId;
+    const badPostalParty = await slug(party('C5', 'Short postal', 'customer', '0012345679', 'natural', '123456789'));
+    record('tax F: a national ID with a wrong check digit and a line without its goods ID are refused before issue (national-id-checksum, item-id); a final consumer without ID gets a type-2 record; Persian digits are kept as the same value; a postal code of 9 digits is refused on the party (scenario F)',
+      fBadId === 'tax-invalid:national-id-checksum' && fNoItem === 'tax-invalid:item-id' && d3?.type === 2 && d3.issues.length === 0 && persianPostal === '0012345679' && badPostalParty === 'validation',
+      JSON.stringify({ fBadId, fNoItem, d3: [d3?.type, d3?.issues], persianPostal, badPostalParty }));
+
+    /* ---------- B: the chain, export and receipts ---------- */
+    const F1 = await sale('C1', '2026-04-15', '1000');
+    await issue(F1.id);
+    const r1 = await docOf(F1.id);
+    const tn1 = r1.taxNumber!;
+    const exp = await tax.exportBatch(ctxOf(acc), le, [r1.id]);
+    const again = await tax.batch(ctxOf(acc), le, exp.batchId);
+    const twice = await slug(tax.exportBatch(ctxOf(acc), le, [r1.id]));
+    const rec = simulateTaxSystem({ taxNumber: tn1, content: r1.content }, 'REF-F1');
+    const rr1 = await tax.receipts(ctxOf(acc), le, [{ taxNumber: tn1, status: rec.status, reference: rec.reference, reason: rec.reason }]);
+    const rr2 = await tax.receipts(ctxOf(acc), le, [{ taxNumber: tn1, status: rec.status, reference: rec.reference, reason: rec.reason }, { taxNumber: 'ZZZZZZ0000000000000000', status: 'accepted', reference: 'X', reason: null }]);
+    const c1 = await iv.creditNote(ctxOf(chief), F1.id, { date: '2026-04-20', lines: [{ index: 0, quantity: '0.2' }], reason: 'Price corrected to 800' });
+    const r1c = await docOf(c1.id);
+    record('tax B: F1 of 1,000 + VAT 100 gets a 22-character tax number from the memory ID; exported once (the same batch read again is the same file, a second export refused), accepted by its receipt, the same receipt again changes nothing, an unknown number is said; corrected to 800: a correction record of −200 and VAT −20 refers to F1\'s tax number (scenario B)',
+      tn1.length === 22 && tn1 === tnOf('A1B2C3', '2026-04-15', parseInt(tn1.slice(11, 21), 16)) && r1.content.totals.vat === '100' && again.fingerprint === exp.fingerprint && again.rows.length === exp.rows.length && twice === 'not-exportable'
+        && rr1.results[0]!.result === 'applied' && rr2.results.map((x) => x.result).join() === 'duplicate,unknown' && (await docOf(F1.id)).state === 'accepted'
+        && r1c?.subject === 'correction' && r1c.refTaxNumber === tn1 && r1c.content.totals.net === '-200' && r1c.content.totals.vat === '-20',
+      JSON.stringify({ tn1, vat: r1.content.totals.vat, fp: [exp.fingerprint, again.fingerprint], twice, rr1: rr1.results, rr2: rr2.results, r1c: r1c ? [r1c.subject, r1c.refTaxNumber, r1c.content.totals] : null }));
+    const F2 = await sale('C1', '2026-04-16', '1000');
+    await issue(F2.id);
+    const c2 = await iv.creditNote(ctxOf(chief), F2.id, { date: '2026-04-21', lines: [{ index: 0, quantity: '1' }], reason: 'Cancelled before sending' });
+    const F3 = await sale('C4', '2026-04-17', '1000');
+    await issue(F3.id);
+    const r3 = await docOf(F3.id);
+    await tax.exportBatch(ctxOf(acc), le, [r3.id]);
+    /* the tax system's own register refuses the buyer's postal code (a check the stand-in cannot make: the receipt says it) */
+    await tax.receipts(ctxOf(acc), le, [{ taxNumber: r3.taxNumber, status: 'rejected', reference: null, reason: 'کد پستی خریدار در ثبت سامانه نیست (bpc)' }]);
+    const r3b = await docOf(F3.id);
+    const corrRejected = await slug(iv.creditNote(ctxOf(chief), F3.id, { date: '2026-04-22', lines: [{ index: 0, quantity: '0.5' }], reason: 'Half price' }));
+    await party('C4', 'Client bad postal', 'customer', '0012345679', 'natural', '1234567890');
+    const re3 = await tax.recheck(ctxOf(acc), r3.id);
+    record('tax B: F2 issued but never sent and credited in full: its record is withdrawn, nothing is made for the tax system; F3 refused by the tax system (the buyer\'s postal code), a correction of a refused record is refused; the party corrected, F3 is prepared again (attempt 2, same tax number) (scenario B)',
+      (await docOf(F2.id)).state === 'withdrawn' && !(await tax.documents(ctxOf(acc), le, {})).items.some((d) => d.invoiceId === c2.id)
+        && r3b.state === 'rejected' && r3b.rejectReason?.includes('bpc') === true && corrRejected === 'original-not-accepted' && re3.state === 'ready' && re3.attempt === 2 && (await docOf(F3.id)).taxNumber === r3.taxNumber,
+      JSON.stringify({ f2: (await docOf(F2.id)).state, r3b: [r3b.state, r3b.rejectReason], corrRejected, re3 }));
+
+    /* ---------- C: the tax system against the quarterly file (AUD-008 figures), Q2 1405 ---------- */
+    const A = await sale('C1', '2026-07-01', '100', { taxes: [] }); await issue(A.id);
+    const B = await sale('C4', '2026-07-02', '60', { taxes: [] }); await issue(B.id);
+    const C = await sale('C1', '2026-07-03', '40', { taxes: [] }); await issue(C.id);
+    const [dA, dB] = [await docOf(A.id), await docOf(B.id)];
+    await tax.exportBatch(ctxOf(acc), le, [dA.id, dB.id]);
+    await tax.receipts(ctxOf(acc), le, [{ taxNumber: dA.taxNumber, status: 'accepted', reference: 'REF-A', reason: null }, { taxNumber: dB.taxNumber, status: 'rejected', reference: null, reason: 'buyer data' }]);
+    const noReason = await slug(tax.setScope(ctxOf(acc), C.id, { scope: 'outside', reason: null }));
+    await tax.setScope(ctxOf(acc), C.id, { scope: 'outside', reason: 'Sold outside the tax system (fixture rule)' });
+    const t1 = await tax.filing(ctxOf(acc), le, 'ttms', '1405-Q2') as unknown as { totals: Record<string, string>; total: string; file: { id: string }[]; version: number };
+    await tax.finalize(ctxOf(boss), le, 'ttms', '1405-Q2', t1.version);
+    const vouchersBefore = (await fin.vouchers(ctxOf(chief), le, {} as never) as { items: unknown[] }).items.length;
+    await tax.receipts(ctxOf(acc), le, [{ taxNumber: dB.taxNumber, status: 'accepted', reference: 'REF-B', reason: null }]);
+    await tax.receipts(ctxOf(acc), le, [{ taxNumber: dB.taxNumber, status: 'accepted', reference: 'REF-B', reason: null }]);
+    const vouchersAfter = (await fin.vouchers(ctxOf(chief), le, {} as never) as { items: unknown[] }).items.length;
+    const t2 = await tax.filing(ctxOf(acc), le, 'ttms', '1405-Q2') as unknown as { totals: Record<string, string>; state: string; changedSince: boolean; version: number };
+    await tax.reopen(ctxOf(boss), le, 'ttms', '1405-Q2', 'Late receipt of B', t2.version);
+    const t3 = await tax.filing(ctxOf(acc), le, 'ttms', '1405-Q2') as unknown as { totals: Record<string, string> };
+    record('tax C (AUD-008): 100 registered, 60 refused (unresolved), 40 outside the system (reportable once, its reason required): 200 in all; the final file stays frozen when B is registered late (said changed); reopened: registered 160, reportable 40, unresolved 0; the receipts made no voucher (scenario C)',
+      t1.totals.registered === '100' && t1.totals.unresolved === '60' && t1.totals.reportable === '40' && t1.total === '200' && t1.file.length === 1 && noReason === 'validation'
+        && t2.state === 'final' && t2.totals.registered === '100' && t2.changedSince && t3.totals.registered === '160' && t3.totals.reportable === '40' && t3.totals.unresolved === '0' && vouchersBefore === vouchersAfter,
+      JSON.stringify({ t1: [t1.totals, t1.total], noReason, t2: [t2.state, t2.totals, t2.changedSince], t3: t3.totals, vouchers: [vouchersBefore, vouchersAfter] }));
+
+    /* AUD-008: a receipt carrying another legal entity's tax number is refused for this one (mismatched entity) */
+    const le2 = await company.createLegalEntity(ctxOf(admin), { name: 'Selftest IR two', country: 'IR', currency: 'IRR' }, admin);
+    await fin.setup(ctxOf(chief), le2, { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 0, firstYear: 1405, template: 'standard' });
+    await iv.codes(ctxOf(chief), le2);
+    await tax.saveSettings(ctxOf(chief), le2, { enabled: true, companyType: null, defaultItemId: null, sellerLegalId: '14101234563', economicCode: null, memoryId: 'Z9Y8X7', expectedVersion: 0 });
+    await iv.saveParty(ctxOf(acc), le2, { code: 'C1', name: 'Client one', role: 'customer', nationalId: '0012345679', buyerType: 'natural', postalCode: '1234567890', paymentDays: 30 });
+    const other = await iv.create(ctxOf(acc), le2, { kind: 'sales', partyCode: 'C1', partyAccount: '111201', date: '2026-07-05', deductions: [], lines: [{ description: 'Works', quantity: '1', unitPrice: '10', account: '411003', taxes: [], itemId: ITEM }] });
+    await iv.issue(ctxOf(chief), other.id, (await iv.get(ctxOf(chief), other.id)).version);
+    const otherTn = (await tax.documents(ctxOf(acc), le2, {})).items.find((d) => d.invoiceId === other.id)!.taxNumber;
+    const wrongEntity = await tax.receipts(ctxOf(acc), le, [{ taxNumber: otherTn, status: 'accepted', reference: 'X', reason: null }]);
+    record('tax C (AUD-008): a receipt of another legal entity\'s tax number is refused for this one, and that record stays ready',
+      wrongEntity.results[0]?.result === 'wrong-entity' && (await tax.documents(ctxOf(acc), le2, {})).items.find((d) => d.invoiceId === other.id)!.state === 'ready',
+      JSON.stringify({ wrongEntity: wrongEntity.results, otherTn }));
+
+    /* ---------- D and E: the VAT return and the inbox, Q3 1405 ---------- */
+    const SD = await sale('C1', '2026-10-01', '3000'); await issue(SD.id);
+    const PD1 = await buy('V1', '2026-10-02', '1500'); await issue(PD1.id);
+    const PD2 = await buy('V2', '2026-10-03', '500'); await issue(PD2.id);
+    const PE3 = await buy('V3', '2026-12-25', '100', 'TNE3000000000000000003'); await issue(PE3.id);
+    /* the books: the invoice vouchers checked by the accountant and posted by the other chief accountant */
+    for (const id of [SD.id, PD1.id, PD2.id]) { const vId = (await iv.get(ctxOf(acc), id)).voucherId!; const vv = async () => (await fin.voucher(ctxOf(acc), vId)).version; await fin.step(ctxOf(acc), vId, 'check', null, await vv()); await fin.step(ctxOf(boss), vId, 'post', null, await vv()); }
+    const imp = await tax.importInbox(ctxOf(acc), le, [
+      { taxNumber: 'TND1000000000000000001', sellerId: '۱۴۱۰۱۲۳۴۵۶۳', sellerName: 'Supplier one', date: '2026-10-02', net: '1500', vat: '150', type: 1 },
+      { taxNumber: 'TNE2000000000000000002', sellerId: '99999999999', sellerName: 'Unknown seller', date: '2026-12-24', net: '200', vat: '20', type: 1 },
+      { taxNumber: 'TNE3000000000000000003', sellerId: '10101010103', sellerName: 'Supplier three', date: '2026-12-25', net: '110', vat: '11', type: 1 },
+    ]);
+    const impAgain = await tax.importInbox(ctxOf(acc), le, [{ taxNumber: 'TND1000000000000000001', sellerId: '14101234563', sellerName: 'Supplier one', date: '2026-10-02', net: '1500', vat: '150', type: 1 }]);
+    const ib = await tax.inbox(ctxOf(acc), le);
+    const m = (tn: string) => ib.items.find((x) => x.taxNumber === tn)!;
+    const accDecide = await slug(tax.decide(ctxOf(acc), le, 'TND1000000000000000001', { decision: 'accept', reason: null, expectedVersion: m('TND1000000000000000001').version }));
+    const exact = await tax.acceptExact(ctxOf(boss), le);
+    const rejNoReason = await slug(tax.decide(ctxOf(boss), le, 'TNE3000000000000000003', { decision: 'reject', reason: null, expectedVersion: m('TNE3000000000000000003').version }));
+    await tax.decide(ctxOf(boss), le, 'TNE3000000000000000003', { decision: 'reject', reason: 'Amount 10 more than our invoice', expectedVersion: m('TNE3000000000000000003').version });
+    const draft = await slug(iv.create(ctxOf(acc), le, { kind: 'purchase', partyCode: 'V2', partyAccount: '211001', date: '2026-12-24', reference: 'TNE2000000000000000002', deductions: [], lines: [{ description: 'x', quantity: '1', unitPrice: '200', account: '511101', taxes: ['VAT'] }] }));
+    const ib2 = await tax.inbox(ctxOf(acc), le);
+    record('tax E: the inbox list pairs one invoice exactly (accept), one not in the books (draft purchase invoice), one 10 more (refuse: amount) by its tax number; importing it again adds nothing; the accountant does not decide; "accept all exact pairs" accepts only the one; refusing needs a reason; the reply deadline is shown (scenario E)',
+      imp.added === 3 && impAgain.added === 0 && m('TND1000000000000000001').suggestion === 'accept' && m('TND1000000000000000001').invoice?.id === PD1.id && m('TNE2000000000000000002').suggestion === 'create-draft' && m('TNE3000000000000000003').suggestion === 'reject-amount' && m('TNE3000000000000000003').invoice?.id === PE3.id
+        && accDecide === 'permission-denied' && exact.accepted === 1 && rejNoReason === 'validation' && ib2.items.find((x) => x.taxNumber === 'TNE3000000000000000003')!.decision === 'reject' && !!m('TND1000000000000000001').replyDue && draft === 'ok',
+      JSON.stringify({ imp, impAgain, s: ib.items.map((x) => [x.taxNumber.slice(0, 4), x.suggestion, x.invoice?.label ?? null]), accDecide, exact, rejNoReason }));
+    const vd0 = await tax.filing(ctxOf(acc), le, 'vat', '1405-Q3') as unknown as { values: Record<string, string>; version: number };
+    const adjNoReason = await slug(tax.adjustVat(ctxOf(acc), le, '1405-Q3', { line: 'carried', value: '20', reason: 'x', expectedVersion: vd0.version }));
+    await tax.adjustVat(ctxOf(acc), le, '1405-Q3', { line: 'carried', value: '20', reason: 'Credit carried from Q2 per our tax file', expectedVersion: vd0.version });
+    const vd = await tax.filing(ctxOf(acc), le, 'vat', '1405-Q3') as unknown as { values: Record<string, string>; difference: { input: { ledger: string; gap: string; waiting: { label: string; party: string }[] } }; version: number };
+    const accFinal = await slug(tax.finalize(ctxOf(acc), le, 'vat', '1405-Q3', vd.version));
+    await tax.finalize(ctxOf(boss), le, 'vat', '1405-Q3', vd.version);
+    const vq4 = await tax.filing(ctxOf(acc), le, 'vat', '1405-Q4') as unknown as { carriedFrom: { final: boolean }; values: Record<string, string> };
+    record('tax D: the Q3 return: output VAT 300, deductible input 150 (the inbox-accepted invoice only), carried 20 (adjusted with its reason): payable 130; the input account holds 200: 50 not yet deductible, with the invoice and its supplier V2; final by the chief accountant who made no adjustment (not the accountant); Q4 carries from a final Q3 (scenario D)',
+      vd.values['output-vat'] === '300' && vd.values['input-deductible'] === '150' && vd.values.carried === '20' && vd.values.payable === '130' && vd.difference.input.ledger === '200' && vd.difference.input.gap === '50' && vd.difference.input.waiting.length === 1 && vd.difference.input.waiting[0]!.party === 'V2'
+        && adjNoReason !== 'ok' && accFinal === 'permission-denied' && vq4.carriedFrom.final && vq4.values.carried === '0',
+      JSON.stringify({ values: vd.values, diff: vd.difference.input, adjNoReason, accFinal, q4: vq4.carriedFrom }));
+
+    /* ---------- A: the dated rate, Q4 1405 (12 % is a sample, not the law) ---------- */
+    const A1 = await sale('C1', '2027-01-11', '1000'); await issue(A1.id);
+    const accRate = await slug(tax.saveRate(ctxOf(acc), le, { code: 'VAT', rate: '12', validFrom: '2027-01-10', reason: 'Sample rate (scenario A)' }));
+    await tax.saveRate(ctxOf(chief), le, { code: 'VAT', rate: '12', validFrom: '2027-01-10', reason: 'Sample rate (scenario A)' });
+    const a1 = await iv.get(ctxOf(acc), A1.id);
+    const A2 = await iv.create(ctxOf(acc), le, { kind: 'sales', partyCode: 'C1', partyAccount: '111201', date: '2027-01-11', deductions: [], lines: [{ description: 'Works', quantity: '1', unitPrice: '1000', discount: '100', account: '411003', taxes: ['VAT'], itemId: ITEM }, { description: 'Exempt', quantity: '1', unitPrice: '500', account: '411003', taxes: [], exempt: 'exempt', itemId: ITEM }] });
+    const A0 = await iv.create(ctxOf(acc), le, { kind: 'sales', partyCode: 'C1', partyAccount: '111201', date: '2027-01-09', deductions: [], lines: [{ description: 'Works', quantity: '1', unitPrice: '1000', discount: '100', account: '411003', taxes: ['VAT'], itemId: ITEM }, { description: 'Exempt', quantity: '1', unitPrice: '500', account: '411003', taxes: [], exempt: 'exempt', itemId: ITEM }] });
+    const [a2, a0] = [await iv.get(ctxOf(acc), A2.id), await iv.get(ctxOf(acc), A0.id)];
+    const noRate = await issuesOf(iv.create(ctxOf(acc), le, { kind: 'sales', partyCode: 'C1', partyAccount: '111201', date: '2024-01-01', deductions: [], lines: [{ description: 'x', quantity: '1', unitPrice: '1', account: '411003', taxes: ['VAT'], itemId: ITEM }] }));
+    const tt = (x: { totals: { taxes: { amount: string }[]; gross: string } }) => [x.totals.taxes[0]?.amount, x.totals.gross];
+    record('tax A: a line of 1,000 with a discount of 100 and an exempt line of 500: on 2027-01-09 (library 10 %) VAT 90, total 1,490; on 2027-01-11 (the company\'s sample 12 % from 2027-01-10) VAT 108, total 1,508; the invoice issued before the new rate keeps its VAT 100; a date no rate covers is refused (no-rate-for-date); the accountant adds no rate (scenario A)',
+      JSON.stringify(tt(a0)) === JSON.stringify(['90', '1490']) && JSON.stringify(tt(a2)) === JSON.stringify(['108', '1508']) && a1.totals.taxes[0]?.amount === '100' && noRate === 'invoice-invalid:no-rate-for-date' && accRate === 'permission-denied',
+      JSON.stringify({ a0: tt(a0), a2: tt(a2), a1: a1.totals.taxes, noRate, accRate }));
+
+    /* ---------- I: the statutory journal and the electronic books, Mehr 1405 ---------- */
+    const j = await tax.journal(ctxOf(acc), le, { from: '2026-09-23', to: '2026-10-22', perPage: 2 });
+    const trial = await fin.trial(ctxOf(acc), le, { from: '2026-09-23', to: '2026-10-22', level: 3 } as never) as unknown as { rows: { debit: string; credit: string }[] };
+    const tDebit = (trial.rows ?? []).reduce((a, r) => a + Number(r.debit), 0);
+    const e1 = await tax.ebooks(ctxOf(acc), le, { from: '2026-09-23', to: '2026-10-22' });
+    const e2 = await tax.ebooks(ctxOf(acc), le, { from: '2026-09-23', to: '2026-10-22' });
+    const y1405 = (await fin.years(ctxOf(chief), le)).items.find((x) => x.year === 1405)!;
+    const bk1 = await tax.books(ctxOf(acc), le);
+    await tax.seal(ctxOf(acc), le, y1405.id, { code: 'SEAL-1405-0001', sealedOn: '2026-03-25', note: null });
+    const e3 = await tax.ebooks(ctxOf(acc), le, { from: '2026-09-23', to: '2026-10-22' });
+    record('tax I: the journal of Mehr in pages of two rows: each page brings the total of the page before and the last carried total equals the month\'s debit turnover of the trial balance; two exports give the same fingerprint; without the seal tracking code the export says so, with it not (scenario I)',
+      j.pages.length >= 2 && j.pages[1]!.brought.debit === j.pages[0]!.carried.debit && Number(j.total.debit) === tDebit && Number(j.total.debit) > 0 && e1.fingerprint === e2.fingerprint && e1.sealMissing && !e3.sealMissing && bk1.exports.length >= 2 && bk1.exports.every((x) => !x.stale),
+      JSON.stringify({ pages: j.pages.map((p) => [p.no, p.brought.debit, p.carried.debit]), total: j.total, tDebit, fp: [e1.fingerprint.slice(0, 8), e2.fingerprint.slice(0, 8)], seal: [e1.sealMissing, e3.sealMissing], stale: bk1.exports.map((x) => x.stale) }));
+
+    /* ---------- G: the year end: capital 5,000 and a reserve of 450 posted; the year's posted result 3,000 − 1,500 − 500 = 1,000 ---------- */
+    const VL = (account: string, debit: string, credit: string) => ({ account, details: [], debit, credit });
+    for (const lines of [[VL('111001', '5000', '0'), VL('311001', '0', '5000')], [VL('311301', '450', '0'), VL('311101', '0', '450')]]) {
+      const v = await fin.createVoucher(ctxOf(acc), le, { date: '2026-04-01', description: 'Selftest equity', lines } as never);
+      const vv = async () => (await fin.voucher(ctxOf(acc), v.id)).version;
+      await fin.step(ctxOf(acc), v.id, 'check', null, await vv()); await fin.step(ctxOf(boss), v.id, 'post', null, await vv());
+    }
+    const ye = await tax.yearEnd(ctxOf(acc), le, y1405.id);
+    const prop = await tax.propose(ctxOf(acc), le, y1405.id, { kind: 'reserve', debit: '311401', credit: '311101' });
+    const propAgain = await slug(tax.propose(ctxOf(acc), le, y1405.id, { kind: 'reserve', debit: '311401', credit: '311101' }));
+    const pv = await fin.voucher(ctxOf(acc), prop.voucherId);
+    record('tax G: profit 1,000, capital 5,000, reserve 450: one twentieth = 50 within the cap of 500 → 50, with its library sources; proposed once as a draft voucher (Dr 311401 / Cr 311101 50) before the closing, a second proposal refused (scenario G)',
+      ye.netProfit === '1000' && ye.capital === '5000' && ye.reserveBefore === '450' && ye.reserve?.amount === '50' && ye.reserve.rule === 'fraction' && ye.reserve.sources.join() === 'LR-TAX-08,LR-TAX-08-C'
+        && pv.state === 'draft' && pv.lines.some((l) => l.account === '311101' && Number(l.credit) === 50) && propAgain === 'proposed',
+      JSON.stringify({ netProfit: ye.netProfit, capital: ye.capital, before: ye.reserveBefore, reserve: ye.reserve, tax: ye.tax, pv: pv.lines.map((l) => [l.account, l.debit, l.credit]), propAgain }));
+
+    /* ---------- the calendar and the other country ---------- */
+    const cal = await tax.calendar(ctxOf(acc), le);
+    const leFr = await company.createLegalEntity(ctxOf(admin), { name: 'Selftest FR', country: 'FR', currency: 'EUR' }, admin);
+    await fin.setup(ctxOf(chief), leFr, { standard: 'fr', calendar: 'gregorian', currency: 'EUR', decimals: 2, firstYear: 2026, template: 'standard' });
+    const frSeen = await slug(tax.overview(ctxOf(chief), leFr));
+    record('tax calendar: the quarter deadlines come from the library with their rule (spring 1405 extended to 1405/05/25 for the file); a French legal entity has no Iranian tax pages (ADR-079, UT-12)',
+      cal.items.some((x) => x.kind === 'ttms' && x.period === '1405-Q2' && x.rule === 'LR-TAX-13-S2' && x.due === '2026-11-15') && cal.items.some((x) => x.kind === 'vat-return' && x.rule === 'LR-TAX-10') && frSeen === 'not-applicable',
+      JSON.stringify({ items: cal.items.map((x) => [x.kind, x.period, x.due, x.rule]), frSeen }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

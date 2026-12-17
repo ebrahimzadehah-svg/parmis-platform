@@ -152,7 +152,7 @@ export function PageHero({ title, sub, icon, kicker, children, tone = 'accent', 
           <h1 className="text-balance break-words text-2xl font-bold leading-tight tracking-[-0.02em] text-fg [overflow-wrap:anywhere]">{title}</h1>
           {sub && <div className="mt-1 text-sm text-fg-2">{sub}</div>}
         </div>
-        {children && <div className="flex shrink-0 flex-wrap items-center gap-2">{children}</div>}
+        {children && <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">{children}</div>}
       </div>
     </header>
   );

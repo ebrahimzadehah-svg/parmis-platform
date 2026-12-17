@@ -7,6 +7,7 @@ import { identityModule } from './modules/identity';
 import { jobsModule } from './modules/jobs';
 import { notificationModule } from './modules/notification';
 import { numberingModule } from './modules/numbering';
+import { edocModule } from './modules/edoc';
 import { documentsModule } from './modules/documents';
 import { siteModule } from './modules/site';
 import { hseQualityModule } from './modules/hse-quality';
@@ -26,4 +27,4 @@ import { inventoryModule } from './modules/inventory';
 import { procurementModule } from './modules/procurement';
 import { equipmentModule } from './modules/equipment';
 
-export const MODULES: readonly PaxModule[] = [platformModule, auditModule, identityModule, companyCoreModule, jobsModule, numberingModule, notificationModule, documentsModule, workflowModule, libraryModule, formsModule, staffModule, aiModule, projectControlsModule, siteModule, hseQualityModule, qualityModule, financeModule, hrModule, engineeringModule, contractsModule, inventoryModule, procurementModule, correspondenceModule, equipmentModule];
+export const MODULES: readonly PaxModule[] = [platformModule, auditModule, identityModule, companyCoreModule, jobsModule, numberingModule, edocModule, notificationModule, documentsModule, workflowModule, libraryModule, formsModule, staffModule, aiModule, projectControlsModule, siteModule, hseQualityModule, qualityModule, financeModule, hrModule, engineeringModule, contractsModule, inventoryModule, procurementModule, correspondenceModule, equipmentModule];

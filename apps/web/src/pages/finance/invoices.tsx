@@ -6,17 +6,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Building2, FilePlus2, Hourglass, Percent, Plus, Receipt, Trash2, Undo2 } from 'lucide-react';
 import { Badge, Button, EmptyState, Panel, Segmented, cn } from '@pax/ui';
-import { DEFAULT_TAX_CODES, discountIssue, invoiceTotals, termDiscount, type InvoiceLineIn, type TaxCode } from '@pax/domain';
+import { DEFAULT_TAX_CODES, discountIssue, idDigits, invoiceTotals, itemIdValid, termDiscount, type InvoiceLineIn, type TaxCode } from '@pax/domain';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
 import { navigate } from '@/lib/router';
 import { FormDialog, SelectField, TextField, errorText, useToast } from '@/lib/ui';
 import { Loaded } from '../common';
+import { PartyTaxFields } from './ir-tax';
 
 interface Entity { id: string; book: { standard: 'ir' | 'fr'; decimals: number } | null }
 interface Code extends TaxCode { name: string; active: boolean; draft: boolean }
-interface Party { code: string; name: string; role: 'customer' | 'supplier' | 'both'; nationalId: string | null; economicCode: string | null; siret: string | null; vatNo: string | null; iban: string | null; pendingIban: string | null; pendingBy: string | null; paymentDays: number; active: boolean }
+interface Party { code: string; name: string; role: 'customer' | 'supplier' | 'both'; nationalId: string | null; economicCode: string | null; siret: string | null; vatNo: string | null; iban: string | null; pendingIban: string | null; pendingBy: string | null; paymentDays: number; active: boolean; buyerType?: string | null; postalCode?: string | null; branchCode?: string | null; outsideSystem?: boolean }
 interface Totals { net: string; taxes: { code: string; amount: string }[]; gross: string; deductions: { code: string; amount: string }[]; payable: string }
 interface Inv { held?: string | null; source?: string | null; id: string; kind: 'sales' | 'purchase'; credit: boolean; creditOf: string | null; number: number | null; state: 'draft' | 'issued'; partyCode: string; partyName: string | null; date: string; dueDate: string; reference: string | null; description: string | null; payable: string; open: string | null; totals: Totals; version: number; voucher: { id: string; state: string } | null }
 interface InvFull { open?: string; discountAccount?: string; discounts?: { id: string; date: string; amount: string; account: string; voucherId: string; note: string | null }[]; id: string; kind: 'sales' | 'purchase'; credit: boolean; number: number | null; state: string; partyCode: string; partyAccount: string; date: string; dueDate: string; reference: string | null; description: string | null; lines: InvoiceLineIn[]; deductions: string[]; totals: Totals; version: number; voucherId: string | null; can: { edit: boolean; issue: boolean; credit: boolean } }
@@ -95,12 +96,12 @@ function InvoiceDialog({ e, kind, id, onClose }: { e: Entity; kind: 'sales' | 'p
   const codes = (codesR.data?.items ?? DEFAULT_TAX_CODES[std].map((c) => ({ ...c, active: c.active ?? true, draft: true }))).filter((c) => c.active);
   const parties = (partiesR.data?.items ?? []).filter((p) => p.active && (p.role === 'both' || (k === 'sales' ? p.role === 'customer' : p.role === 'supplier')));
   const s = state;
-  const preview = useMemo(() => (s ? invoiceTotals(s.lines.map((l) => ({ ...l, quantity: clean(l.quantity) || '0', unitPrice: clean(l.unitPrice) || '0' })), s.deductions, codes, dec) : null), [s, codes, dec]);
+  const preview = useMemo(() => (s ? invoiceTotals(s.lines.map((l) => ({ ...l, quantity: clean(l.quantity) || '0', unitPrice: clean(l.unitPrice) || '0', discount: clean(l.discount ?? '') || null })), s.deductions, codes, dec) : null), [s, codes, dec]);
   if (!s) return null;
   const set = (p: Partial<typeof s>) => setState({ ...s, ...p });
   const setLine = (i: number, p: Partial<InvoiceLineIn>) => set({ lines: s.lines.map((l, j) => (j === i ? { ...l, ...p } : l)) });
   const ok = !!s.partyCode && !!preview && preview.issues.length === 0 && s.lines.every((l) => l.description.trim() && /^\d+$/.test(l.account));
-  const body = { kind: k, partyCode: s.partyCode, partyAccount: PARTY_ACC[std][k], date: s.date, dueDate: s.dueDate || null, reference: s.reference.trim() || null, description: s.description.trim() || null, deductions: s.deductions, lines: s.lines.map((l) => ({ description: l.description.trim(), quantity: clean(l.quantity), unitPrice: clean(l.unitPrice), account: l.account, taxes: l.taxes })) };
+  const body = { kind: k, partyCode: s.partyCode, partyAccount: PARTY_ACC[std][k], date: s.date, dueDate: s.dueDate || null, reference: s.reference.trim() || null, description: s.description.trim() || null, deductions: s.deductions, lines: s.lines.map((l) => ({ description: l.description.trim(), quantity: clean(l.quantity), unitPrice: clean(l.unitPrice), account: l.account, taxes: l.taxes, ...(std === 'ir' ? { discount: clean(l.discount ?? '') || null, itemId: l.itemId ? idDigits(l.itemId) : null, exempt: l.exempt ?? null } : {}) })) };
   return (
     <FormDialog open wide onOpenChange={(o) => { if (!o) onClose(); }} title={id ? I.edit : `${I.newInvoice} · ${I.kinds[k]}`} description={I.editorHelp} submitLabel={t.common.save} canSubmit={ok}
       onSubmit={async () => { if (id) await api('PUT', `/finance/invoices/${id}`, { body: { ...body, expectedVersion: s.version } }); else await api('POST', `/finance/entities/${e.id}/invoices`, { body }); invalidate('finance'); onClose(); }}>
@@ -112,14 +113,16 @@ function InvoiceDialog({ e, kind, id, onClose }: { e: Entity; kind: 'sales' | 'p
         <TextField label={I.description} value={s.description} onChange={(v) => set({ description: v })} />
       </div>
       <table className="mt-2 w-full text-sm" data-invoice-lines>
-        <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-1 [&>th]:py-1 [&>th]:text-start [&>th]:font-medium"><th>{I.lineDescription}</th><th>{I.quantity}</th><th>{I.unitPrice}</th><th>{I.account}</th><th>{I.taxes}</th><th>{I.net}</th><th /></tr></thead>
+        <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-1 [&>th]:py-1 [&>th]:text-start [&>th]:font-medium"><th>{I.lineDescription}</th><th>{I.quantity}</th><th>{I.unitPrice}</th>{std === 'ir' && <><th>{t.irTax.line.discount}</th><th>{t.irTax.line.itemId}</th></>}<th>{I.account}</th><th>{I.taxes}</th><th>{I.net}</th><th /></tr></thead>
         <tbody>{s.lines.map((l, i) => (
           <tr key={i} className="[&>td]:px-1 [&>td]:py-0.5">
             <td><input aria-label={`${I.lineDescription} ${i + 1}`} className={cn(field, 'w-full')} value={l.description} onChange={(x) => setLine(i, { description: x.target.value })} /></td>
             <td><input aria-label={`${I.quantity} ${i + 1}`} className={cn(field, 'num w-20')} value={l.quantity} onChange={(x) => setLine(i, { quantity: x.target.value })} dir="ltr" /></td>
             <td><input aria-label={`${I.unitPrice} ${i + 1}`} className={cn(field, 'num w-32')} value={l.unitPrice} onChange={(x) => setLine(i, { unitPrice: x.target.value })} dir="ltr" /></td>
+            {std === 'ir' && <><td><input aria-label={`${t.irTax.line.discount} ${i + 1}`} className={cn(field, 'num w-24')} value={l.discount ?? ''} onChange={(x) => setLine(i, { discount: x.target.value })} dir="ltr" placeholder="0" /></td>
+              <td><input aria-label={`${t.irTax.line.itemId} ${i + 1}`} className={cn(field, 'num w-36', l.itemId && !itemIdValid(l.itemId) && 'border-danger')} value={l.itemId ?? ''} onChange={(x) => setLine(i, { itemId: x.target.value })} dir="ltr" title={t.irTax.line.itemHint} /></td></>}
             <td><input aria-label={`${I.account} ${i + 1}`} className={cn(field, 'num w-24')} value={l.account} onChange={(x) => setLine(i, { account: x.target.value })} dir="ltr" /></td>
-            <td><select aria-label={`${I.taxes} ${i + 1}`} className={field} value={l.taxes[0] ?? ''} onChange={(x) => setLine(i, { taxes: x.target.value ? [x.target.value] : [] })}><option value="">{I.noTax}</option>{codes.filter((c) => c.kind === 'tax').map((c) => <option key={c.code} value={c.code}>{c.code} · {c.rate}%</option>)}</select></td>
+            <td><select aria-label={`${I.taxes} ${i + 1}`} className={field} value={l.exempt ? `@${l.exempt}` : l.taxes[0] ?? ''} onChange={(x) => setLine(i, x.target.value.startsWith('@') ? { taxes: [], exempt: x.target.value.slice(1) as 'exempt' | 'out-of-scope' } : { taxes: x.target.value ? [x.target.value] : [], exempt: null })}><option value="">{I.noTax}</option>{std === 'ir' && <><option value="@exempt">{t.irTax.line.exempt}</option><option value="@out-of-scope">{t.irTax.line.outOfScope}</option></>}{codes.filter((c) => c.kind === 'tax').map((c) => <option key={c.code} value={c.code}>{c.code} · {c.rate}%</option>)}</select></td>
             <td className="num text-xs">{preview?.totals.lines[i] ? fmt.num(Number(preview.totals.lines[i]!.net)) : '—'}</td>
             <td>{s.lines.length > 1 && <Button size="sm" variant="ghost" aria-label={I.removeLine} onClick={() => set({ lines: s.lines.filter((_, j) => j !== i) })}><Trash2 className="size-3.5" /></Button>}</td>
           </tr>))}</tbody>
@@ -146,11 +149,11 @@ function CreditDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const I = t.invoices;
   const r = useResource((signal) => api<InvFull>('GET', `/finance/invoices/${id}`, { signal }), [id]);
   const [q, setQ] = useState<Record<number, string>>({});
-  const [reason, setReason] = useState(''); const [date, setDate] = useState(today());
+  const [reason, setReason] = useState(''); const [date, setDate] = useState(today()); const [subject, setSubject] = useState<'correction' | 'return'>('correction');
   const lines = Object.entries(q).filter(([, v]) => Number(clean(v)) > 0).map(([i, v]) => ({ index: Number(i), quantity: clean(v) }));
   return (
     <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={I.creditNote} description={I.creditHelp} submitLabel={I.issueCredit} canSubmit={lines.length > 0 && reason.trim().length >= 5}
-      onSubmit={async () => { await api('POST', `/finance/invoices/${id}/credit-note`, { body: { date, reason: reason.trim(), lines } }); invalidate('finance'); onClose(); }}>
+      onSubmit={async () => { await api('POST', `/finance/invoices/${id}/credit-note`, { body: { date, reason: reason.trim(), lines, subject } }); invalidate('finance'); onClose(); }}>
       <Loaded r={r}>{(d) => (
         <ul className="space-y-1 text-sm">{d.lines.map((l, i) => (
           <li key={i} className="flex items-center gap-2"><span className="flex-1">{l.description} <span className="text-xs text-fg-3">({fmt.num(Number(l.quantity))} × {fmt.num(Number(l.unitPrice))})</span></span>
@@ -158,6 +161,8 @@ function CreditDialog({ id, onClose }: { id: string; onClose: () => void }) {
       )}</Loaded>
       <label className="grid gap-1 text-sm">{I.date}<input type="date" className={field} value={date} onChange={(x) => setDate(x.target.value)} aria-label={I.date} dir="ltr" /></label>
       <TextField label={I.reason} value={reason} onChange={setReason} />
+      <SelectField label={t.irTax.credit.subject} value={subject} onChange={(x) => setSubject(x as 'correction' | 'return')} options={[{ value: 'correction', label: t.irTax.credit.correction }, { value: 'return', label: t.irTax.credit.return }]} />
+      <p className="text-2xs text-fg-3">{t.irTax.credit.help}</p>
     </FormDialog>
   );
 }
@@ -277,26 +282,26 @@ export function PartiesView({ e }: { e: Entity }) {
             </tr>))}</tbody>
         </table>
       )}</Loaded>
-      {edit && <PartyDialog le={e.id} p={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
+      {edit && <PartyDialog le={e.id} ir={e.book?.standard === 'ir'} p={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
     </Panel>
   );
 }
 
-function PartyDialog({ le, p, onClose }: { le: string; p: Party | null; onClose: () => void }) {
+function PartyDialog({ le, p, ir, onClose }: { le: string; p: Party | null; ir?: boolean; onClose: () => void }) {
   const { t } = useT();
   const I = t.invoices;
   const toast = useToast();
-  const [v, setV] = useState({ code: p?.code ?? '', name: p?.name ?? '', role: p?.role ?? 'customer', nationalId: p?.nationalId ?? '', economicCode: p?.economicCode ?? '', siret: p?.siret ?? '', vatNo: p?.vatNo ?? '', iban: p?.pendingIban ?? p?.iban ?? '', paymentDays: String(p?.paymentDays ?? 30) });
+  const [v, setV] = useState({ code: p?.code ?? '', name: p?.name ?? '', role: p?.role ?? 'customer', nationalId: p?.nationalId ?? '', economicCode: p?.economicCode ?? '', siret: p?.siret ?? '', vatNo: p?.vatNo ?? '', iban: p?.pendingIban ?? p?.iban ?? '', paymentDays: String(p?.paymentDays ?? 30), buyerType: p?.buyerType ?? '', postalCode: p?.postalCode ?? '', branchCode: p?.branchCode ?? '', outsideSystem: !!p?.outsideSystem });
   const set = (x: Partial<typeof v>) => setV({ ...v, ...x });
   return (
     <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={p ? `${I.edit} · ${p.code}` : I.newParty} description={I.partyHelp} submitLabel={t.common.save} canSubmit={!!v.code.trim() && !!v.name.trim()}
-      onSubmit={async () => { const res = await api<{ pendingBankChange: boolean }>('PUT', `/finance/entities/${le}/parties`, { body: { code: v.code.trim(), name: v.name.trim(), role: v.role, nationalId: v.nationalId.trim() || null, economicCode: v.economicCode.trim() || null, siret: v.siret.trim() || null, vatNo: v.vatNo.trim() || null, iban: v.iban.replace(/\s+/g, '').toUpperCase() || null, paymentDays: Number(v.paymentDays) || 0 } }); invalidate('finance'); if (res.pendingBankChange) toast(I.bankPendingToast); onClose(); }}>
+      onSubmit={async () => { const res = await api<{ pendingBankChange: boolean }>('PUT', `/finance/entities/${le}/parties`, { body: { code: v.code.trim(), name: v.name.trim(), role: v.role, nationalId: v.nationalId.trim() || null, economicCode: v.economicCode.trim() || null, siret: v.siret.trim() || null, vatNo: v.vatNo.trim() || null, iban: v.iban.replace(/\s+/g, '').toUpperCase() || null, paymentDays: Number(v.paymentDays) || 0, ...(ir ? { buyerType: v.buyerType || null, postalCode: v.postalCode.trim() || null, branchCode: v.branchCode.trim() || null, outsideSystem: v.outsideSystem } : {}) } }); invalidate('finance'); if (res.pendingBankChange) toast(I.bankPendingToast); onClose(); }}>
       <div className="grid gap-3 sm:grid-cols-2">
         {p ? <p className="grid gap-1 text-sm">{I.code}<b className="font-mono">{p.code}</b></p> : <TextField label={I.code} value={v.code} onChange={(x) => set({ code: x })} dir="ltr" />}
         <TextField label={I.codeName} value={v.name} onChange={(x) => set({ name: x })} />
         <SelectField label={I.role} value={v.role} onChange={(x) => set({ role: x as Party['role'] })} options={(['customer', 'supplier', 'both'] as const).map((k) => ({ value: k, label: I.roles[k] }))} />
         <TextField label={I.paymentDays} value={v.paymentDays} onChange={(x) => set({ paymentDays: x })} inputMode="numeric" dir="ltr" />
-        <TextField label={I.nationalId} value={v.nationalId} onChange={(x) => set({ nationalId: x })} dir="ltr" />
+        {ir ? <PartyTaxFields v={v} set={set} /> : <TextField label={I.nationalId} value={v.nationalId} onChange={(x) => set({ nationalId: x })} dir="ltr" />}
         <TextField label={I.economicCode} value={v.economicCode} onChange={(x) => set({ economicCode: x })} dir="ltr" />
         <TextField label="SIREN / SIRET" value={v.siret} onChange={(x) => set({ siret: x })} dir="ltr" />
         <TextField label={I.vatNo} value={v.vatNo} onChange={(x) => set({ vatNo: x })} dir="ltr" />

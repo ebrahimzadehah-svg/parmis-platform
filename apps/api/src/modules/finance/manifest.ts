@@ -4,11 +4,11 @@ import { defineManifest } from '@pax/shared';
    France. Step F-1: the general ledger (chart, floating details, fiscal years and periods, vouchers, reports). */
 export const manifest = defineManifest({
   id: 'finance',
-  version: '0.14.0',
+  version: '0.15.0',
   kind: 'business',
   tablePrefix: 'fin_',
   entitlement: 'finance',
-  dependsOn: { required: ['company-core', 'identity', 'audit', 'documents', 'platform'], optional: ['project-controls'] },
+  dependsOn: { required: ['company-core', 'identity', 'audit', 'documents', 'platform', 'edoc'], optional: ['project-controls'] },
   permissions: [
     /* the ledgers, balances and statements of the legal entity */
     'finance.ledger.view',
@@ -34,8 +34,16 @@ export const manifest = defineManifest({
     'finance.payment.request',
     /* ADR-068: approve or reject a payment request (never one's own) */
     'finance.payment.approve',
+    /* ADR-098 (F-12): Iran's tax and statutory pages (e-invoice records, inbox, filings, statutory books, calendar) */
+    'finance.tax.view',
+    /* ADR-098: export records, import receipts and the inbox, adjust a draft filing, export the electronic books */
+    'finance.tax.prepare',
+    /* ADR-098: accept or refuse an invoice of the purchase inbox */
+    'finance.tax.decide',
+    /* ADR-098: make a filing final or reopen it, and keep the tax settings and the company's own rates */
+    'finance.tax.finalize',
   ],
   /* posting fixes the books; closing a period fixes everything in it */
-  sensitivePermissions: ['finance.voucher.post', 'finance.period.manage', 'finance.treasury.write', 'finance.treasury.manage', 'finance.invoice.issue', 'finance.payment.approve'],
+  sensitivePermissions: ['finance.voucher.post', 'finance.period.manage', 'finance.treasury.write', 'finance.treasury.manage', 'finance.invoice.issue', 'finance.payment.approve', 'finance.tax.finalize'],
   events: { emits: [], consumes: [] },
 });

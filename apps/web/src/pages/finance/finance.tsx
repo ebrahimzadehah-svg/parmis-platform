@@ -34,6 +34,7 @@ import { AssetsView } from './assets';
 import { ProjectPnlView } from './project-pnl';
 import { BudgetView } from './budget';
 import { TaxReturnView } from './tax-return';
+import { LegalBooksView, TaxCalendarView, TaxCenterView, TaxFilingsView, TaxInboxView } from './ir-tax';
 
 type State = 'note' | 'draft' | 'checked' | 'posted' | 'void';
 const STATE_TONE: Record<State, Tone> = { note: 'neutral', draft: 'warning', checked: 'info', posted: 'success', void: 'neutral' };
@@ -120,7 +121,7 @@ function Setup({ e }: { e: Entity }) {
   );
 }
 
-type View = 'home' | 'vouchers' | 'templates' | 'opening' | 'guarantees' | 'pos' | 'netting' | 'loans' | 'forecast' | 'invoices' | 'parties' | 'aging' | 'payments' | 'amortization' | 'project-costs' | 'fx' | 'assets' | 'project-pnl' | 'budget' | 'tax-return' | 'treasury' | 'cheques' | 'reconciliation' | 'chart' | 'details' | 'trial' | 'ledger' | 'statements' | 'periods' | 'petty';
+type View = 'home' | 'vouchers' | 'templates' | 'opening' | 'guarantees' | 'pos' | 'netting' | 'loans' | 'forecast' | 'invoices' | 'parties' | 'aging' | 'payments' | 'amortization' | 'project-costs' | 'fx' | 'assets' | 'project-pnl' | 'budget' | 'tax-return' | 'tax-center' | 'tax-inbox' | 'tax-filings' | 'legal-books' | 'tax-calendar' | 'treasury' | 'cheques' | 'reconciliation' | 'chart' | 'details' | 'trial' | 'ledger' | 'statements' | 'periods' | 'petty';
 /* ADR-078: the modules of finance, in the order a finance person works; the statutory module only holds the reports of
    the book's own country (ADR-079: rules follow the country of the legal entity, never the language) */
 const groupsOf = (standard: 'ir' | 'fr', country: string | null): { key: 'accounting' | 'reports' | 'cash' | 'trade' | 'assets' | 'projects' | 'statutory'; views: View[] }[] => [
@@ -131,18 +132,19 @@ const groupsOf = (standard: 'ir' | 'fr', country: string | null): { key: 'accoun
   { key: 'assets', views: ['assets', 'amortization', 'fx'] },
   { key: 'projects', views: ['project-costs', 'project-pnl', 'budget'] },
   /* FIN-LOC-01: the statutory reports of the entity's country, and only when its books are that country's */
-  { key: 'statutory', views: statutoryApplies(country, standard, 'ir-tax-return') ? ['tax-return'] : [] },
+  /* F-12 (ADR-098): Iran's tax and statutory pages, in the order of the work */
+  { key: 'statutory', views: statutoryApplies(country, standard, 'ir-tax-return') ? ['tax-center', 'tax-inbox', 'tax-filings', 'legal-books', 'tax-calendar', 'tax-return'] : [] },
 ].filter((g) => g.views.length > 0) as never;
 
 /* GL-15 (F-8): the page where each kind of system voucher comes from */
-const SOURCE_VIEW: Record<string, View> = { guarantee: 'guarantees', 'pos-settlement': 'pos', loan: 'loans', netting: 'netting', 'opening-wizard': 'opening', invoice: 'invoices', 'credit-note': 'invoices', 'petty-claim': 'petty', 'cheque-open': 'cheques', 'cheque-step': 'cheques', depreciation: 'assets', 'asset-disposal': 'assets', amortization: 'amortization', 'fx-revaluation': 'fx', 'project-cost': 'project-costs' };
+const SOURCE_VIEW: Record<string, View> = { guarantee: 'guarantees', 'pos-settlement': 'pos', loan: 'loans', netting: 'netting', 'opening-wizard': 'opening', invoice: 'invoices', 'credit-note': 'invoices', 'petty-claim': 'petty', 'cheque-open': 'cheques', 'cheque-step': 'cheques', depreciation: 'assets', 'asset-disposal': 'assets', amortization: 'amortization', 'fx-revaluation': 'fx', 'project-cost': 'project-costs', 'year-end-tax': 'tax-filings', 'year-end-reserve': 'tax-filings' };
 export const sourceView = (type: string): View | null => SOURCE_VIEW[type] ?? (type.startsWith('treasury-') ? 'treasury' : null);
 
 /* the name of each view, shared by the side menu and the pages */
 function useViewLabel() {
   const { t } = useT();
   const f = t.finance;
-  return (k: View) => (k === 'home' ? f.home.title : k === 'guarantees' ? t.guarantees.tab : k === 'pos' ? t.pos.tab : k === 'loans' ? t.loans.tab : k === 'forecast' ? t.forecast.tab : k === 'netting' ? t.netting.tab : k === 'petty' ? t.petty.title : k === 'tax-return' ? t.taxReturn.tab : k === 'budget' ? t.budget.tab : k === 'project-pnl' ? t.projectPnl.tab : k === 'assets' ? t.assets.tab : k === 'fx' ? t.fx.tab : k === 'project-costs' ? t.projectCosts.tab : k === 'amortization' ? t.amortization.tab : k === 'payments' ? t.payments.tab : k === 'invoices' ? t.invoices.tab : k === 'parties' ? t.invoices.parties : k === 'aging' ? t.invoices.aging : k === 'treasury' ? t.treasury.tab : k === 'cheques' ? t.treasury.cheques : k === 'reconciliation' ? t.reconciliation.tab : f.views[k as keyof typeof f.views]);
+  return (k: View) => (k === 'home' ? f.home.title : k === 'guarantees' ? t.guarantees.tab : k === 'pos' ? t.pos.tab : k === 'loans' ? t.loans.tab : k === 'forecast' ? t.forecast.tab : k === 'netting' ? t.netting.tab : k === 'petty' ? t.petty.title : k === 'tax-return' ? t.taxReturn.tab : k === 'tax-center' || k === 'tax-inbox' || k === 'tax-filings' || k === 'legal-books' || k === 'tax-calendar' ? t.irTax.tabs[k] : k === 'budget' ? t.budget.tab : k === 'project-pnl' ? t.projectPnl.tab : k === 'assets' ? t.assets.tab : k === 'fx' ? t.fx.tab : k === 'project-costs' ? t.projectCosts.tab : k === 'amortization' ? t.amortization.tab : k === 'payments' ? t.payments.tab : k === 'invoices' ? t.invoices.tab : k === 'parties' ? t.invoices.parties : k === 'aging' ? t.invoices.aging : k === 'treasury' ? t.treasury.tab : k === 'cheques' ? t.treasury.cheques : k === 'reconciliation' ? t.reconciliation.tab : f.views[k as keyof typeof f.views]);
 }
 
 function Books({ e, book }: { e: Entity; book: Book }) {
@@ -174,6 +176,11 @@ function Books({ e, book }: { e: Entity; book: Book }) {
         {view === 'project-pnl' && <ProjectPnlView e={{ id: e.id }} />}
         {view === 'budget' && <BudgetView e={{ id: e.id }} />}
         {view === 'tax-return' && <TaxReturnView e={{ id: e.id, book }} />}
+        {view === 'tax-center' && <TaxCenterView e={{ id: e.id }} />}
+        {view === 'tax-inbox' && <TaxInboxView e={{ id: e.id, book }} />}
+        {view === 'tax-filings' && <TaxFilingsView e={{ id: e.id }} />}
+        {view === 'legal-books' && <LegalBooksView e={{ id: e.id }} />}
+        {view === 'tax-calendar' && <TaxCalendarView e={{ id: e.id }} />}
         {view === 'treasury' && <TreasuryView e={e} />}
         {view === 'cheques' && <ChequesView e={e} />}
         {view === 'guarantees' && <GuaranteesView e={e} />}

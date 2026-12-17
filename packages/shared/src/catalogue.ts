@@ -28,6 +28,9 @@ export const MODULE_CATALOGUE = {
   audit: { kind: 'shared-service', prefix: 'aud_' },
   localization: { kind: 'shared-service', prefix: 'loc_' },
   jobs: { kind: 'shared-service', prefix: 'job_' },
+  /* ADR-088, ADR-098: the gateway of statutory e-documents (Iran's tax system, later France's platforms): one record per
+     document with its chain, batches and receipts; the module that owns the document decides who may act */
+  edoc: { kind: 'shared-service', prefix: 'edoc_' },
   /* ADR-054: the library (templates, checklists, forms, procedures… and industry solution packs); its global content is
      control-plane data of the platform module (plat_lib_*), its company content is lib_ */
   library: { kind: 'shared-service', prefix: 'lib_' },

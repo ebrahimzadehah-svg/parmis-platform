@@ -22,3 +22,17 @@ export const LIBRARY_LEGAL_SEED: readonly SeedItem[] = [
     payload: irPayroll,
   },
 ];
+
+/* ADR-098 (F-12): the Iranian tax pack, a second item of the same category (domain "tax"): VAT rate, e-invoice and inbox
+   deadlines, VAT return and quarterly file deadlines with the circulars that extended them (a row per period), the
+   corporate rate and the legal reserve. Imported once by platform migration 0201; drafts say so. */
+import irTax from './library-content/legal-ir-tax.json';
+export const LIBRARY_LEGAL_TAX_SEED: readonly SeedItem[] = [{
+  key: 'legal.ir.tax', category: 'legal-rules', payloadType: 'legal-rules@1', validity: 'source-read',
+  changeNote: { en: 'First version: the 1405 legal register of R&D (republished official texts; not reviewed by a tax expert)', fr: 'Première version : le registre légal 1405 de la R&D (textes officiels republiés ; non revu par un fiscaliste)', fa: 'نسخه‌ی نخست: فهرست قانونی ۱۴۰۵ واحد تحقیق و توسعه (از بازنشر متن رسمی؛ بازبینی‌نشده توسط کارشناس مالیاتی)' },
+  title: { fa: 'ایران: نرخ‌ها و مهلت‌های مالیاتی (ارزش افزوده، صورت‌حساب الکترونیکی، فهرست فصلی، اندوخته‌ی قانونی)', en: 'Iran: tax rates and deadlines (VAT, e-invoices, quarterly file, legal reserve)', fr: 'Iran : taux et délais fiscaux (TVA, factures électroniques, liste trimestrielle, réserve légale)' },
+  summary: { fa: 'عددهای قانونی تاریخ‌دار که مالی به کار می‌برد، هر کدام با سند رسمی و منبع؛ پیش‌نویس‌ها برچسب دارند. مشاوره‌ی مالیاتی نیست.', en: 'Dated legal numbers that finance applies, each with its official reference and source; drafts say so. Not tax advice.', fr: 'Chiffres légaux datés appliqués par la finance, chacun avec sa référence officielle et sa source ; les brouillons le disent. Pas un conseil fiscal.' },
+  tags: ['tax', 'vat', 'einvoice', 'legal', 'iran'], industries: [], countries: ['IR'],
+  meta: { references: [{ standard: 'Iran VAT law', edition: '1400', clause: 'art. 7, 19' }, { standard: 'Direct Taxes Act of Iran', edition: '1394 amendment', clause: 'art. 105, 169' }], jurisdictions: ['IR'], industries: [], languages: ['fa', 'en', 'fr'], dependencies: { modules: ['finance'], items: [] }, reviewDueOn: '2027-03-20', validUntil: null },
+  payload: irTax,
+}];

@@ -16,6 +16,8 @@ export interface LegalRule {
   /* a plain value (decimal, or a fraction "2/7"), or brackets: each from a threshold (monthly, before scaling) at a rate */
   value?: string; brackets?: { from: string; rate: string }[];
   unit: string; validFrom: string; validTo: string | null;
+  /* ADR-098: a row of one tax period only (an extended deadline), never overlapping the dated rows */
+  period?: string | null;
   status: RuleStatus; confidence: 'high' | 'medium' | 'low';
   source: { document: string; via: string; url?: string | null };
   overridable: boolean;
@@ -24,7 +26,7 @@ export interface LegalRule {
 export type PayLineKind = 'earning' | 'deduction' | 'employer' | 'accrual';
 /* a statutory element of the country pack, or one a company adds (hr_pay_elements) */
 export interface PayElement { code: string; label: PayL3; kind: PayLineKind; insurable: boolean; taxable: boolean; role: string; lr?: string | null }
-export interface LegalRulesPack { country: string; domain: 'payroll'; rules: LegalRule[]; elements: PayElement[] }
+export interface LegalRulesPack { country: string; domain: 'payroll' | 'tax'; rules: LegalRule[]; elements: PayElement[] }
 /* a company's own value for an overridable rule, with its reason (LR-TAX-11 and the like) */
 export interface RuleOverride { key: string; value: string; validFrom: string; reason: string }
 
@@ -72,7 +74,7 @@ export function checkLegalPack(p: LegalRulesPack): { path: string; code: string 
     for (const c of IR_PAYROLL_ELEMENTS) if (!p.elements.some((e) => e.code === c)) out.push({ path: `elements.${c}`, code: 'missing-element' });
   }
   p.rules.forEach((a, i) => p.rules.forEach((b, j) => {
-    if (j <= i || a.key !== b.key) return;
+    if (j <= i || a.key !== b.key || (a.period ?? null) !== (b.period ?? null)) return;
     if (a.validFrom <= (b.validTo ?? '9999-12-31') && b.validFrom <= (a.validTo ?? '9999-12-31')) out.push({ path: `rules.${j}`, code: 'overlap' });
   }));
   const codes = new Set<string>();

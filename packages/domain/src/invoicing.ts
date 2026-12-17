@@ -13,7 +13,10 @@ type Dec = InstanceType<typeof D>;
 
 export type TaxKind = 'tax' | 'deduction';
 export interface TaxCode { code: string; kind: TaxKind; rate: string; salesAccount: string; purchaseAccount: string; base: 'net' | 'gross' }
-export interface InvoiceLineIn { description: string; quantity: string; unitPrice: string; account: string; details?: (string | null)[]; taxes: string[] }
+/* F-12 T-01/T-02 (lineSchema 2, all optional so earlier lines stay valid): a discount on the line (the tax is on the
+   amount after it), the goods or service ID of the tax system and its unit, and a line exempt from the tax or outside its
+   scope (it carries no tax code) */
+export interface InvoiceLineIn { description: string; quantity: string; unitPrice: string; account: string; details?: (string | null)[]; taxes: string[]; discount?: string | null; itemId?: string | null; unit?: string | null; exempt?: 'exempt' | 'out-of-scope' | null }
 export type InvoiceKind = 'sales' | 'purchase';
 
 export interface InvoiceTotals {
@@ -24,7 +27,7 @@ export interface InvoiceTotals {
   deductions: { code: string; base: string; amount: string }[];
   payable: string;
 }
-export type InvoiceIssue = { path: string; issue: 'quantity' | 'price' | 'tax-code' | 'deduction-code' | 'empty' | 'negative' };
+export type InvoiceIssue = { path: string; issue: 'quantity' | 'price' | 'tax-code' | 'deduction-code' | 'empty' | 'negative' | 'discount' | 'exempt-taxed' };
 
 const money = (v: Dec, decimals: number) => v.toDecimalPlaces(decimals, Decimal.ROUND_HALF_UP);
 const num = (v: string) => { try { return new D(v); } catch { return null; } };
@@ -38,7 +41,11 @@ export function invoiceTotals(lines: readonly InvoiceLineIn[], deductions: reado
     if (!q || q.lte(0)) { issues.push({ path: `lines.${i}.quantity`, issue: 'quantity' }); return new D(0); }
     if (!p || p.lt(0)) { issues.push({ path: `lines.${i}.unitPrice`, issue: 'price' }); return new D(0); }
     for (const t of l.taxes) { const c = byCode.get(t); if (!c || c.kind !== 'tax') issues.push({ path: `lines.${i}.taxes`, issue: 'tax-code' }); }
-    return money(q.times(p), decimals);
+    if (l.exempt && l.taxes.length) issues.push({ path: `lines.${i}.exempt`, issue: 'exempt-taxed' });
+    const gross = money(q.times(p), decimals);
+    const dis = l.discount ? num(l.discount) : new D(0);
+    if (!dis || dis.lt(0) || dis.gt(gross) || dis.decimalPlaces() > decimals) { issues.push({ path: `lines.${i}.discount`, issue: 'discount' }); return gross; }
+    return gross.minus(dis);
   });
   const net = nets.reduce((a, b) => a.plus(b), new D(0));
   const taxCodes = [...new Set(lines.flatMap((l) => l.taxes))].filter((t) => byCode.get(t)?.kind === 'tax').sort();

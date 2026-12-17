@@ -1,0 +1,325 @@
+{
+ "country": "IR",
+ "domain": "tax",
+ "rules": [
+  {
+   "key": "ir.vat-rate",
+   "lr": "LR-TAX-01",
+   "value": "10",
+   "unit": "percent",
+   "validFrom": "2025-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "medium",
+   "source": {
+    "document": "قانون مالیات بر ارزش افزوده ۱۴۰۰/۰۳/۰۲، ماده‌ی ۷ (۹٪) + یک واحد قانون بودجه (۱۴۰۴ و ۱۴۰۵؛ شماره‌ی بند پیدا نشد). خوانده‌شده: اختبار، محاسبان",
+    "via": "R&D legal register 1405 (docs/research/rnd/LEGAL-REGISTER-1405.md)",
+    "url": "https://www.ekhtebar.ir/قانون-مالیات-بر-ارزش-افزوده-2/amp/"
+   },
+   "overridable": false,
+   "label": {
+    "fa": "نرخ مالیات بر ارزش افزوده",
+    "en": "VAT rate",
+    "fr": "Taux de TVA"
+   },
+   "note": {
+    "fa": "لایحه‌ی ۱۲٪ طبق منابع تصویب نشد",
+    "en": "",
+    "fr": ""
+   }
+  },
+  {
+   "key": "ir.einvoice-send-days",
+   "lr": "LR-TAX-09",
+   "value": "12",
+   "unit": "days",
+   "validFrom": "2024-11-05",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "medium",
+   "source": {
+    "document": "اطلاعیه‌ی سازمان امور مالیاتی ۱۴۰۳/۰۸/۱۵ به نقل منابع (راوی‌حساب، ژرفبان)؛ تمدیدهای موردی",
+    "via": "R&D legal register 1405 (docs/research/rnd/LEGAL-REGISTER-1405.md)",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "مهلت ارسال صورت‌حساب الکترونیکی",
+    "en": "Days to send an e-invoice",
+    "fr": "Délai d’envoi d’une facture électronique"
+   },
+   "note": {
+    "fa": "از صدور تا ارسال",
+    "en": "",
+    "fr": ""
+   }
+  },
+  {
+   "key": "ir.einvoice-followup-days",
+   "lr": "LR-TAX-09-F",
+   "value": "7",
+   "unit": "days",
+   "validFrom": "2024-11-05",
+   "validTo": null,
+   "status": "draft",
+   "confidence": "low",
+   "source": {
+    "document": "منبع تجاری (پژوهش F-12 §۳)؛ متن رسمی پیدا نشد",
+    "via": "R&D legal register 1405 (docs/research/rnd/LEGAL-REGISTER-1405.md)",
+    "url": null
+   },
+   "overridable": true,
+   "label": {
+    "fa": "مهلت ارسال اصلاحی، ابطالی و برگشتی",
+    "en": "Days to send a correction, cancellation or return",
+    "fr": "Délai d’envoi d’une rectification, annulation ou retour"
+   },
+   "note": {
+    "fa": "اصلاحی، ابطالی و برگشتی از رویداد",
+    "en": "",
+    "fr": ""
+   }
+  },
+  {
+   "key": "ir.inbox-reply-days",
+   "lr": "LR-TAX-12",
+   "value": "30",
+   "unit": "days",
+   "validFrom": "2024-11-05",
+   "validTo": null,
+   "status": "draft",
+   "confidence": "low",
+   "source": {
+    "document": "متن رسمی مهلت پاسخ کارپوشه پیدا نشد (پژوهش F-12 §۳، ردیف کارپوشه)",
+    "via": "R&D legal register 1405 (docs/research/rnd/LEGAL-REGISTER-1405.md)",
+    "url": null
+   },
+   "overridable": true,
+   "label": {
+    "fa": "مهلت پاسخ کارپوشه",
+    "en": "Days to answer the purchase inbox",
+    "fr": "Délai de réponse à la boîte des achats"
+   },
+   "note": {
+    "fa": "عدد پیش‌فرض PAX برای یادآوری تا یافتن متن رسمی",
+    "en": "",
+    "fr": ""
+   }
+  },
+  {
+   "key": "ir.vat-return-due-months",
+   "lr": "LR-TAX-10",
+   "value": "1",
+   "unit": "months",
+   "validFrom": "2022-03-21",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "medium",
+   "source": {
+    "document": "قانون مالیات بر ارزش افزوده، بند خ ماده‌ی ۱ و ماده‌ی ۱۹: اظهارنامه و پرداخت تا پایان ماه بعد از فصل",
+    "via": "R&D legal register 1405 (docs/research/rnd/LEGAL-REGISTER-1405.md)",
+    "url": "https://www.ekhtebar.ir/قانون-مالیات-بر-ارزش-افزوده-2/amp/"
+   },
+   "overridable": false,
+   "label": {
+    "fa": "مهلت اظهارنامه‌ی ارزش افزوده (ماه پس از فصل)",
+    "en": "VAT return due (months after the quarter)",
+    "fr": "Échéance de la déclaration de TVA (mois après le trimestre)"
+   },
+   "note": null
+  },
+  {
+   "key": "ir.vat-return-due",
+   "lr": "LR-TAX-10-V1",
+   "value": "2026-08-16",
+   "unit": "date",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "period": "1405-Q1",
+   "status": "source-read",
+   "confidence": "medium",
+   "source": {
+    "document": "تمدید اظهارنامه‌ی بهار ۱۴۰۵ تا ۱۴۰۵/۰۵/۲۵ (لیموتکس، ژرفبان)",
+    "via": "R&D legal register 1405 (docs/research/rnd/LEGAL-REGISTER-1405.md)",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "مهلت اظهارنامه‌ی ارزش افزوده (تمدیدشده)",
+    "en": "VAT return due (extended)",
+    "fr": "Échéance de la déclaration de TVA (prorogée)"
+   },
+   "note": null
+  },
+  {
+   "key": "ir.ttms-due-days",
+   "lr": "LR-TAX-13",
+   "value": "45",
+   "unit": "days",
+   "validFrom": "2016-03-20",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "medium",
+   "source": {
+    "document": "قانون مالیات‌های مستقیم، ماده‌ی ۱۶۹ تبصره‌ی ۳ (اصلاحیه‌ی ۱۳۹۴)؛ فقط معاملات بیرون از سامانه‌ی مؤدیان (قانون مؤدیان ماده‌ی ۷)",
+    "via": "R&D legal register 1405 (docs/research/rnd/LEGAL-REGISTER-1405.md)",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "مهلت فهرست معاملات فصلی (روز پس از فصل)",
+    "en": "Quarterly file due (days after the quarter)",
+    "fr": "Échéance de la liste trimestrielle (jours après le trimestre)"
+   },
+   "note": null
+  },
+  {
+   "key": "ir.ttms-due",
+   "lr": "LR-TAX-13-W4",
+   "value": "2026-06-01",
+   "unit": "date",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "period": "1404-Q4",
+   "status": "source-read",
+   "confidence": "medium",
+   "source": {
+    "document": "تمدید فهرست زمستان ۱۴۰۴ تا ۱۴۰۵/۰۳/۱۱ (سپیدار، محاسبان)",
+    "via": "R&D legal register 1405 (docs/research/rnd/LEGAL-REGISTER-1405.md)",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "مهلت فهرست معاملات فصلی (تمدیدشده)",
+    "en": "Quarterly file due (extended)",
+    "fr": "Échéance de la liste trimestrielle (prorogée)"
+   },
+   "note": null
+  },
+  {
+   "key": "ir.ttms-due",
+   "lr": "LR-TAX-13-S1",
+   "value": "2026-08-16",
+   "unit": "date",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "period": "1405-Q1",
+   "status": "source-read",
+   "confidence": "medium",
+   "source": {
+    "document": "تمدید فهرست بهار ۱۴۰۵ تا ۱۴۰۵/۰۵/۲۵ (سپیدار، محاسبان)",
+    "via": "R&D legal register 1405 (docs/research/rnd/LEGAL-REGISTER-1405.md)",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "مهلت فهرست معاملات فصلی (تمدیدشده)",
+    "en": "Quarterly file due (extended)",
+    "fr": "Échéance de la liste trimestrielle (prorogée)"
+   },
+   "note": null
+  },
+  {
+   "key": "ir.ttms-due",
+   "lr": "LR-TAX-13-S2",
+   "value": "2026-11-15",
+   "unit": "date",
+   "validFrom": "2026-03-21",
+   "validTo": null,
+   "period": "1405-Q2",
+   "status": "source-read",
+   "confidence": "medium",
+   "source": {
+    "document": "تمدید تابستان ۱۴۰۵ تا ۱۴۰۵/۰۸/۲۴، بخشنامه‌ی ۲۰۰/۱۴۰۵/۵۵ (به نقل منابع)",
+    "via": "R&D legal register 1405 (docs/research/rnd/LEGAL-REGISTER-1405.md)",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "مهلت فهرست معاملات فصلی (تمدیدشده)",
+    "en": "Quarterly file due (extended)",
+    "fr": "Échéance de la liste trimestrielle (prorogée)"
+   },
+   "note": null
+  },
+  {
+   "key": "ir.corporate-tax-rate",
+   "lr": "LR-TAX-07",
+   "value": "25",
+   "unit": "percent",
+   "validFrom": "2016-03-20",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "high",
+   "source": {
+    "document": "قانون مالیات‌های مستقیم، ماده‌ی ۱۰۵ (اختبار)",
+    "via": "R&D legal register 1405 (docs/research/rnd/LEGAL-REGISTER-1405.md)",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "نرخ مالیات عملکرد شرکت‌ها",
+    "en": "Corporate income tax rate",
+    "fr": "Taux de l’impôt sur les sociétés"
+   },
+   "note": {
+    "fa": "کاهش تبصره‌ی ۷ اختیاری و دستی",
+    "en": "",
+    "fr": ""
+   }
+  },
+  {
+   "key": "ir.legal-reserve-fraction",
+   "lr": "LR-TAX-08",
+   "value": "0.05",
+   "unit": "fraction",
+   "validFrom": "1968-01-01",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "high",
+   "source": {
+    "document": "لایحه‌ی اصلاحی قانون تجارت ۱۳۴۷، ماده‌ی ۱۴۰ (عدالت‌سرا)",
+    "via": "R&D legal register 1405 (docs/research/rnd/LEGAL-REGISTER-1405.md)",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "اندوخته‌ی قانونی (سهم از سود)",
+    "en": "Legal reserve (share of profit)",
+    "fr": "Réserve légale (part du bénéfice)"
+   },
+   "note": {
+    "fa": "شرکت سهامی",
+    "en": "",
+    "fr": ""
+   }
+  },
+  {
+   "key": "ir.legal-reserve-cap",
+   "lr": "LR-TAX-08-C",
+   "value": "0.1",
+   "unit": "fraction",
+   "validFrom": "1968-01-01",
+   "validTo": null,
+   "status": "source-read",
+   "confidence": "high",
+   "source": {
+    "document": "لایحه‌ی اصلاحی قانون تجارت ۱۳۴۷، مواد ۱۴۰ و ۲۳۸ (عدالت‌سرا)",
+    "via": "R&D legal register 1405 (docs/research/rnd/LEGAL-REGISTER-1405.md)",
+    "url": null
+   },
+   "overridable": false,
+   "label": {
+    "fa": "سقف اندوخته‌ی قانونی (سهم از سرمایه)",
+    "en": "Legal reserve cap (share of capital)",
+    "fr": "Plafond de la réserve légale (part du capital)"
+   },
+   "note": {
+    "fa": "یک‌دهم سرمایه؛ پس از آن اختیاری",
+    "en": "",
+    "fr": ""
+   }
+  }
+ ],
+ "elements": []
+}
