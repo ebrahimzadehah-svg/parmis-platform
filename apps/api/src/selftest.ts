@@ -7392,6 +7392,41 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
         && d3Late === 'pwht-done' && d3After.find((x) => x.tag === 'C3-3001-W01')!.pwhtNeed === 'not-required' && d3After.find((x) => x.tag === 'C3-3001-W01')!.pwhtDecision === 'exempt',
       JSON.stringify({ a: c3a.pwhtNeed, b: [c3b.pwhtNeed, c3b.pwhtBasis], d3Unk, d3Exempt, v: d3c.verdict, d3NoH, d3HighH, h: d3View.cycles[0]?.hardness, d3Late }));
 
+    /* AUD-RD #46: bonded GRE joints under an adopted method (synthetic: 20 min mix to application, cure 90-110 for 20
+       min, gap 10, channels A B). An uncertainty leaving no band is refused; a joint on an unknown line is refused; J02's
+       first attempt at 21 min with B out of band carries both issues, the same cure file is the same attempt, a second
+       waits for the review; the recorder cannot review; an attempt with issues cannot be accepted, a rejection needs its
+       note and proposes a nonconformity; the second attempt with a kit expired the day before application is refused
+       and rejected; the third is clean and accepted by another person; the joint then takes no attempt; it counts once */
+    const { BondedService } = await import('./modules/site/application/bonded.service');
+    const bnd = app.get(BondedService);
+    const gmBody = { code: 'gr-1', series: 's-2000', kitCode: 'k-30', windowMin: 20, low: 90, high: 110, holdMin: 20, maxGapMin: 10, uncertainty: 0, channels: ['A', 'B'], source: 'synthetic adhesive method (AUD-RD #46 fixture)' };
+    const bjU = await slug(bnd.saveMethod(ctxOf(to), pA, { ...gmBody, uncertainty: 15 }));
+    const { id: gm1 } = await bnd.saveMethod(ctxOf(to), pA, gmBody);
+    const bjLine = await slug(bnd.importJoints(ctxOf(to), pA, { rows: [{ ref: 'J00', line: 'Z9-0000', size: 4, series: 'S-2000' }] }));
+    await bnd.importJoints(ctxOf(to), pA, { rows: [{ ref: 'j01', line: 'C3-3001', size: 4, series: 'S-2000' }, { ref: 'j02', line: 'C3-3001', drawing: 'ISO-C3', size: 4, series: 'S-2000' }] });
+    const j02 = (await bnd.joints(ctxOf(to), pA)).items.find((x) => x.ref === 'J02')!.id;
+    const cureRec = (b20: number) => ['0,A,95', '10,A,100', '20,A,105', '30,A,100', '0,B,96', '10,B,101', `20,B,${b20}`, '30,B,100'].join('\n');
+    const bAtt = (applied: string, b20: number, expires = '2099-03-31') => ({ methodId: gm1, kitLot: 'L-1', kitSeries: 'S-2000', kitCode: 'K-30', kitExpires: expires, fitterRef: 'F-1', qualRef: 'Q-1', mixedAt: '2026-12-17T08:00:00Z', appliedAt: applied, trace: cureRec(b20) });
+    const ba1 = await bnd.recordAttempt(ctxOf(admin), j02, bAtt('2026-12-17T08:21:00Z', 115));
+    const baDup = await bnd.recordAttempt(ctxOf(admin), j02, bAtt('2026-12-17T08:21:00Z', 115));
+    const baOpen = await slug(bnd.recordAttempt(ctxOf(admin), j02, bAtt('2026-12-17T08:17:00Z', 105)));
+    const baSelf = await slug(bnd.reviewAttempt(ctxOf(admin), ba1.id, { accept: false, note: 'late' }));
+    const baIss = await slug(bnd.reviewAttempt(ctxOf(sm), ba1.id, { accept: true }));
+    const baNote = await slug(bnd.reviewAttempt(ctxOf(sm), ba1.id, { accept: false }));
+    const baRj = await bnd.reviewAttempt(ctxOf(sm), ba1.id, { accept: false, note: 'late application and B above band' });
+    const ba2 = await bnd.recordAttempt(ctxOf(admin), j02, bAtt('2026-12-17T08:17:00Z', 105, '2026-12-16'));
+    await bnd.reviewAttempt(ctxOf(sm), ba2.id, { accept: false, note: 'kit expired' });
+    const ba3 = await bnd.recordAttempt(ctxOf(admin), j02, { ...bAtt('2026-12-17T08:17:00Z', 104), kitLot: 'L-2' });
+    await bnd.reviewAttempt(ctxOf(sm), ba3.id, { accept: true });
+    const baDone = await slug(bnd.recordAttempt(ctxOf(admin), j02, { ...bAtt('2026-12-17T08:17:00Z', 103), kitLot: 'L-3' }));
+    const bjView = await bnd.joints(ctxOf(to), pA);
+    record('work fronts (AUD-RD #46): bonded GRE joints: an uncertainty leaving no band refused; a joint on an unknown line refused; J02 applied at 21 min with B out of band carries window-outside and cure-rejected; the same cure file is the same attempt; a second waits for the review; the recorder cannot review; an attempt with issues cannot be accepted, a rejection needs its note and proposes a nonconformity; a kit expired the day before application is an issue; the clean third attempt is accepted by another person; the joint takes no further attempt and counts once',
+      bjU === 'uncertainty-band' && bjLine === 'joint-list-errors' && ba1.issues.join() === 'window-outside,cure-rejected' && baDup.same === true && baDup.seq === 1 && baOpen === 'cycle-open'
+        && baSelf === 'permission-denied' && baIss === 'attempt-issues' && baNote === 'note-required' && baRj.ncr !== null && ba2.issues.join() === 'kit-expired' && ba3.issues.length === 0 && baDone === 'joint-accepted'
+        && bjView.accepted === 1 && bjView.items.find((x) => x.ref === 'J02')!.attempts.map((a) => a.state).join() === 'rejected,rejected,accepted',
+      JSON.stringify({ bjU, bjLine, ba1: ba1.issues, baDup: [baDup.same, baDup.seq], baOpen, baSelf, baIss, baNote, ba2: ba2.issues, ba3: ba3.issues, baDone, accepted: bjView.accepted }));
+
     /* WF-4d (WORK-FRONTS-WF4.md §10): plates and profiles. Stock: 6 m bars, 3 mm saw, 500 mm remnant; sheets 3000 × 1500
        with no kerf. IPE200 S275: 2 × 2500, 3 × 1800, 2 × 900 → 3 bars, 91 mm waste, yield 67.78 %; PL10 S275: four
        1500 × 1000 → 2 sheets (66.67 %). A mark twice is refused; who prepared the plan cannot approve it; a plan of an

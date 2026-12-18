@@ -113,3 +113,4 @@ export * from './flange-joints';
 export * from './pay-period';
 export * from './payroll-ir';
 export * from './ir-tax';
+export * from './bonded-joints';

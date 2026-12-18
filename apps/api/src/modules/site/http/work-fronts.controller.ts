@@ -10,6 +10,7 @@ import { WorkFrontsService } from '../application/work-fronts.service';
 import { WeldingService } from '../application/welding.service';
 import { SteelService } from '../application/steel.service';
 import { FlangesService } from '../application/flanges.service';
+import { BondedService } from '../application/bonded.service';
 import { CablesService } from '../application/cables.service';
 
 const uuid = z.string().uuid();
@@ -20,7 +21,7 @@ const kind = z.enum(['drawings', 'materials-list', 'materials', 'tools', 'scaffo
 
 @Controller('site')
 export class WorkFrontsController {
-  constructor(@Inject(WorkFrontsService) private readonly wf: WorkFrontsService, @Inject(CablesService) private readonly cab: CablesService, @Inject(WeldingService) private readonly weld: WeldingService, @Inject(SteelService) private readonly steel: SteelService, @Inject(FlangesService) private readonly flg: FlangesService) {}
+  constructor(@Inject(WorkFrontsService) private readonly wf: WorkFrontsService, @Inject(CablesService) private readonly cab: CablesService, @Inject(WeldingService) private readonly weld: WeldingService, @Inject(SteelService) private readonly steel: SteelService, @Inject(FlangesService) private readonly flg: FlangesService, @Inject(BondedService) private readonly bond: BondedService) {}
 
   @Get('projects/:id/work-fronts') @Authenticated()
   board(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Query(new ZodPipe(z.strictObject({ from: date, weeks: z.coerce.number().int().min(1).max(12).default(4) }))) q: { from: string; weeks: number }) { return this.wf.board(ctx, id, q); }
@@ -83,6 +84,17 @@ export class WorkFrontsController {
   testPack(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ workItemId: uuid, code: z.string().trim().min(1).max(40), lines: z.array(z.string().trim().min(1).max(60)).min(1).max(500) }))) b: Parameters<WeldingService['savePack']>[2]) { return this.weld.savePack(ctx, id, b); }
   @Post('test-packs/:id/test') @Authenticated() @HttpCode(200)
   packTest(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ bar: z.number().positive().max(10_000), minutes: z.number().int().min(1).max(10_000), gaugeRef: z.string().trim().min(2).max(80), calibRef: z.string().trim().min(2).max(80), passed: z.boolean() }))) b: Parameters<WeldingService['recordPackTest']>[2]) { return this.weld.recordPackTest(ctx, id, b); }
+  /* AUD-RD #46: bonded GRE joints: adopted methods, joints, attempts with cure records, review */
+  @Put('projects/:id/bond-methods') @Authenticated()
+  saveBondMethod(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ code: z.string().trim().min(1).max(40), series: z.string().trim().min(1).max(60), kitCode: z.string().trim().min(1).max(60), windowMin: z.number().positive().max(1440), low: z.number().min(-50).max(500), high: z.number().min(-50).max(500), holdMin: z.number().int().positive().max(10_000), maxGapMin: z.number().positive().max(1440), uncertainty: z.number().min(0).max(100), channels: z.array(z.string().trim().min(1).max(20)).min(1).max(24), source: z.string().trim().min(2).max(200) }))) b: Parameters<BondedService['saveMethod']>[2]) { return this.bond.saveMethod(ctx, id, b); }
+  @Get('projects/:id/bond-joints') @Authenticated()
+  bondJoints(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.bond.joints(ctx, id); }
+  @Post('projects/:id/bond-joints/import') @Authenticated() @HttpCode(200)
+  importBondJoints(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ rows: z.array(z.strictObject({ ref: z.string().trim().min(1).max(60), line: z.string().trim().min(1).max(60), drawing: text(80).nullable().optional(), size: z.number().positive().max(200), series: z.string().trim().min(1).max(60) })).min(1).max(5000) }))) b: Parameters<BondedService['importJoints']>[2]) { return this.bond.importJoints(ctx, id, b); }
+  @Post('bond-joints/:id/attempts') @Authenticated() @HttpCode(200)
+  bondAttempt(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ methodId: uuid, kitLot: z.string().trim().min(1).max(80), kitSeries: z.string().trim().min(1).max(60), kitCode: z.string().trim().min(1).max(60), kitExpires: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), fitterRef: z.string().trim().min(1).max(80), qualRef: z.string().trim().min(1).max(80), mixedAt: z.string().trim().min(10).max(40), appliedAt: z.string().trim().min(10).max(40), env: z.strictObject({ airC: z.number().min(-60).max(80).nullable().optional(), surfaceC: z.number().min(-60).max(150).nullable().optional(), humidity: z.number().min(0).max(100).nullable().optional() }).nullable().optional(), unit: z.enum(['C', 'F']).optional(), trace: z.string().max(2_000_000).nullable().optional() }))) b: Parameters<BondedService['recordAttempt']>[2]) { return this.bond.recordAttempt(ctx, id, b); }
+  @Post('bond-attempts/:id/review') @Authenticated() @HttpCode(200)
+  bondReview(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ accept: z.boolean(), note: z.string().trim().max(300).nullable().optional() }))) b: { accept: boolean; note?: string | null }) { return this.bond.reviewAttempt(ctx, id, b); }
   /* AUD-RD #26: bolting procedures, flange joints, assembly cycles, bolt readings, review */
   @Put('projects/:id/bolting-procedures') @Authenticated()
   saveBolting(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ code: z.string().trim().min(1).max(40), quantity: z.enum(['torque', 'tension', 'elongation']), unit: z.string().trim().min(1).max(10), target: z.number().min(0).max(1e8), low: z.number().min(0).max(1e8), high: z.number().min(0).max(1e8), finalPass: z.number().int().min(1).max(10), source: z.string().trim().min(2).max(200) }))) b: Parameters<FlangesService['saveProcedure']>[2]) { return this.flg.saveProcedure(ctx, id, b); }

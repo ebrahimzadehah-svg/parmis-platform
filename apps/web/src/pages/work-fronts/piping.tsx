@@ -89,6 +89,7 @@ export function PipingPage({ projectId }: { projectId: string }) {
               <NdtPanel projectId={projectId} workItemId={w} welds={c.items} />
               <PacksPanel projectId={projectId} workItemId={w} lines={[...new Set(c.items.filter((x) => x.active).map((x) => x.line))]} />
               <FlangesPanel projectId={projectId} />
+              <BondedPanel projectId={projectId} />
               <Panel flush title={fill(PW.weldsN, { n: fmt.num(c.items.filter((x) => x.active).length) })} className="mt-3">
                 {c.items.length === 0 ? <EmptyState icon={<Flame className="size-5" />} title={PW.noWelds} /> : (
                   <div className="overflow-x-auto"><table className="w-full min-w-[46rem] text-sm" data-welds>
@@ -604,6 +605,120 @@ function JointDialog({ joint, procs, canReport, onClose }: { joint: Joint; procs
           <TextField label={FL.tool} value={tool} onChange={setTool} dir="ltr" maxLength={80} />
           <TextField label={FL.calib} value={calib} onChange={setCalib} dir="ltr" maxLength={80} />
           {last?.state === 'accepted' && <div className="sm:col-span-3"><TextField label={FL.reason} value={reason} onChange={setReason} maxLength={200} /></div>}
+        </div>}
+      </div>
+    </FormDialog>
+  );
+}
+
+/* AUD-RD #46: adhesive-bonded GRE joints: the adopted methods (manufacturer instruction as project data), the joints,
+   and each attempt with its kit, fitter, instants and cure record, accepted by another person when it has no issue */
+interface BondMethod { id: string; code: string; revision: number; series: string; kitCode: string; windowMin: number; low: number; high: number; holdMin: number; maxGapMin: number; uncertainty: number; channels: string[]; source: string }
+interface BondAttempt { id: string; seq: number; method: BondMethod | null; kitLot: string; kitExpires: string | null; fitterRef: string; qualRef: string; mixedAt: string; appliedAt: string; window: { verdict: string; minutes: number | null }; hash: string | null; cure: PwhtResult | null; issues: string[]; state: string; recordedOn: string; mine: boolean; note: string | null }
+interface BondJoint { id: string; ref: string; line: string; drawing: string | null; size: number; series: string; attempts: BondAttempt[] }
+interface BondView { methods: BondMethod[]; can: { plan: boolean; report: boolean }; accepted: number; items: BondJoint[] }
+function BondedPanel({ projectId }: { projectId: string }) {
+  const { t, fmt } = useT();
+  const BJ = t.wf.piping.bond;
+  const toast = useToast();
+  const r = useResource((signal) => api<BondView>('GET', `/site/projects/${projectId}/bond-joints`, { signal }), [projectId], ['workfronts']);
+  const [f, setF] = useState<Record<string, string>>({});
+  const set = (k: string) => (v: string) => setF({ ...f, [k]: v });
+  const [rows, setRows] = useState('');
+  const [open, setOpen] = useState<string | null>(null);
+  const num = (x: string | undefined) => Number(faDigits(x ?? ''));
+  const parsed = useMemo(() => rows.split(/\r?\n/).map((l) => l.split(/[\t,;]/).map((x) => x.trim())).filter((c) => c.length >= 5 && c[0] && Number.isFinite(Number(c[3]))).map((c) => ({ ref: c[0]!, line: c[1]!, drawing: c[2] || null, size: Number(c[3]), series: c[4]! })), [rows]);
+  const act = async (fn: () => Promise<unknown>, ok: string, done?: () => void) => { try { await fn(); toast(ok); done?.(); invalidate('workfronts'); } catch (e) { toast(errorText(t, e), 'danger'); } };
+  const need = ['code', 'series', 'kit', 'window', 'low', 'high', 'hold', 'gap', 'channels', 'source'];
+  return (
+    <Panel title={BJ.title} className="mt-4">
+      <Loaded r={r}>{(v) => <div className="grid gap-3" data-bonded>
+        <p className="text-xs text-fg-2">{BJ.help}</p>
+        <div className="grid gap-1 text-sm" data-bond-methods>
+          {v.methods.length === 0 ? <p className="text-fg-2">{BJ.noMethods}</p> : v.methods.map((m) => <div key={m.id} data-bond-method={m.code}><bdi dir="ltr" className="font-medium">{m.code}</bdi> · {fill(BJ.methodLine, { r: fmt.num(m.revision), s: m.series, k: m.kitCode, w: fmt.qty(m.windowMin), l: fmt.qty(m.low), h: fmt.qty(m.high), m: fmt.num(m.holdMin), c: m.channels.join(' ') })} · <span className="text-fg-2"><bdi>{m.source}</bdi></span></div>)}
+        </div>
+        {v.can.plan && <div className="grid items-end gap-2 sm:grid-cols-5">
+          <TextField label={BJ.code} value={f.code ?? ''} onChange={set('code')} dir="ltr" maxLength={40} />
+          <TextField label={BJ.series} value={f.series ?? ''} onChange={set('series')} dir="ltr" maxLength={60} />
+          <TextField label={BJ.kitCode} value={f.kit ?? ''} onChange={set('kit')} dir="ltr" maxLength={60} />
+          <TextField label={BJ.windowMin} value={f.window ?? ''} onChange={set('window')} inputMode="numeric" dir="ltr" />
+          <TextField label={BJ.low} value={f.low ?? ''} onChange={set('low')} inputMode="numeric" dir="ltr" />
+          <TextField label={BJ.high} value={f.high ?? ''} onChange={set('high')} inputMode="numeric" dir="ltr" />
+          <TextField label={BJ.holdMin} value={f.hold ?? ''} onChange={set('hold')} inputMode="numeric" dir="ltr" />
+          <TextField label={BJ.gap} value={f.gap ?? ''} onChange={set('gap')} inputMode="numeric" dir="ltr" />
+          <TextField label={BJ.u} value={f.u ?? ''} onChange={set('u')} inputMode="numeric" dir="ltr" />
+          <TextField label={BJ.channels} value={f.channels ?? ''} onChange={set('channels')} dir="ltr" maxLength={200} />
+          <div className="sm:col-span-4"><TextField label={t.wf.limitSource} value={f.source ?? ''} onChange={set('source')} maxLength={200} /></div>
+          <div><Button size="sm" disabled={need.some((k) => !(f[k] ?? '').trim())} data-save-bond-method onClick={() => act(() => api('PUT', `/site/projects/${projectId}/bond-methods`, { body: { code: f.code!.trim(), series: f.series!.trim(), kitCode: f.kit!.trim(), windowMin: num(f.window), low: num(f.low), high: num(f.high), holdMin: num(f.hold), maxGapMin: num(f.gap), uncertainty: (f.u ?? '').trim() ? num(f.u) : 0, channels: f.channels!.split(/[\s,]+/).filter(Boolean), source: f.source!.trim() } }), BJ.methodSaved, () => setF({}))}><Plus className="size-3.5" />{BJ.saveMethod}</Button></div>
+        </div>}
+        {v.can.plan && <div className="grid gap-2">
+          <textarea className="min-h-16 w-full rounded-lg border border-line-input bg-surface p-2 font-mono text-xs" dir="ltr" value={rows} onChange={(e) => setRows(e.target.value)} aria-label={BJ.pasteJoints} placeholder="J01, A1-1003, ISO-1003-02, 4, S-2000" data-bond-paste />
+          <p className="text-xs text-fg-2">{BJ.pasteHelp}</p>
+          <div><Button size="sm" variant="secondary" disabled={!parsed.length} data-import-bond onClick={() => act(() => api('POST', `/site/projects/${projectId}/bond-joints/import`, { body: { rows: parsed } }), fill(BJ.imported, { n: fmt.num(parsed.length) }), () => setRows(''))}><ClipboardPaste className="size-3.5" />{fill(BJ.importN, { n: fmt.num(parsed.length) })}</Button></div>
+        </div>}
+        {v.items.length > 0 && <p className="text-sm" data-bond-accepted={v.accepted}>{fill(BJ.acceptedN, { a: fmt.num(v.accepted), n: fmt.num(v.items.length) })}</p>}
+        {v.items.length === 0 ? <p className="text-sm text-fg-2">{BJ.noJoints}</p> : <ul className="grid gap-1 text-sm">{v.items.map((j) => {
+          const last = j.attempts[j.attempts.length - 1];
+          return <li key={j.id} className="flex flex-wrap items-center gap-2 border-b border-line pb-1" data-bond-joint={j.ref} data-bond-state={last ? last.state : 'none'}>
+            <bdi dir="ltr" className="font-medium">{j.ref}</bdi><span className="text-fg-2"><bdi dir="ltr">{j.line}</bdi> · {fmt.qty(j.size)}″ · <bdi dir="ltr">{j.series}</bdi></span>
+            {last ? <Badge tone={last.state === 'accepted' ? 'success' : last.state === 'rejected' ? 'danger' : 'neutral'}>{fill(BJ.attemptState, { n: fmt.num(last.seq), s: (BJ.states as Record<string, string>)[last.state] ?? last.state })}</Badge> : <Badge tone="neutral">{BJ.notMade}</Badge>}
+            <Button size="sm" variant="ghost" onClick={() => setOpen(j.id)} data-open-bond={j.ref}>{BJ.open}</Button>
+          </li>;
+        })}</ul>}
+        {open && v.items.find((j) => j.id === open) && <BondDialog joint={v.items.find((j) => j.id === open)!} methods={v.methods} canReport={v.can.report} onClose={() => setOpen(null)} />}
+      </div>}</Loaded>
+    </Panel>
+  );
+}
+function BondDialog({ joint, methods, canReport, onClose }: { joint: BondJoint; methods: BondMethod[]; canReport: boolean; onClose: () => void }) {
+  const { t, fmt } = useT();
+  const BJ = t.wf.piping.bond;
+  const toast = useToast();
+  const last = joint.attempts[joint.attempts.length - 1];
+  const closed = joint.attempts.some((a) => a.state === 'accepted');
+  const pending = last && last.state === 'recorded' ? last : null;
+  const [f, setF] = useState<Record<string, string>>({});
+  const set = (k: string) => (v: string) => setF({ ...f, [k]: v });
+  const [note, setNote] = useState('');
+  const methodId = f.method || methods[0]?.id || '';
+  const run = async (fn: () => Promise<unknown>, ok: string) => { try { await fn(); toast(ok); invalidate('workfronts'); } catch (e) { toast(errorText(t, e), 'danger'); } };
+  const ok = ['lot', 'kseries', 'kcode', 'fitter', 'qual', 'mixed', 'applied'].every((k) => (f[k] ?? '').trim());
+  const issueText = (x: string) => (BJ.issues as Record<string, string>)[x] ?? x;
+  return (
+    <FormDialog open wide onOpenChange={(o) => { if (!o) onClose(); }} title={fill(BJ.dialogTitle, { j: joint.ref })} submitLabel={BJ.record} canSubmit={canReport && !closed && !pending && !!methodId && ok}
+      onSubmit={async () => {
+        const res = await api<{ issues: string[]; same: boolean }>('POST', `/site/bond-joints/${joint.id}/attempts`, { body: { methodId, kitLot: f.lot!.trim(), kitSeries: f.kseries!.trim(), kitCode: f.kcode!.trim(), kitExpires: (f.expires ?? '').trim() || null, fitterRef: f.fitter!.trim(), qualRef: f.qual!.trim(), mixedAt: f.mixed!.trim(), appliedAt: f.applied!.trim(), trace: (f.trace ?? '').trim() || null } });
+        toast(res.same ? BJ.same : res.issues.length ? fill(BJ.recordedIssues, { n: fmt.num(res.issues.length) }) : BJ.recordedClean, res.issues.length ? undefined : 'success'); invalidate('workfronts');
+      }}>
+      <div className="grid gap-3" data-bond-dialog>
+        <p className="text-xs text-fg-2">{BJ.dialogHelp}</p>
+        {joint.attempts.map((a) => <div key={a.id} className="grid gap-1 rounded-lg border border-line p-2 text-sm" data-bond-attempt={a.seq} data-bond-attempt-state={a.state}>
+          <div className="flex flex-wrap items-center gap-2"><span className="font-medium">{fill(BJ.attemptN, { n: fmt.num(a.seq) })}</span><Badge tone={a.state === 'accepted' ? 'success' : a.state === 'rejected' ? 'danger' : 'neutral'}>{(BJ.states as Record<string, string>)[a.state] ?? a.state}</Badge>
+            <span className="text-fg-2"><bdi dir="ltr">{a.method ? `${a.method.code} r${a.method.revision}` : ''}</bdi> · {BJ.kitLot} <bdi dir="ltr">{a.kitLot}</bdi> · {BJ.fitter} <bdi dir="ltr">{a.fitterRef} ({a.qualRef})</bdi> · {fmt.date(a.recordedOn)}</span></div>
+          <div className="text-xs text-fg-2" data-bond-window={a.window.verdict}>{a.window.minutes === null ? BJ.windowInvalid : fill(BJ.windowLine, { m: fmt.qty(a.window.minutes), w: fmt.qty(a.method?.windowMin ?? 0) })}{a.cure ? ` · ${fill(BJ.cureLine, { l: fmt.qty(a.cure.longestMin), h: fmt.num(a.method?.holdMin ?? 0) })}` : ''}</div>
+          {a.issues.length > 0 ? <div className="text-xs text-danger" data-bond-issues>{a.issues.map(issueText).join(' · ')}</div> : <div className="text-xs text-success" data-bond-issues>{BJ.noIssues}</div>}
+          {a.note && <div className="text-xs"><bdi>{a.note}</bdi></div>}
+        </div>)}
+        {pending && canReport && (pending.mine ? <p className="text-xs text-fg-2">{BJ.otherReviews}</p> : <div className="flex flex-wrap items-end gap-2" data-bond-review>
+          <TextField label={BJ.note} value={note} onChange={setNote} maxLength={300} />
+          <Button type="button" size="sm" disabled={pending.issues.length > 0} data-bond-accept onClick={() => run(() => api('POST', `/site/bond-attempts/${pending.id}/review`, { body: { accept: true, note: note.trim() || null } }), BJ.accepted)}>{BJ.accept}</Button>
+          <Button type="button" size="sm" variant="secondary" disabled={!note.trim()} data-bond-reject onClick={() => run(() => api('POST', `/site/bond-attempts/${pending.id}/review`, { body: { accept: false, note: note.trim() } }), BJ.rejected)}>{BJ.reject}</Button>
+        </div>)}
+        {closed && <p className="text-sm" data-bond-closed>{BJ.closed}</p>}
+        {!closed && !pending && canReport && <div className="grid gap-2">
+          <div className="grid gap-2 sm:grid-cols-3">
+            {methods.length === 0 ? <p className="text-sm text-fg-2">{BJ.noMethods}</p> : <SelectField label={BJ.method} value={methodId} onChange={set('method')} options={methods.map((m) => ({ value: m.id, label: `${m.code} r${m.revision}` }))} />}
+            <TextField label={BJ.kitLot} value={f.lot ?? ''} onChange={set('lot')} dir="ltr" maxLength={80} />
+            <TextField label={BJ.kitSeries} value={f.kseries ?? ''} onChange={set('kseries')} dir="ltr" maxLength={60} />
+            <TextField label={BJ.kitCodeUsed} value={f.kcode ?? ''} onChange={set('kcode')} dir="ltr" maxLength={60} />
+            <TextField label={BJ.kitExpires} value={f.expires ?? ''} onChange={set('expires')} dir="ltr" placeholder="2027-03-31" maxLength={10} />
+            <TextField label={BJ.fitter} value={f.fitter ?? ''} onChange={set('fitter')} dir="ltr" maxLength={80} />
+            <TextField label={BJ.qual} value={f.qual ?? ''} onChange={set('qual')} dir="ltr" maxLength={80} />
+            <TextField label={BJ.mixedAt} value={f.mixed ?? ''} onChange={set('mixed')} dir="ltr" placeholder="2026-12-17T08:00:00+03:30" maxLength={40} />
+            <TextField label={BJ.appliedAt} value={f.applied ?? ''} onChange={set('applied')} dir="ltr" placeholder="2026-12-17T08:17:00+03:30" maxLength={40} />
+          </div>
+          <textarea className="min-h-20 w-full rounded-lg border border-line-input bg-surface p-2 font-mono text-xs" dir="ltr" value={f.trace ?? ''} onChange={(e) => set('trace')(e.target.value)} aria-label={BJ.cure} placeholder="0, A, 95" data-bond-trace />
+          <p className="text-xs text-fg-2">{BJ.cureHelp}</p>
         </div>}
       </div>
     </FormDialog>
