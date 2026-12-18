@@ -21,6 +21,7 @@ import { siteSteel } from './migrations/0194_site_steel';
 import { siteModelLinks } from './migrations/0195_site_model_links';
 import { sitePwhtNeed } from './migrations/0199_site_pwht_need';
 import { siteBondedJoints } from './migrations/0200_site_bonded_joints';
+import { siteCableTestEvidence } from './migrations/0201_site_cable_test_evidence';
 import { SteelService } from './application/steel.service';
 import { FlangesService } from './application/flanges.service';
 import { BondedService } from './application/bonded.service';
@@ -37,7 +38,7 @@ export const siteModule: PaxModule = {
   manifest,
   controllers: [SiteController, WorkFrontsController],
   providers: [SiteService, SiteExtrasService, WorkFrontsService, CablesService, WeldingService, SteelService, FlangesService, BondedService],
-  migrations: { '0039_site_core': siteCore, '0040_site_s2': siteS2, '0144_site_days': siteDays, '0153_site_diary': siteDiary, '0157_site_measurement': siteMeasurement, '0175_site_work_fronts': siteWorkFronts, '0178_site_work_front_sources': siteWorkFrontSources, '0179_site_work_front_ppc': siteWorkFrontPpc, '0182_site_norms': siteNorms, '0188_site_cables': siteCables, '0189_site_cable_tests': siteCableTests, '0192_site_welding': siteWelding, '0194_site_steel': siteSteel, '0195_site_model_links': siteModelLinks, '0199_site_pwht_need': sitePwhtNeed, '0200_site_bonded_joints': siteBondedJoints },
+  migrations: { '0039_site_core': siteCore, '0040_site_s2': siteS2, '0144_site_days': siteDays, '0153_site_diary': siteDiary, '0157_site_measurement': siteMeasurement, '0175_site_work_fronts': siteWorkFronts, '0178_site_work_front_sources': siteWorkFrontSources, '0179_site_work_front_ppc': siteWorkFrontPpc, '0182_site_norms': siteNorms, '0188_site_cables': siteCables, '0189_site_cable_tests': siteCableTests, '0192_site_welding': siteWelding, '0194_site_steel': siteSteel, '0195_site_model_links': siteModelLinks, '0199_site_pwht_need': sitePwhtNeed, '0200_site_bonded_joints': siteBondedJoints, '0201_site_cable_test_evidence': siteCableTestEvidence },
   /* the approvers of the report's unit decide (one of them is enough); the company may change the route */
   requestTypes: [{
     key: 'site.daily-report', money: false, approvePermission: 'site.report.approve',

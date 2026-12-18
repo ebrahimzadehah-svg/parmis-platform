@@ -17,8 +17,8 @@ import { useSite } from '../site/site';
 interface CableRow { id: string; tag: string; from: string | null; to: string | null; size: string; route: string | null; design: number; cutLength: number; revision: number; active: boolean; state: string; red: boolean; actual: number | null }
 interface Revision { revision: number; docRef: string | null; rows: number; diff: { added: string[]; removed: { tag: string }[]; changed: { tag: string; red: boolean }[] } | null; warnings: { row: number; tag: string; field: string; code: string }[] }
 interface Step { id: string; code: string; name: string | null; seq: number }
-interface Settings { testComponentId: string | null; rule: { minMOhm: number; voltage: number } | null; source: string | null }
-interface Progress { done: string[]; test: { result: 'pass' | 'fail'; lowest: number; limit: number; voltage: number; on: string } | null }
+interface Settings { testComponentId: string | null; rule: { minMOhm: number; voltage: number } | null; source: string | null; instrumentRequired?: boolean }
+interface Progress { done: string[]; test: { result: 'pass' | 'fail' | 'indeterminate'; lowest: number; limit: number; voltage: number; on: string } | null }
 interface Cables { items: CableRow[]; revisions: Revision[]; can: { plan: boolean; report?: boolean }; settings?: Settings; steps?: Step[]; progress?: Record<string, Progress> }
 type NcrProposal = { workItemId: string; componentId: string; tags: string[]; source: 'site'; severity: 'major'; title: string; requirement: string | null }
 interface DrumPlan { drumId: string; serial: string; tags: string[]; used: number; left: number; waste: boolean }
@@ -174,7 +174,7 @@ function StepCells({ c, x, onTest }: { c: Cables; x: CableRow; onTest: () => voi
   return <>
     <td><span className="flex flex-wrap gap-0.5" data-steps={x.tag}>{(c.steps ?? []).map((s) => <span key={s.id} title={s.name ?? s.code} className={cn('rounded px-1 text-[10px]', done.has(s.id) ? 'bg-success/20 text-success' : 'bg-surface-2 text-fg-3')} data-step={s.code} data-done={done.has(s.id) ? '1' : '0'} dir="ltr">{s.code}</span>)}</span></td>
     <td><span className="flex items-center gap-1">
-      {pr?.test && <span data-test-result={pr.test.result}><Badge tone={pr.test.result === 'pass' ? 'success' : 'danger'}>{W.testResults[pr.test.result]} · {fmt.qty(pr.test.lowest)} MΩ</Badge></span>}
+      {pr?.test && <span data-test-result={pr.test.result}><Badge tone={pr.test.result === 'pass' ? 'success' : pr.test.result === 'indeterminate' ? 'warning' : 'danger'}>{(W.testResults as Record<string, string>)[pr.test.result] ?? pr.test.result} · {fmt.qty(pr.test.lowest)} MΩ</Badge></span>}
       {canTest && <Button size="sm" variant="ghost" onClick={onTest} data-test={x.tag}><Gauge className="size-3" />{W.recordTest}</Button>}
     </span></td>
   </>;
@@ -191,19 +191,21 @@ function TestSettings({ projectId, workItemId, c }: { projectId: string; workIte
   const [min, setMin] = useState(st?.rule ? String(st.rule.minMOhm) : '');
   const [volt, setVolt] = useState(st?.rule ? String(st.rule.voltage) : '');
   const [src, setSrc] = useState(st?.source ?? '');
+  const [instReq, setInstReq] = useState(!!st?.instrumentRequired);
   const ok = !!part && Number(min) > 0 && Number.isInteger(Number(volt)) && Number(volt) > 0;
   return (
     <Panel title={W.stepsTests} className="mt-4">
       <div className="grid gap-2" data-test-settings>
         <p className="text-2xs text-fg-2">{W.testSettingsHelp}</p>
-        {st?.rule ? <p className="text-sm" data-rule>{fill(W.ruleIs, { m: fmt.qty(st.rule.minMOhm), v: fmt.num(st.rule.voltage) })}{st.source ? <> · <bdi>{st.source}</bdi></> : null}</p> : <p className="text-sm text-warning" data-no-rule>{W.noRule}</p>}
+        {st?.rule ? <p className="text-sm" data-rule>{fill(W.ruleIs, { m: fmt.qty(st.rule.minMOhm), v: fmt.num(st.rule.voltage) })}{st.source ? <> · <bdi>{st.source}</bdi></> : null}{st.instrumentRequired ? <> · <span data-instrument-required>{W.instrumentRequiredIs}</span></> : null}</p> : <p className="text-sm text-warning" data-no-rule>{W.noRule}</p>}
         {c.can.plan && <div className="grid items-end gap-2 sm:grid-cols-5">
           <SelectField label={W.testPart} value={part} onChange={setPart} options={(c.steps ?? []).map((s) => ({ value: s.id, label: `${s.code}${s.name ? ` · ${s.name}` : ''}` }))} />
           <TextField label={W.insulationMin} value={min} onChange={setMin} inputMode="numeric" dir="ltr" />
           <TextField label={W.testVoltage} value={volt} onChange={setVolt} inputMode="numeric" dir="ltr" />
           <TextField label={W.limitSource} value={src} onChange={setSrc} maxLength={200} />
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={instReq} onChange={(e) => setInstReq(e.target.checked)} data-instrument-required-box />{W.instrumentRequired}</label>
           <Button size="sm" disabled={!ok} onClick={async () => {
-            try { await api('PUT', `/site/projects/${projectId}/cables/settings`, { body: { workItemId, testComponentId: part, insulationMin: Number(min), testVoltage: Number(volt), source: src.trim() || null } }); toast(W.settingsSaved); invalidate('workfronts'); }
+            try { await api('PUT', `/site/projects/${projectId}/cables/settings`, { body: { workItemId, testComponentId: part, insulationMin: Number(min), testVoltage: Number(volt), source: src.trim() || null, instrumentRequired: instReq } }); toast(W.settingsSaved); invalidate('workfronts'); }
             catch (e) { toast(errorText(t, e), 'danger'); }
           }} data-save-settings>{W.saveSettings}</Button>
         </div>}
@@ -221,17 +223,21 @@ function TestDialog({ cable, rule, onClose, onFail }: { cable: CableRow; rule: {
   const [volt, setVolt] = useState(String(rule.voltage));
   const [vals, setVals] = useState('');
   const [inst, setInst] = useState('');
-  const readings = vals.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/٫/g, '.').split(/[\s,،;]+/).filter(Boolean).map(Number);
+  /* AUD #19: ">2000" or "<0.5" is an instrument's over- or under-range: a bound kept with its qualifier, never the number */
+  const tokens = vals.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/٫/g, '.').split(/[\s,،;]+/).filter(Boolean).map((x) => { const m = /^([<>])?(.+)$/.exec(x)!; return { q: (m[1] ?? null) as '>' | '<' | null, v: Number(m[2]) }; });
+  const readings = tokens.map((x) => x.v);
+  const qualifiers = tokens.some((x) => x.q) ? tokens.map((x) => x.q) : null;
   const ok = readings.length > 0 && readings.every((x) => Number.isFinite(x) && x >= 0) && Number(volt) > 0;
   return (
     <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={fill(W.testTitle, { t: cable.tag })} description={fill(W.testHelp, { m: fmt.qty(rule.minMOhm), v: fmt.num(rule.voltage) })} submitLabel={W.recordTest} canSubmit={ok}
       onSubmit={async () => {
-        const r = await api<{ result: 'pass' | 'fail'; lowest: number; limit: number; ncr: NcrProposal | null }>('POST', `/site/cables/${cable.id}/tests`, { body: { voltage: Number(volt), readings, instrument: inst.trim() || null } });
-        toast(r.result === 'pass' ? fill(W.testPass, { n: fmt.qty(r.lowest) }) : fill(W.testFail, { n: fmt.qty(r.lowest), m: fmt.qty(r.limit) }), r.result === 'pass' ? 'success' : 'danger');
+        const r = await api<{ result: 'pass' | 'fail' | 'indeterminate'; lowest: number; limit: number; ncr: NcrProposal | null }>('POST', `/site/cables/${cable.id}/tests`, { body: { voltage: Number(volt), readings, qualifiers, instrument: inst.trim() || null } });
+        toast(r.result === 'pass' ? fill(W.testPass, { n: fmt.qty(r.lowest) }) : r.result === 'indeterminate' ? W.testIndeterminate : fill(W.testFail, { n: fmt.qty(r.lowest), m: fmt.qty(r.limit) }), r.result === 'pass' ? 'success' : r.result === 'indeterminate' ? undefined : 'danger');
         invalidate('workfronts');
         if (r.ncr) onFail({ ...r.ncr, title: `${fill(W.testTitle, { t: cable.tag })}: ${fill(W.testFail, { n: fmt.qty(r.lowest), m: fmt.qty(r.limit) })} (${fmt.num(Number(volt))} V)` });
       }}>
-      <div className="grid gap-2 sm:grid-cols-2"><TextField label={W.testVoltage} value={volt} onChange={setVolt} inputMode="numeric" dir="ltr" /><TextField label={W.instrument} value={inst} onChange={setInst} maxLength={120} /></div>
+      <div className="grid gap-2 sm:grid-cols-2"><TextField label={W.testVoltage} value={volt} onChange={setVolt} inputMode="numeric" dir="ltr" /><TextField label={W.instrument} value={inst} onChange={setInst} maxLength={120} dir="ltr" /></div>
+      <p className="text-2xs text-fg-2">{W.instrumentHelp}</p>
       <TextField label={W.readings} value={vals} onChange={setVals} dir="ltr" />
       <p className="text-sm" aria-live="polite" data-lowest={ok ? Math.min(...readings) : ''}>{ok ? `${fmt.qty(Math.min(...readings))} MΩ` : '—'}</p>
     </FormDialog>

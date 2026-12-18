@@ -7,13 +7,14 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { checkCut, checkSchedule, cutLength, diffSchedule, insulationVerdict, localDay, planCutting, shortage, shortageVerdict, verifyPlan, drumsBound, stepsBefore, testGate, testRecordGate, DEFAULT_CUT_RULES, type CutRules, type InsulationRule, type ScheduleRow } from '@pax/domain';
+import { certState, currentCerts, checkCut, checkSchedule, cutLength, diffSchedule, insulationVerdict, localDay, planCutting, shortage, shortageVerdict, verifyPlan, drumsBound, stepsBefore, testGate, testRecordGate, DEFAULT_CUT_RULES, type CutRules, type InsulationRule, type ScheduleRow } from '@pax/domain';
 import { hasEntitlement, type RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
 import { AuthzService, CompanyService } from '../../company-core/public-api';
 import { InventoryService, UnitsService } from '../../inventory/public-api';
+import { EquipmentService } from '../../equipment/public-api';
 import { PlatformService } from '../../platform/public-api';
 import { SiteService } from './site.service';
 import { WorkFrontsService } from './work-fronts.service';
@@ -38,6 +39,7 @@ export class CablesService {
     @Inject(SiteService) private readonly site: SiteService,
     @Inject(UnitsService) private readonly units: UnitsService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
+    @Inject(EquipmentService) private readonly equipment: EquipmentService,
     @Inject(WorkFrontsService) wf: WorkFrontsService,
   ) {
     site.reportGates.push((db, projectId, reportId) => this.gate(db, projectId, reportId));
@@ -253,7 +255,7 @@ export class CablesService {
   private async settingsOf(db: Kysely<any>, projectId: string, workItemId: string) {
     const r = await db.selectFrom('site_cable_settings').selectAll().where('project_id', '=', toBin(projectId)).where('work_item_id', '=', toBin(workItemId)).executeTakeFirst() as Row | undefined;
     const rule: InsulationRule | null = r && r.insulation_min !== null && r.test_voltage !== null ? { minMOhm: n(r.insulation_min), voltage: Number(r.test_voltage) } : null;
-    return { testComponentId: r?.test_component_id ? fromBin(r.test_component_id) : null, rule, source: (r?.source ?? null) as string | null };
+    return { testComponentId: r?.test_component_id ? fromBin(r.test_component_id) : null, rule, source: (r?.source ?? null) as string | null, instrumentRequired: Boolean(r?.instrument_required) };
   }
   private async stepsOf(db: Kysely<any>, workItemId: string) {
     const rows = await db.selectFrom('site_work_components').select(['id', 'code', 'name', 'seq']).where('work_item_id', '=', toBin(workItemId)).where('active', '=', true).orderBy('seq').execute() as Row[];
@@ -282,12 +284,12 @@ export class CablesService {
     const tests = await this.latestTests(db, rows.map((c) => fromBin(c.id)));
     return { settings, steps, progress: Object.fromEntries(rows.map((c) => {
       const t = tests.get(fromBin(c.id));
-      return [fromBin(c.id), { done: [...(done.get(fromBin(c.tag_id)) ?? [])], test: t ? { result: t.result as 'pass' | 'fail', lowest: n(t.lowest), limit: n(t.limit_min), voltage: Number(t.voltage), on: String(t.tested_on).slice(0, 10) } : null }];
+      return [fromBin(c.id), { done: [...(done.get(fromBin(c.tag_id)) ?? [])], test: t ? { result: t.result as 'pass' | 'fail' | 'indeterminate', lowest: n(t.lowest), limit: n(t.limit_min), voltage: Number(t.voltage), on: String(t.tested_on).slice(0, 10) } : null }];
     })) };
   }
 
   /* the project's insulation acceptance and the test part of a cable work: the project's data, with its source */
-  async saveSettings(ctx: RequestContext, projectId: string, b: { workItemId: string; testComponentId: string | null; insulationMin: number | null; testVoltage: number | null; source?: string | null }) {
+  async saveSettings(ctx: RequestContext, projectId: string, b: { workItemId: string; testComponentId: string | null; insulationMin: number | null; testVoltage: number | null; source?: string | null; instrumentRequired?: boolean }) {
     const { p } = await this.rightAt(ctx, projectId, 'plan');
     const me = this.me(ctx);
     const db = this.db(ctx);
@@ -295,17 +297,17 @@ export class CablesService {
     if (!m || m.trackedBy === 'quantity' || m.trackedBy === 'location') throw new ProblemException(422, 'not-tagged', 'The cables go on a work measured by tag', {}, [{ path: 'workItemId', message: 'not-tagged' }]);
     if (b.testComponentId && !(await this.stepsOf(db, b.workItemId)).some((s) => s.id === b.testComponentId)) throw new ProblemException(422, 'unknown-component', 'Not a part of this work', {}, [{ path: 'testComponentId', message: 'unknown-component' }]);
     if ((b.insulationMin === null) !== (b.testVoltage === null)) throw new ProblemException(422, 'validation', 'Give both the least resistance and the test voltage', {}, [{ path: b.insulationMin === null ? 'insulationMin' : 'testVoltage', message: 'required' }]);
-    const vals = { test_component_id: b.testComponentId ? toBin(b.testComponentId) : null, insulation_min: b.insulationMin === null ? null : String(b.insulationMin), test_voltage: b.testVoltage, source: b.source?.trim() || null, updated_by: toBin(me) };
+    const vals = { test_component_id: b.testComponentId ? toBin(b.testComponentId) : null, insulation_min: b.insulationMin === null ? null : String(b.insulationMin), test_voltage: b.testVoltage, source: b.source?.trim() || null, instrument_required: !!b.instrumentRequired, updated_by: toBin(me) };
     const have = await db.selectFrom('site_cable_settings').select('id').where('project_id', '=', toBin(projectId)).where('work_item_id', '=', toBin(b.workItemId)).executeTakeFirst() as Row | undefined;
     const id = have ? fromBin(have.id) : uuidv7();
     if (have) await db.updateTable('site_cable_settings').set((eb) => ({ ...vals, version: eb('version', '+', 1) })).where('id', '=', have.id).execute();
     else await db.insertInto('site_cable_settings').values({ id: toBin(id), project_id: toBin(projectId), work_item_id: toBin(b.workItemId), ...vals, created_by: toBin(me) }).execute();
-    await this.audit.record(db, ctx, { action: 'site.cable.settings', objectModule: 'site', objectType: 'cable-settings', objectId: id, projectId: p.id, changes: { testComponentId: b.testComponentId, insulationMin: b.insulationMin, testVoltage: b.testVoltage, source: vals.source } });
+    await this.audit.record(db, ctx, { action: 'site.cable.settings', objectModule: 'site', objectType: 'cable-settings', objectId: id, projectId: p.id, changes: { testComponentId: b.testComponentId, insulationMin: b.insulationMin, testVoltage: b.testVoltage, source: vals.source, instrumentRequired: !!b.instrumentRequired } });
   }
 
   /* an insulation test on site (E9, E10): the cable cut and its earlier parts done; the lowest reading against the
      project's limit decides, below it the test fails by itself and a nonconformity on the cable's tag is proposed */
-  async recordTest(ctx: RequestContext, cableId: string, b: { voltage: number; readings: number[]; instrument?: string | null; note?: string | null }) {
+  async recordTest(ctx: RequestContext, cableId: string, b: { voltage: number; readings: number[]; qualifiers?: ('>' | '<' | null)[] | null; instrument?: string | null; note?: string | null }) {
     const db = this.db(ctx);
     const c = await db.selectFrom('site_cables').selectAll().where('id', '=', toBin(cableId)).executeTakeFirst() as Row | undefined;
     if (!c || !c.active) throw new ProblemException(404, 'not-found', 'Not found');
@@ -322,19 +324,38 @@ export class CablesService {
     const gate = testRecordGate({ cut: c.state !== 'planned', missing });
     const codes = (ids: string[]) => ids.map((i) => steps.find((s) => s.id === i)?.code ?? i).join(',');
     if (gate) throw new ProblemException(409, gate === 'not-cut' ? 'cable-not-cut' : 'cable-steps-missing', gate === 'not-cut' ? 'The cable is not cut yet' : `Earlier steps are not done: ${codes(missing)}`, {}, [{ path: 'test', message: gate === 'steps' ? `steps:${codes(missing)}` : gate }]);
-    const v = insulationVerdict(settings.rule, { voltage: b.voltage, readings: b.readings });
+    const qualifiers = b.qualifiers?.length ? b.readings.map((_, i) => b.qualifiers?.[i] ?? null) : null;
+    const v = insulationVerdict(settings.rule, { voltage: b.voltage, readings: b.readings, qualifiers: qualifiers ?? undefined });
     if (v.issue) throw new ProblemException(422, v.issue === 'voltage' ? 'test-voltage' : v.issue === 'no-rule' ? 'no-test-rule' : 'test-readings', v.issue === 'voltage' ? `The test needs at least ${settings.rule.voltage} V` : 'Give every reading', {}, [{ path: v.issue === 'voltage' ? 'voltage' : 'readings', message: v.issue === 'voltage' ? `voltage:${settings.rule.voltage}` : v.issue }]);
     const le = await db.selectFrom('core_legal_entities').select('country').where('id', '=', toBin(p.legalEntityId)).executeTakeFirst() as Row | undefined;
     const today = localDay((le?.country ?? null) as string | null);
+    const inst = await this.instrumentOf(ctx, b.instrument ?? null, settings.instrumentRequired, today);
     const id = uuidv7();
-    const result = v.pass ? 'pass' : 'fail';
-    await db.insertInto('site_cable_tests').values({ id: toBin(id), project_id: c.project_id, cable_id: c.id, tag: c.tag, kind: 'insulation', voltage: Math.round(b.voltage), readings: JSON.stringify(b.readings), lowest: String(v.lowest), limit_min: String(settings.rule.minMOhm), limit_voltage: settings.rule.voltage, result,
-      instrument: b.instrument?.trim() || null, note: b.note?.trim() || null, tested_on: today, tested_by: toBin(me), created_by: toBin(me), updated_by: toBin(me) }).execute();
-    await this.audit.record(db, ctx, { action: 'site.cable.tested', objectModule: 'site', objectType: 'cable', objectId: cableId, projectId: p.id, changes: { tag: c.tag, result, lowest: v.lowest, limit: settings.rule.minMOhm, voltage: b.voltage } });
+    const result = v.result!;
+    await db.insertInto('site_cable_tests').values({ id: toBin(id), project_id: c.project_id, cable_id: c.id, tag: c.tag, kind: 'insulation', voltage: Math.round(b.voltage), readings: JSON.stringify(b.readings), qualifiers: qualifiers ? JSON.stringify(qualifiers) : null, lowest: String(v.lowest), limit_min: String(settings.rule.minMOhm), limit_voltage: settings.rule.voltage, result,
+      instrument: inst.label, instrument_id: inst.id ? toBin(inst.id) : null, note: b.note?.trim() || null, tested_on: today, tested_by: toBin(me), created_by: toBin(me), updated_by: toBin(me) }).execute();
+    await this.audit.record(db, ctx, { action: 'site.cable.tested', objectModule: 'site', objectType: 'cable', objectId: cableId, projectId: p.id, changes: { tag: c.tag, result, lowest: v.lowest, qualifiers: qualifiers ?? undefined, limit: settings.rule.minMOhm, voltage: b.voltage, instrument: inst.label, instrumentLinked: !!inst.id } });
     /* a failed test proposes a nonconformity on the cable's tag and test part (quality raises it; it holds the cell) */
-    const ncr = v.pass ? null : { workItemId, componentId: settings.testComponentId, tags: [c.tag as string], source: 'site' as const, severity: 'major' as const,
+    const ncr = result !== 'fail' ? null : { workItemId, componentId: settings.testComponentId, tags: [c.tag as string], source: 'site' as const, severity: 'major' as const,
       title: `Insulation test failed: ${c.tag as string} (${v.lowest} MΩ < ${settings.rule.minMOhm} MΩ at ${b.voltage} V)`, requirement: settings.source };
-    return { id, result, lowest: v.lowest!, limit: settings.rule.minMOhm, ncr };
+    return { id, result, lowest: v.lowest!, limit: settings.rule.minMOhm, ncr, instrumentLinked: !!inst.id };
+  }
+
+  /* AUD #19: the instrument named by its equipment code; linked, its current certificates on the test day must not be
+     expired (an expired one blocks the test), and it must have one; unknown, refused when the project requires a linked
+     instrument, otherwise kept as text (not linked) */
+  private async instrumentOf(ctx: RequestContext, code: string | null, required: boolean, day: string): Promise<{ id: string | null; label: string | null }> {
+    const c = code?.trim() || null;
+    if (!c) { if (required) throw new ProblemException(422, 'instrument-required', 'Name the instrument (its equipment code)', {}, [{ path: 'instrument', message: 'instrument-required' }]); return { id: null, label: null }; }
+    const list = await this.equipment.machines(ctx).catch(() => ({ items: [] as { id: string; code: string }[] }));
+    const m = list.items.find((x) => x.code.toUpperCase() === c.toUpperCase());
+    if (!m) { if (required) throw new ProblemException(422, 'instrument-unknown', 'No equipment record with that code', {}, [{ path: 'instrument', message: 'instrument-unknown' }]); return { id: null, label: c }; }
+    const full = await this.equipment.machine(ctx, m.id);
+    const certs = currentCerts(full.certificates.filter((x) => x.state !== 'superseded').map((x) => ({ kind: x.kind, validUntil: x.validUntil })));
+    if (!certs.length) throw new ProblemException(409, 'instrument-uncertified', 'The instrument has no certificate', {}, [{ path: 'instrument', message: 'instrument-uncertified' }]);
+    const expired = certs.filter((x) => certState(x.validUntil, day) === 'expired');
+    if (expired.length) throw new ProblemException(409, 'instrument-expired', 'The instrument\'s certificate expired', {}, expired.map((x) => ({ path: 'instrument', message: `${x.kind}:${x.validUntil}` })));
+    return { id: m.id, label: m.code };
   }
 
   async tests(ctx: RequestContext, cableId: string) {
@@ -343,7 +364,7 @@ export class CablesService {
     if (!c) throw new ProblemException(404, 'not-found', 'Not found');
     await this.rightAt(ctx, fromBin(c.project_id), 'view');
     const rows = await db.selectFrom('site_cable_tests').selectAll().where('cable_id', '=', toBin(cableId)).orderBy('created_at', 'desc').limit(50).execute() as Row[];
-    return { items: rows.map((r) => ({ id: fromBin(r.id), result: r.result as string, voltage: Number(r.voltage), readings: json<number[]>(r.readings, []), lowest: n(r.lowest), limit: n(r.limit_min), instrument: (r.instrument ?? null) as string | null, note: (r.note ?? null) as string | null, on: String(r.tested_on).slice(0, 10), by: fromBin(r.tested_by) })) };
+    return { items: rows.map((r) => ({ id: fromBin(r.id), result: r.result as string, voltage: Number(r.voltage), readings: json<number[]>(r.readings, []), qualifiers: json<('>' | '<' | null)[] | null>(r.qualifiers, null), instrumentLinked: !!r.instrument_id, lowest: n(r.lowest), limit: n(r.limit_min), instrument: (r.instrument ?? null) as string | null, note: (r.note ?? null) as string | null, on: String(r.tested_on).slice(0, 10), by: fromBin(r.tested_by) })) };
   }
 
   /* the daily report's gate (E9, E10): a cable's test part is credited only for a cut cable whose earlier parts are done
@@ -366,7 +387,7 @@ export class CablesService {
         const have = done.get(fromBin(c.tag_id)) ?? new Set<string>();
         const missing = stepsBefore(steps, testId).filter((s) => !have.has(s));
         const t = tests.get(fromBin(c.id));
-        const g = testGate({ cut: c.state !== 'planned', missing, latest: t ? (t.result as 'pass' | 'fail') : null });
+        const g = testGate({ cut: c.state !== 'planned', missing, latest: t ? (t.result as 'pass' | 'fail' | 'indeterminate') : null });
         if (g) out.push({ path: `tags.${c.tag as string}`, code: g === 'steps' ? `steps:${missing.map((i) => steps.find((s) => s.id === i)?.code ?? i).join(',')}` : g });
       }
     }

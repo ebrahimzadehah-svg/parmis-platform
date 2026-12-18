@@ -7083,6 +7083,32 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
         && [cPul, cTrm, cIns].every((x) => prog.done.includes(x)) && prog.test?.result === 'pass' && hist.length === 2 && hist[1]!.result === 'fail',
       JSON.stringify({ noRule, notCut, noSteps, early, lowV, fail, failed, pass, sent, prog, hist: hist.map((h) => [h.result, h.lowest]) }));
 
+    /* AUD #19: the project requires a linked instrument: none and an unknown code are refused; an instrument whose
+       calibration expired, and one with no certificate, are refused; "<200" (under range) against 100 MΩ is not decided
+       (never a pass, no nonconformity) and the cable's test step is not credited; ">2000" (over range) with 100 passes */
+    const { EquipmentService: EqForCable } = await import('./modules/equipment/public-api');
+    const eqC = app.get(EqForCable);
+    await cabS.saveSettings(ctxOf(to), pA, { workItemId: w5, testComponentId: cIns, insulationMin: 100, testVoltage: 1000, source: 'Spec EL-SP-01 §7', instrumentRequired: true });
+    const i19None = await slug(cabS.recordTest(ctxOf(admin), k3.id, { voltage: 1000, readings: [500] }));
+    const i19Unk = await slug(cabS.recordTest(ctxOf(admin), k3.id, { voltage: 1000, readings: [500], instrument: 'NO-SUCH-MEG' }));
+    const { id: megOld } = await eqC.saveMachine(ctxOf(admin), null, { legalEntityId: le, code: 'meg-old', name: 'Insulation tester (old)', machineClass: 'instrument', ownership: 'own' } as never);
+    await eqC.saveCertificate(ctxOf(admin), megOld, { kind: 'calibration', validUntil: '2020-01-31' });
+    await eqC.saveMachine(ctxOf(admin), null, { legalEntityId: le, code: 'meg-none', name: 'Insulation tester (no certificate)', machineClass: 'instrument', ownership: 'own' } as never);
+    const { id: megOk } = await eqC.saveMachine(ctxOf(admin), null, { legalEntityId: le, code: 'meg-ok', name: 'Insulation tester', machineClass: 'instrument', ownership: 'own' } as never);
+    await eqC.saveCertificate(ctxOf(admin), megOk, { kind: 'calibration', validUntil: '2099-12-31' });
+    const i19Exp = await slug(cabS.recordTest(ctxOf(admin), k3.id, { voltage: 1000, readings: [500], instrument: 'MEG-OLD' }));
+    const i19NoCert = await slug(cabS.recordTest(ctxOf(admin), k3.id, { voltage: 1000, readings: [500], instrument: 'MEG-NONE' }));
+    const i19Ind = await cabS.recordTest(ctxOf(admin), k3.id, { voltage: 1000, readings: [200, 500], qualifiers: ['<', null], instrument: 'meg-ok' });
+    const i19Prog = (await cabS.cables(ctxOf(to), pA, w5)).progress[k3.id]!;
+    const i19Pass = await cabS.recordTest(ctxOf(admin), k3.id, { voltage: 1000, readings: [100, 2000], qualifiers: [null, '>'], instrument: 'MEG-OK' });
+    const i19Hist = (await cabS.tests(ctxOf(to), k3.id)).items;
+    await cabS.saveSettings(ctxOf(to), pA, { workItemId: w5, testComponentId: cIns, insulationMin: 100, testVoltage: 1000, source: 'Spec EL-SP-01 §7' });
+    record('work fronts (AUD #19): a linked instrument required: none and an unknown code refused; an expired calibration and no certificate refused; "<200" under range against 100 MΩ is not decided, proposes no nonconformity and does not credit the test step; ">2000" over range with 100 passes; the qualifiers and the instrument link are kept',
+      i19None === 'instrument-required' && i19Unk === 'instrument-unknown' && i19Exp === 'instrument-expired' && i19NoCert === 'instrument-uncertified'
+        && i19Ind.result === 'indeterminate' && i19Ind.ncr === null && i19Ind.instrumentLinked && i19Prog.test?.result === 'indeterminate'
+        && i19Pass.result === 'pass' && i19Hist[0]!.qualifiers?.join() === ',>' && i19Hist[0]!.instrumentLinked && i19Hist[1]!.qualifiers?.[0] === '<',
+      JSON.stringify({ i19None, i19Unk, i19Exp, i19NoCert, ind: i19Ind.result, prog: i19Prog.test?.result, pass: i19Pass.result, hist: i19Hist.slice(0, 2).map((h) => [h.result, h.qualifiers, h.instrumentLinked]) }));
+
     /* WF-3e (§9.3, E13): a second size kept on one drum of 100 m with a lead time of 21 days; two cables (cut 86 and 65 m)
        in a package starting four weeks on: 151 needed against 100 free is 51 short, one drum of 100 m, needed 21 days
        before the start; the draft requisition names the item and the date. The power cables (K1, K2, K4 of 423, 333,

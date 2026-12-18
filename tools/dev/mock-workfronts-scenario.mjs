@@ -163,7 +163,7 @@ export function workFrontsRoutes() {
       /* WF-3d: the cable work's parts are its steps; the test settings and each cable's steps done and latest test */
       settings: S.cableSettings ?? { testComponentId: null, rule: null, source: null }, steps: STEPS,
       progress: Object.fromEntries(S.cables.map((c) => [c.id, { done: (S.cableDone[c.tag] ?? []).map((k) => STEPS.find((x) => x.code === k).id), test: S.cableTests[c.tag] ?? null }])) }]],
-    ['PUT', /^\/site\/projects\/[^/]+\/cables\/settings$/, (u, raw) => { const b = body(raw); S.cableSettings = { testComponentId: b.testComponentId, rule: { minMOhm: b.insulationMin, voltage: b.testVoltage }, source: b.source ?? null }; return [204, null]; }],
+    ['PUT', /^\/site\/projects\/[^/]+\/cables\/settings$/, (u, raw) => { const b = body(raw); S.cableSettings = { testComponentId: b.testComponentId, rule: { minMOhm: b.insulationMin, voltage: b.testVoltage }, source: b.source ?? null, instrumentRequired: !!b.instrumentRequired }; return [204, null]; }],
     /* the real rules: a test needs the cable cut and its earlier steps; the lowest reading against the project's limit */
     ['POST', /^\/site\/cables\/[^/]+\/tests$/, (u, raw) => { const b = body(raw); const c = S.cables.find((x) => x.id === u.split('/')[3]); const st = S.cableSettings;
       if (!st?.rule) return problem(409, 'no-test-rule', 'No rule');
@@ -171,10 +171,15 @@ export function workFrontsRoutes() {
       const missing = dom.stepsBefore(STEPS, st.testComponentId).filter((x) => !done.has(x));
       const g = dom.testRecordGate({ cut: c.state !== 'planned', missing });
       if (g) return problem(409, g === 'not-cut' ? 'cable-not-cut' : 'cable-steps-missing', g);
-      const v = dom.insulationVerdict(st.rule, { voltage: b.voltage, readings: b.readings });
+      const v = dom.insulationVerdict(st.rule, { voltage: b.voltage, readings: b.readings, qualifiers: b.qualifiers ?? undefined });
       if (v.issue) return problem(422, v.issue === 'voltage' ? 'test-voltage' : 'test-readings', v.issue);
-      const result = v.pass ? 'pass' : 'fail'; S.cableTests[c.tag] = { result, lowest: v.lowest, limit: st.rule.minMOhm, voltage: b.voltage, on: today() };
-      return [201, { id: nid('ct'), result, lowest: v.lowest, limit: st.rule.minMOhm, ncr: v.pass ? null : { workItemId: 'wi-3', componentId: st.testComponentId, tags: [c.tag], source: 'site', severity: 'major', title: `Insulation test failed: ${c.tag}`, requirement: st.source } }]; }],
+      /* AUD #19: the instrument by its equipment code (mock equipment: MEG-1 valid, MEG-OLD expired), its certificate on the day */
+      const inst = (b.instrument ?? '').trim().toUpperCase(); const eq = { 'MEG-1': '2099-12-31', 'MEG-OLD': '2020-01-31' }[inst];
+      if (!inst && st.instrumentRequired) return problem(422, 'instrument-required', 'No');
+      if (inst && !eq && st.instrumentRequired) return problem(422, 'instrument-unknown', 'No');
+      if (eq && dom.certState(eq, today()) === 'expired') return problem(409, 'instrument-expired', 'No');
+      const result = v.result; S.cableTests[c.tag] = { result, lowest: v.lowest, limit: st.rule.minMOhm, voltage: b.voltage, on: today() };
+      return [201, { id: nid('ct'), result, lowest: v.lowest, limit: st.rule.minMOhm, ncr: result !== 'fail' ? null : { workItemId: 'wi-3', componentId: st.testComponentId, tags: [c.tag], source: 'site', severity: 'major', title: `Insulation test failed: ${c.tag}`, requirement: st.source } }]; }],
     /* WF-4a: piping on the tag work wi-3 with the real rules (checkWeldList, diffWelds, qualCheck, diameterInches) */
     ['GET', /^\/site\/projects\/[^/]+\/piping$/, () => { const lw = lastWelds(); return [200, { classes: S.pipe.classes, lines: S.pipe.lines, can: { plan: true, report: true },
       welders: S.pipe.welders.map((w) => ({ ...w, lastWeld: lw[w.stamp] ?? {}, quals: w.quals.map((q) => ({ ...q, today: dom.qualCheck({ ...w, lastWeld: lw[w.stamp] ?? {} }, { process: q.process, material: q.material, size: q.sizeMin, on: today() }) })) })) }]; }],

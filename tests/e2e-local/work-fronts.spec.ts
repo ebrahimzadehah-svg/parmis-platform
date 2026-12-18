@@ -304,7 +304,7 @@ test('WF-3 §9.4: on the approved plan a cut is recorded from the printed marks 
   await expect(dlg.getByText('This cable is already cut.')).toBeVisible();
 });
 
-test('WF-3d §6.7, §9.5 (E9, E10): the project sets the insulation acceptance; a test before the termination is refused; below the limit it fails by itself and proposes a nonconformity on the cable; at the limit it passes', async ({ page, request, baseURL }) => {
+test('WF-3d §6.7, §9.5 (E9, E10; AUD #19): the project sets the insulation acceptance; a test before the termination is refused; below the limit it fails by itself and proposes a nonconformity on the cable; at the limit it passes', async ({ page, request, baseURL }) => {
   await page.goto(`/?lang=en#/p/${P1}?tab=fronts`);
   await page.locator('[data-cables-link]').click();
   await page.locator('[data-paste]').fill('K1\tMCC-1\tP-101\tCAB4X16\tT1\t410\nK2\tMCC-1\tP-101\tCAB4X16\tT1\t330\nK3\tMCC-1\tP-101\tCAB4X16\tT1\t290');
@@ -328,7 +328,7 @@ test('WF-3d §6.7, §9.5 (E9, E10): the project sets the insulation acceptance; 
   await expect(page.locator('[data-test="K3"]')).toHaveCount(0);
   await page.locator('[data-test="K2"]').click();
   let dlg = page.getByRole('dialog');
-  await dlg.getByLabel('Readings (MΩ, separated by spaces)').fill('500 400');
+  await dlg.getByLabel('Readings (MΩ, separated by spaces; over the range: >2000)').fill('500 400');
   await dlg.getByRole('button', { name: 'Test' }).click();
   await expect(dlg.getByText('The earlier steps of this cable are not done yet (a test comes after the termination).')).toBeVisible();
   await dlg.getByRole('button', { name: 'Cancel' }).click();
@@ -336,7 +336,7 @@ test('WF-3d §6.7, §9.5 (E9, E10): the project sets the insulation acceptance; 
   await page.locator('[data-test="K1"]').click();
   dlg = page.getByRole('dialog');
   await dlg.getByLabel('Test voltage (V)').fill('500');
-  await dlg.getByLabel('Readings (MΩ, separated by spaces)').fill('500 80 900');
+  await dlg.getByLabel('Readings (MΩ, separated by spaces; over the range: >2000)').fill('500 80 900');
   await expect(dlg.locator('[data-lowest]')).toHaveAttribute('data-lowest', '80');
   await dlg.getByRole('button', { name: 'Test' }).click();
   await expect(dlg.getByText('The test voltage is below what the project requires.')).toBeVisible();
@@ -352,10 +352,28 @@ test('WF-3d §6.7, §9.5 (E9, E10): the project sets the insulation acceptance; 
   expect(ncr).toMatchObject({ componentId: 'st-ins', tags: ['K1'], severity: 'major', source: 'site', requirement: 'Project spec E-001 §7' });
   expect(ncr.title).toContain('Insulation test K1: Failed: lowest 80 MΩ');
   await expect(page.locator('[data-cable="K1"] [data-test-result="fail"]')).toBeVisible();
-  /* after the repair, at the limit it passes */
+  /* AUD #19: the project requires a linked instrument; none, then an expired one, are refused; "<200" (under the
+     instrument's range) cannot prove 100 MΩ: not decided, never a pass, and no nonconformity */
+  await page.locator('[data-instrument-required-box]').check();
+  await page.locator('[data-save-settings]').click();
+  await expect(page.locator('[data-instrument-required]')).toBeVisible();
   await page.locator('[data-test="K1"]').click();
   dlg = page.getByRole('dialog');
-  await dlg.getByLabel('Readings (MΩ, separated by spaces)').fill('100 250');
+  await dlg.getByLabel('Readings (MΩ, separated by spaces; over the range: >2000)').fill('<200 500');
+  await dlg.getByRole('button', { name: 'Test' }).click();
+  await expect(dlg.getByText('Name the instrument (its equipment code): the project requires it.')).toBeVisible();
+  await dlg.getByLabel('Instrument', { exact: true }).fill('MEG-OLD');
+  await dlg.getByRole('button', { name: 'Test' }).click();
+  await expect(dlg.getByText('The instrument’s certificate has expired: the test cannot be recorded with it.')).toBeVisible();
+  await dlg.getByLabel('Instrument', { exact: true }).fill('MEG-1');
+  await dlg.getByRole('button', { name: 'Test' }).click();
+  await expect(page.getByText('Not decided: a reading at the instrument’s range cannot prove the limit.', { exact: false })).toBeVisible();
+  await expect(page.locator('[data-cable="K1"] [data-test-result="indeterminate"]')).toBeVisible();
+  /* after the repair, at the limit it passes ('>2000' over the range proves the limit) */
+  await page.locator('[data-test="K1"]').click();
+  dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Instrument', { exact: true }).fill('MEG-1');
+  await dlg.getByLabel('Readings (MΩ, separated by spaces; over the range: >2000)').fill('100 >2000');
   await dlg.getByRole('button', { name: 'Test' }).click();
   await expect(page.getByText('Passed: lowest 100 MΩ')).toBeVisible();
   await expect(page.locator('[data-cable="K1"] [data-test-result="pass"]')).toBeVisible();
