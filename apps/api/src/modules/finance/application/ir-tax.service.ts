@@ -524,7 +524,7 @@ export class IrTaxService {
         const u = await trx.updateTable('fin_tax_filings').set((eb) => ({ adjustments: JSON.stringify(adj), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', row.id).where('version', '=', b.expectedVersion).executeTakeFirst();
         if (!Number(u.numUpdatedRows)) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
       } else await trx.insertInto('fin_tax_filings').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), form: IR_VAT_FORM, period, state: 'draft', adjustments: JSON.stringify(adj), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
-      await this.audit.record(trx, ctx, { action: 'finance.tax.vat-adjusted', objectModule: 'finance', objectType: 'tax-filing', objectId: `${le}:${period}`, changes: { line: b.line, value: b.value, reason: b.reason } });
+      await this.audit.record(trx, ctx, { action: 'finance.tax.vat-adjusted', objectModule: 'finance', objectType: 'tax-filing', objectId: le, changes: { form: IR_VAT_FORM, period, line: b.line, value: b.value, reason: b.reason } });
     });
   }
   async finalize(ctx: RequestContext, le: string, form: 'vat' | 'ttms', period: string, expectedVersion: number): Promise<void> {
@@ -542,7 +542,7 @@ export class IrTaxService {
         const u = await trx.updateTable('fin_tax_filings').set((eb) => ({ state: 'final', snapshot: JSON.stringify(snapshot), finalized_by: toBin(r.me), finalized_at: now(), updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', row.id).where('version', '=', expectedVersion).executeTakeFirst();
         if (!Number(u.numUpdatedRows)) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
       } else await trx.insertInto('fin_tax_filings').values({ id: toBin(uuidv7()), legal_entity_id: toBin(le), form: key, period, state: 'final', adjustments: JSON.stringify({}), snapshot: JSON.stringify(snapshot), finalized_by: toBin(r.me), finalized_at: now(), created_by: toBin(r.me), updated_by: toBin(r.me) }).execute();
-      await this.audit.record(trx, ctx, { action: 'finance.tax.filing-finalized', objectModule: 'finance', objectType: 'tax-filing', objectId: `${le}:${key}:${period}`, changes: { fingerprint: fingerprintOf(snapshot) } });
+      await this.audit.record(trx, ctx, { action: 'finance.tax.filing-finalized', objectModule: 'finance', objectType: 'tax-filing', objectId: le, changes: { form: key, period, fingerprint: fingerprintOf(snapshot) } });
     });
   }
   async reopen(ctx: RequestContext, le: string, form: 'vat' | 'ttms', period: string, reason: string, expectedVersion: number): Promise<void> {
@@ -553,7 +553,7 @@ export class IrTaxService {
     if (Number(row.version) !== expectedVersion) throw new ProblemException(409, 'version-conflict', 'Changed meanwhile');
     await r.db.transaction().execute(async (trx) => {
       await trx.updateTable('fin_tax_filings').set((eb) => ({ state: 'draft', snapshot: null, finalized_by: null, finalized_at: null, updated_by: toBin(r.me), version: eb('version', '+', 1) })).where('id', '=', row.id).execute();
-      await this.audit.record(trx, ctx, { action: 'finance.tax.filing-reopened', objectModule: 'finance', objectType: 'tax-filing', objectId: `${le}:${key}:${period}`, changes: { reason } });
+      await this.audit.record(trx, ctx, { action: 'finance.tax.filing-reopened', objectModule: 'finance', objectType: 'tax-filing', objectId: le, changes: { form: key, period, reason } });
     });
   }
   /* the VAT of each quarter of the year, for the chart (output against deductible input) */
