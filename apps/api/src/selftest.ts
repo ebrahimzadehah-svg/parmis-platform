@@ -7819,6 +7819,27 @@ async function payrollSelftest(database: Database, mig: Kysely<any>, emails: str
         preview.summary.new === 1 && preview.summary.update === 2 && preview.summary.error === 2 && preview.rows.find((r) => r.line === 5)?.action === 'update' && preview.rows.find((r) => r.line === 6)?.issues.includes('code-conflict') === true && !preview.committed && done.committed && countAfter === countBefore + 1
           && w1after.profile.insuranceNo === '87654321' && w1after.profile.fatherName === 'محمد',
         JSON.stringify({ preview: preview.summary, countBefore, countAfter, ins: w1after.profile.insuranceNo }));
+      /* F-078: the project's organisation chart: a position reports to another, a loop is refused, the payroll officer
+         cannot change it; the holder of the day, the vacant seats and the totals; a day before the positions shows none */
+      const { PositionService } = await import('./modules/staff/application/positions.service');
+      const orgs = app.get(PositionService);
+      const job = await orgs.createJob(ctxOf(hrA), { code: `J-PM-${stamp}`, title: { fa: 'مدیر پروژه', en: 'Project manager', fr: 'Chef de projet' }, validFrom: '2026-01-01' });
+      const job2 = await orgs.createJob(ctxOf(hrA), { code: `J-W-${stamp}`, title: { fa: 'جوشکار', en: 'Welder', fr: 'Soudeur' }, validFrom: '2026-01-01' });
+      const pm = await orgs.createPosition(ctxOf(hrA), { code: `PM-${stamp}`, jobId: job.id, legalEntityId: le, projectId: pid, headcount: 1, validFrom: '2026-01-01' });
+      const weld = await orgs.createPosition(ctxOf(hrA), { code: `WD-${stamp}`, jobId: job2.id, legalEntityId: le, projectId: pid, headcount: 2, validFrom: '2026-01-01', reportsToId: pm.id });
+      const loop = await slug(orgs.setReportsTo(ctxOf(hrA), pm.id, weld.id));
+      const officerOrg = await slug(orgs.setReportsTo(ctxOf(officer), weld.id, null));
+      const asgId = await orgs.propose(ctxOf(hrA), { employeeId: w1.id, positionId: weld.id, kind: 'primary', allocationPct: 100, validFrom: '2026-01-01' });
+      const listed = await orgs.allAssignments(ctxOf(hrA), { state: 'draft' });
+      await orgs.approve(ctxOf(hrA), asgId.id, listed.items.find((x) => x.id === asgId.id)!.version);
+      const ch = await orgs.chart(ctxOf(hrA), { on: '2026-12-19', projectId: pid });
+      const before2026 = await orgs.chart(ctxOf(hrA), { on: '2025-06-01', projectId: pid });
+      const wnode = ch.roots[0]?.children[0];
+      record('staff (F-078): project org chart: the welder position under the project manager; a loop refused; the payroll officer cannot change it; the holder of the day, vacant seats and totals; none before the positions began',
+        ch.roots.length === 1 && ch.roots[0]!.id === pm.id && wnode?.id === weld.id && wnode.holders.some((h) => h.employeeId === w1.id) && wnode.vacant === 1 && ch.roots[0]!.vacant === 1
+          && ch.totals.positions === 2 && ch.totals.seats === 3 && ch.totals.filled === 1 && ch.totals.vacant === 2 && ch.titles[pm.id]?.fa === 'مدیر پروژه'
+          && loop === 'reports-to-loop' && officerOrg === 'permission-denied' && before2026.totals.positions === 0,
+        JSON.stringify({ roots: ch.roots.map((r) => r.code), totals: ch.totals, loop, officerOrg, before: before2026.totals }));
     }
   } finally {
     await app.close();

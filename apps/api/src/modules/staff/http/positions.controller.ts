@@ -19,7 +19,7 @@ const code = z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9._-]+$/);
 const jobBody = z.strictObject({ code, ...jobVersion });
 const jobVersionBody = z.strictObject({ ...jobVersion, expectedVersion: z.number().int().min(1) });
 const establishmentBody = z.strictObject({ legalEntityId: uuid, code, name: z.string().trim().min(1).max(200), identifiers: z.record(z.string().regex(/^[a-zA-Z]{2,30}$/), z.string().trim().max(40)).optional(), operationalUnitId: uuid.nullable().optional() });
-const positionBody = z.strictObject({ code, jobId: uuid, legalEntityId: uuid, establishmentId: uuid.nullable().optional(), orgUnitId: uuid.nullable().optional(), operationalUnitId: uuid.nullable().optional(), projectId: uuid.nullable().optional(), costCenter: z.string().trim().max(40).nullable().optional(), headcount: z.number().int().min(1).max(10000), validFrom: date, validTo: date.nullable().optional() });
+const positionBody = z.strictObject({ code, jobId: uuid, legalEntityId: uuid, establishmentId: uuid.nullable().optional(), orgUnitId: uuid.nullable().optional(), operationalUnitId: uuid.nullable().optional(), projectId: uuid.nullable().optional(), costCenter: z.string().trim().max(40).nullable().optional(), headcount: z.number().int().min(1).max(10000), validFrom: date, validTo: date.nullable().optional(), reportsToId: uuid.nullable().optional() });
 const pct = z.number().min(0).max(100);
 const assignmentBody = z.strictObject({ employeeId: uuid, positionId: uuid, kind: z.enum(['primary', 'additional', 'acting', 'temporary']), allocationPct: pct, managerUserId: uuid.nullable().optional(), validFrom: date, validTo: date.nullable().optional(), reason: z.string().trim().max(500).nullable().optional(), supersedesId: uuid.nullable().optional() });
 const versionBody = z.strictObject({ expectedVersion: z.number().int().min(1) });
@@ -49,6 +49,14 @@ export class PositionController {
   list(@Ctx() ctx: RequestContext) { return this.positions.positions(ctx); }
   @Post('positions') @Authenticated() @HttpCode(201)
   createPosition(@Ctx() ctx: RequestContext, @Body(new ZodPipe(positionBody)) b: z.infer<typeof positionBody>) { return this.positions.createPosition(ctx, b); }
+
+  /* F-078 */
+  @Put('positions/:id/reports-to') @Authenticated() @HttpCode(204)
+  async reportsTo(@Ctx() ctx: RequestContext, @Param('id', id) pid: string, @Body(new ZodPipe(z.strictObject({ reportsToId: uuid.nullable() }))) b: { reportsToId: string | null }) { await this.positions.setReportsTo(ctx, pid, b.reportsToId); }
+  @Get('org-chart') @Authenticated()
+  chart(@Ctx() ctx: RequestContext, @Query(new ZodPipe(z.strictObject({ on: date.optional(), projectId: uuid.optional() }))) q: { on?: string; projectId?: string }) { return this.positions.chart(ctx, q); }
+  @Get('assignments') @Authenticated()
+  allAssignments(@Ctx() ctx: RequestContext, @Query(new ZodPipe(z.strictObject({ state: z.enum(['draft', 'approved', 'cancelled', 'superseded']).optional() }))) q: { state?: string }) { return this.positions.allAssignments(ctx, q); }
 
   @Get('employees/:id/assignments') @Authenticated()
   assignmentsOf(@Ctx() ctx: RequestContext, @Param('id', id) eid: string) { return this.positions.assignmentsOf(ctx, eid); }

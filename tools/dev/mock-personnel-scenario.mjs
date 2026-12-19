@@ -1,4 +1,4 @@
-/* F-070 personnel file, development only, synthetic people only, with the real rules (@pax/domain personnel.ts): the
+/* F-070 personnel file and F-078 organisation, development only, synthetic people only, with the real rules (@pax/domain personnel.ts): the
    checks of a profile, the required-documents checklist and the import of a staff list. The role is switched with
    POST /__e2e/personnel/role {role: 'hr' | 'officer'}: HR writes, the payroll officer only reads. Reset:
    POST /__e2e/personnel/reset. */
@@ -26,6 +26,21 @@ function fresh() {
       { id: P2, ref: `emp:${P2}`, userId: null, fullName: 'کارگر نمونه دو', staffCode: 'K-02', hireDate: '2025-06-01', endDate: null, position: 'لوله‌کش', managerUserId: null, status: 'active', version: 1 },
     ],
     profiles: { [P1]: { ...EMPTY, firstName: 'کارگر', lastName: 'نمونه یک', nationalId: '0013542419' } }, docs: [], codes: [],
+    /* F-078: a project manager, a site supervisor under them, three welders' seats under the supervisor */
+    jobs: [
+      { id: 'j-pm', code: 'J-PM', status: 'active', currentVersionNo: 1, version: 1, versions: [{ versionNo: 1, validFrom: '2026-01-01', title: { fa: 'مدیر پروژه', en: 'Project manager', fr: 'Chef de projet' }, family: null, level: null, classification: {} }] },
+      { id: 'j-su', code: 'J-SU', status: 'active', currentVersionNo: 1, version: 1, versions: [{ versionNo: 1, validFrom: '2026-01-01', title: { fa: 'سرپرست کارگاه', en: 'Site supervisor', fr: 'Chef de chantier' }, family: null, level: null, classification: {} }] },
+      { id: 'j-w', code: 'J-W', status: 'active', currentVersionNo: 1, version: 1, versions: [{ versionNo: 1, validFrom: '2026-01-01', title: { fa: 'جوشکار', en: 'Welder', fr: 'Soudeur' }, family: 'جوشکاری', level: null, classification: {} }] },
+    ],
+    positions: [
+      { id: 'po-pm', code: 'PM-01', jobId: 'j-pm', legalEntityId: 'le-1', projectId: PROJ, headcount: 1, validFrom: '2026-01-01', validTo: null, reportsToId: null },
+      { id: 'po-su', code: 'SU-01', jobId: 'j-su', legalEntityId: 'le-1', projectId: PROJ, headcount: 1, validFrom: '2026-01-01', validTo: null, reportsToId: 'po-pm' },
+      { id: 'po-w', code: 'WD-01', jobId: 'j-w', legalEntityId: 'le-1', projectId: PROJ, headcount: 3, validFrom: '2026-01-01', validTo: null, reportsToId: 'po-su' },
+    ],
+    assignments: [
+      { id: 'as-1', employeeId: P1, positionId: 'po-w', kind: 'primary', allocationPct: 100, validFrom: '2026-01-01', validTo: null, state: 'approved', reason: null, version: 2 },
+      { id: 'as-2', employeeId: P2, positionId: 'po-su', kind: 'primary', allocationPct: 100, validFrom: '2026-01-01', validTo: null, state: 'draft', reason: null, version: 1 },
+    ],
   };
 }
 fresh();
@@ -42,11 +57,48 @@ const fileView = (e) => {
 };
 const denied = () => problem(403, 'permission-denied', 'Needs staff.employee.manage');
 
+export const personnelPerms = ['staff.position.view', 'staff.position.manage'];
+const lifeOf = (a) => (a.state !== 'approved' ? a.state : today() < a.validFrom ? 'planned' : !a.validTo || a.validTo >= today() ? 'effective' : 'ended');
+const titleOf = (p) => S.jobs.find((j) => j.id === p.jobId)?.versions.at(-1).title ?? { fa: p.code, en: p.code, fr: p.code };
+const occupied = (pid) => S.assignments.filter((a) => a.positionId === pid && a.state === 'approved' && a.kind !== 'acting' && lifeOf(a) === 'effective').length;
+const nameOf = (id) => S.employees.find((e) => e.id === id)?.fullName ?? '—';
+
 export function personnelRoutes() {
   const emp = (u) => S.employees.find((e) => e.id === u.match(/personnel\/([^/?]+)/)[1]);
   return [
     ['POST', /^\/__e2e\/personnel\/reset$/, () => { fresh(); return [204, null]; }],
     ['POST', /^\/__e2e\/personnel\/role$/, (_u, raw) => { S.role = body(raw).role ?? 'hr'; return [204, null]; }],
+    /* F-078 */
+    ['GET', /^\/staff\/org-chart\?/, (u) => {
+      const q = new URLSearchParams(u.split('?')[1]); const on = q.get('on') || today(); const projectId = q.get('projectId') || null;
+      const c = dom.orgChart(S.positions.map((p) => ({ ...p, title: '' })), S.assignments.map((a) => ({ ...a, name: nameOf(a.employeeId) })), on, projectId);
+      return [200, { on, projectId, roots: c.roots, totals: c.totals, titles: Object.fromEntries(S.positions.map((p) => [p.id, titleOf(p)])), projects: [{ id: PROJ, code: 'P-100', name: 'پروژه نمونه' }], can: { manage: manage() } }];
+    }],
+    ['GET', /^\/staff\/positions$/, () => [200, { items: S.positions.map((p) => ({ ...p, jobCode: S.jobs.find((j) => j.id === p.jobId)?.code, occupied: occupied(p.id) })), legalEntities: [{ id: 'le-1', name: 'شرکت نمونه' }], projects: [{ id: PROJ, code: 'P-100', name: 'پروژه نمونه' }], can: { manage: manage() } }]],
+    ['GET', /^\/staff\/jobs$/, () => [200, { items: S.jobs, can: { manage: manage() } }]],
+    ['POST', /^\/staff\/jobs$/, (_u, raw) => { if (!manage()) return denied(); const b = body(raw); const id = `j-${++seq}`; S.jobs.push({ id, code: b.code, status: 'active', currentVersionNo: 1, version: 1, versions: [{ versionNo: 1, validFrom: b.validFrom, title: b.title, family: b.family ?? null, level: b.level ?? null, classification: {} }] }); return [201, { id }]; }],
+    ['POST', /^\/staff\/positions$/, (_u, raw) => {
+      if (!manage()) return denied(); const b = body(raw);
+      if (S.positions.some((p) => p.code === b.code)) return problem(409, 'duplicate-code', 'Another position has this code');
+      const id = `po-${++seq}`; S.positions.push({ id, code: b.code, jobId: b.jobId, legalEntityId: b.legalEntityId, projectId: b.projectId ?? null, headcount: b.headcount, validFrom: b.validFrom, validTo: null, reportsToId: b.reportsToId ?? null }); return [201, { id }];
+    }],
+    ['PUT', /^\/staff\/positions\/[^/]+\/reports-to$/, (u, raw) => {
+      if (!manage()) return denied(); const id = u.split('/')[3]; const b = body(raw);
+      if (dom.reportsToLoop(S.positions, id, b.reportsToId)) return problem(409, 'reports-to-loop', 'A position cannot report to itself or to one of its own subordinates');
+      S.positions = S.positions.map((p) => (p.id === id ? { ...p, reportsToId: b.reportsToId } : p)); return [204, null];
+    }],
+    ['GET', /^\/staff\/assignments(\?|$)/, (u) => { const st = new URLSearchParams(u.split('?')[1] ?? '').get('state'); return [200, { items: S.assignments.filter((a) => !st || a.state === st).map((a) => ({ ...a, employeeName: nameOf(a.employeeId), positionCode: S.positions.find((p) => p.id === a.positionId)?.code, life: lifeOf(a) })).sort((a, b) => b.validFrom.localeCompare(a.validFrom)), can: { manage: manage() } }]; }],
+    ['POST', /^\/staff\/assignments$/, (_u, raw) => { if (!manage()) return denied(); const b = body(raw); const id = `as-${++seq}`; S.assignments.push({ id, employeeId: b.employeeId, positionId: b.positionId, kind: b.kind, allocationPct: b.allocationPct, validFrom: b.validFrom, validTo: b.validTo ?? null, state: 'draft', reason: null, version: 1 }); return [201, { id }]; }],
+    ['POST', /^\/staff\/assignments\/[^/]+\/approve$/, (u) => {
+      if (!manage()) return denied(); const a = S.assignments.find((x) => x.id === u.split('/')[3]); const p = S.positions.find((x) => x.id === a.positionId);
+      if (a.kind !== 'acting' && occupied(p.id) >= p.headcount) return problem(400, 'validation', 'The assignment cannot be approved', ['position-full']);
+      a.state = 'approved'; a.version++; return [204, null];
+    }],
+    ['POST', /^\/staff\/assignments\/[^/]+\/cancel$/, (u) => { if (!manage()) return denied(); const a = S.assignments.find((x) => x.id === u.split('/')[3]); a.state = 'cancelled'; a.version++; return [204, null]; }],
+    ['POST', /^\/staff\/assignments\/[^/]+\/end$/, (u, raw) => {
+      if (!manage()) return denied(); const a = S.assignments.find((x) => x.id === u.split('/')[3]); const b = body(raw);
+      a.state = 'superseded'; const id = `as-${++seq}`; S.assignments.push({ ...a, id, validTo: b.validTo, state: 'approved', reason: b.reason, version: 1 }); return [201, { id }];
+    }],
     ['GET', /^\/staff\/employees$/, () => [200, { items: S.employees, canManage: manage() }]],
     ['GET', /^\/staff\/personnel\/checklist$/, () => [200, { items: S.employees.filter((e) => e.status === 'active').map((e) => ({ employeeId: e.id, missing: missing(e.id) })) }]],
     ['POST', /^\/staff\/personnel\/import$/, (_u, raw) => {

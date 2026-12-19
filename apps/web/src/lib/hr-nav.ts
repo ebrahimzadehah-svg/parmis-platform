@@ -8,13 +8,15 @@ import { useT } from '@/lib/i18n';
 import { useReady } from '@/lib/session';
 import type { ModuleNav, ModuleNavItem } from '@/shell/shell';
 
-export type HrPage = 'home' | 'employees' | 'month' | 'entry' | 'exceptions' | 'months' | 'shifts' | 'allocation' | 'clock' | 'leave' | 'balances' | 'pay-runs' | 'pay-decrees' | 'pay-settlements' | 'pay-rules' | 'pay-mine' | 'pay-access';
+export type HrPage = 'home' | 'employees' | 'org-chart' | 'positions' | 'assignments' | 'month' | 'entry' | 'exceptions' | 'months' | 'shifts' | 'allocation' | 'clock' | 'leave' | 'balances' | 'pay-runs' | 'pay-decrees' | 'pay-settlements' | 'pay-rules' | 'pay-mine' | 'pay-access';
 
 /** which HR page the address shows */
 export function hrPageOf(segments: string[], view: string | null): HrPage | null {
   const [first] = segments;
   if (first === 'hr') return 'home';
   if (first === 'employees') return 'employees';
+  /* F-078 */
+  if (first === 'organization') return segments[1] === 'positions' ? 'positions' : segments[1] === 'assignments' ? 'assignments' : 'org-chart';
   if (first === 'leave') return view === 'balances' ? 'balances' : 'leave';
   /* ADR-097: payroll */
   if (first === 'payroll') { const s = segments[1]; return s === 'decrees' ? 'pay-decrees' : s === 'settlements' ? 'pay-settlements' : s === 'rules' ? 'pay-rules' : s === 'mine' ? 'pay-mine' : s === 'access' ? 'pay-access' : 'pay-runs'; }
@@ -35,7 +37,8 @@ export function useHrNav(): ModuleNav | undefined {
   const manage = can('hr.attendance.manage'); const view = can('hr.attendance.view');
   const payroll = can('hr.payroll.prepare') || can('hr.payroll.approve') || can('hr.payroll.view-salaries');
   const groups = [
-    { key: 'people', label: t.hr.groups.people, items: [...(can('staff.employee.view') ? [item('employees', t.employees.title, '/employees')] : [])] },
+    { key: 'people', label: t.hr.groups.people, items: [...(can('staff.employee.view') ? [item('employees', t.employees.title, '/employees')] : []),
+      ...(can('staff.position.view') ? [item('org-chart', t.organization.tabs.chart, '/organization'), item('positions', t.organization.tabs.positions, '/organization/positions'), item('assignments', t.organization.tabs.assignments, '/organization/assignments')] : [])] },
     { key: 'time', label: t.hr.groups.time, items: [
       item('month', t.hr.month, '/attendance'),
       ...(manage ? [item('entry', A.entry, '/attendance', { view: 'entry' })] : []),

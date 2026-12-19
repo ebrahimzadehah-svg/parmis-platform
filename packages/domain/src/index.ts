@@ -118,3 +118,4 @@ export * from './bonded-joints';
 export * from './material-trace';
 export * from './rotation';
 export * from './personnel';
+export * from './org-chart';

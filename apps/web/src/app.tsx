@@ -24,6 +24,7 @@ import { MyTasksPage } from '@/pages/workflow/procedure';
 import { LeavePage } from '@/pages/staff/leave';
 import { EmployeesPage } from '@/pages/staff/employees';
 import { PersonnelPage } from '@/pages/staff/personnel';
+import { OrganizationPage } from '@/pages/staff/organization';
 import { HrHomePage } from './pages/hr/home';
 import { AttendancePage } from '@/pages/hr/attendance';
 import { PayrollPage } from '@/pages/hr/payroll';
@@ -128,6 +129,8 @@ function Router() {
           case 'tasks': return <MyTasksPage />;
           case 'leave': return <LeavePage />;
           case 'employees': return second ? <PersonnelPage key={second} id={second} /> : <EmployeesPage />;
+          /* F-078 */
+          case 'organization': return <OrganizationPage key={second ?? 'chart'} section={second} />;
           case 'attendance': return <AttendancePage />;
           case 'hr': return <HrHomePage />;
           /* ADR-097: Iranian payroll */

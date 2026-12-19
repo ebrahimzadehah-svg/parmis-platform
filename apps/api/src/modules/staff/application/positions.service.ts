@@ -6,7 +6,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { asOf, between, checkAssignment, checkSplits, daysIncl, isDay, lifeOf, type AssignmentKind, type CostSplit, type DatedAssignment, type Segment } from '@pax/domain';
+import { asOf, between, checkAssignment, checkSplits, daysIncl, isDay, lifeOf, orgChart, reportsToLoop, type AssignmentKind, type CostSplit, type DatedAssignment, type Segment } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -30,7 +30,7 @@ const dayBefore = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) - 86_400_
    collective agreement); a person's own step or coefficient is on their contract (hr) */
 export interface Classification { 'ir-job-plan'?: { grade: number }; 'fr-ccn'?: { idcc: string; category: 'ouvrier' | 'etam' | 'cadre'; coefficient?: number | null; position?: string | null } }
 export interface JobVersionInput { title: L3; family?: string | null; level?: string | null; classification?: Classification; validFrom: string; note?: string | null }
-export interface PositionInput { code: string; jobId: string; legalEntityId: string; establishmentId?: string | null; orgUnitId?: string | null; operationalUnitId?: string | null; projectId?: string | null; costCenter?: string | null; headcount: number; validFrom: string; validTo?: string | null }
+export interface PositionInput { code: string; jobId: string; legalEntityId: string; establishmentId?: string | null; orgUnitId?: string | null; operationalUnitId?: string | null; projectId?: string | null; costCenter?: string | null; headcount: number; validFrom: string; validTo?: string | null; reportsToId?: string | null }
 export interface AssignmentInput { employeeId: string; positionId: string; kind: AssignmentKind; allocationPct: number; managerUserId?: string | null; validFrom: string; validTo?: string | null; reason?: string | null }
 export interface SplitInput { validFrom: string; validTo?: string | null; costCenter?: string | null; projectId?: string | null; pct: number }
 
@@ -149,15 +149,18 @@ export class PositionService {
     const db = this.db(ctx);
     const rows = await db.selectFrom('stf_positions as p').innerJoin('stf_jobs as j', 'j.id', 'p.job_id').selectAll('p').select(['j.code as job_code']).orderBy('p.code').execute();
     const seats = await db.selectFrom('stf_assignments').selectAll().where('state', '=', 'approved').execute();
+    /* F-078: what the position dialog chooses from */
+    const [entities, projects] = await Promise.all([db.selectFrom('core_legal_entities').select(['id', 'name']).orderBy('name').execute() as Promise<Row[]>, db.selectFrom('core_projects').select(['id', 'code', 'name']).orderBy('code').execute() as Promise<Row[]>]);
     const d = today();
     return {
       items: rows.map((r) => ({ ...this.positionView(r), jobCode: r.job_code as string, occupied: asOf(seats.map(asg).filter((a) => a.positionId === fromBin(r.id) && a.kind !== 'acting'), d).length })),
+      legalEntities: entities.map((e) => ({ id: fromBin(e.id), name: String(e.name) })), projects: projects.map((x) => ({ id: fromBin(x.id), code: String(x.code), name: String(x.name) })),
       can: { manage: await this.can(ctx, P.manage) },
     };
   }
   private positionView(r: Row) {
     return { id: fromBin(r.id), code: r.code as string, jobId: fromBin(r.job_id), legalEntityId: fromBin(r.legal_entity_id), establishmentId: r.establishment_id ? fromBin(r.establishment_id) : null, orgUnitId: r.org_unit_id ? fromBin(r.org_unit_id) : null,
-      operationalUnitId: r.operational_unit_id ? fromBin(r.operational_unit_id) : null, projectId: r.project_id ? fromBin(r.project_id) : null, costCenter: r.cost_center ?? null, headcount: Number(r.headcount), validFrom: day(r.valid_from)!, validTo: day(r.valid_to), version: Number(r.version) };
+      operationalUnitId: r.operational_unit_id ? fromBin(r.operational_unit_id) : null, projectId: r.project_id ? fromBin(r.project_id) : null, costCenter: r.cost_center ?? null, headcount: Number(r.headcount), validFrom: day(r.valid_from)!, validTo: day(r.valid_to), reportsToId: r.reports_to_id ? fromBin(r.reports_to_id) : null, version: Number(r.version) };
   }
   async createPosition(ctx: RequestContext, b: PositionInput): Promise<{ id: string }> {
     await this.must(ctx, P.manage, b.legalEntityId);
@@ -170,15 +173,73 @@ export class PositionService {
       const e = await db.selectFrom('stf_establishments').select(['legal_entity_id', 'status']).where('id', '=', toBin(b.establishmentId)).executeTakeFirst();
       if (!e || e.status !== 'active' || fromBin(e.legal_entity_id) !== b.legalEntityId) throw invalid('The establishment belongs to another legal entity');
     }
+    if (b.reportsToId && !(await db.selectFrom('stf_positions').select('id').where('id', '=', toBin(b.reportsToId)).executeTakeFirst())) throw invalid('Choose a position of this company to report to');
     const id = uuidv7();
     await db.transaction().execute(async (trx) => {
       try {
         await trx.insertInto('stf_positions').values({ id: toBin(id), code: b.code.trim(), job_id: toBin(b.jobId), legal_entity_id: toBin(b.legalEntityId), establishment_id: bin(b.establishmentId), org_unit_id: bin(b.orgUnitId), operational_unit_id: bin(b.operationalUnitId), project_id: bin(b.projectId),
-          cost_center: b.costCenter?.trim() || null, headcount: b.headcount, valid_from: b.validFrom, valid_to: b.validTo || null, created_by: toBin(me), updated_by: toBin(me) }).execute();
+          reports_to_id: bin(b.reportsToId), cost_center: b.costCenter?.trim() || null, headcount: b.headcount, valid_from: b.validFrom, valid_to: b.validTo || null, created_by: toBin(me), updated_by: toBin(me) }).execute();
       } catch (e) { if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw new ProblemException(409, 'duplicate-code', 'Another position has this code'); throw e; }
       await this.audit.record(trx, ctx, { action: 'staff.position.created', objectModule: 'staff', objectType: 'position', objectId: id, changes: { code: b.code, job: b.jobId, headcount: b.headcount } });
     });
     return { id };
+  }
+
+  /* F-078: the position a position reports to; a superior that would close a loop is refused */
+  async setReportsTo(ctx: RequestContext, id: string, reportsToId: string | null): Promise<void> {
+    const db = this.db(ctx); const me = this.me(ctx);
+    const pos = await db.selectFrom('stf_positions').select(['legal_entity_id', 'reports_to_id']).where('id', '=', toBin(id)).executeTakeFirst();
+    if (!pos) throw notFound();
+    await this.must(ctx, P.manage, fromBin(pos.legal_entity_id));
+    await db.transaction().execute(async (trx) => {
+      const all = (await trx.selectFrom('stf_positions').select(['id', 'reports_to_id']).forUpdate().execute() as Row[]).map((r) => ({ id: fromBin(r.id), reportsToId: r.reports_to_id ? fromBin(r.reports_to_id) : null }));
+      if (reportsToId && !all.some((x) => x.id === reportsToId)) throw invalid('Choose a position of this company to report to');
+      if (reportsToLoop(all, id, reportsToId)) throw new ProblemException(409, 'reports-to-loop', 'A position cannot report to itself or to one of its own subordinates');
+      await trx.updateTable('stf_positions').set((eb) => ({ reports_to_id: bin(reportsToId), updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', toBin(id)).execute();
+      await this.audit.record(trx, ctx, { action: 'staff.position.reports-to', objectModule: 'staff', objectType: 'position', objectId: id, changes: { from: pos.reports_to_id ? fromBin(pos.reports_to_id) : null, to: reportsToId } });
+    });
+  }
+
+  /* F-078: the organisation chart of a day, for the company or one project */
+  async chart(ctx: RequestContext, q: { on?: string; projectId?: string | null }) {
+    await this.must(ctx, P.view);
+    const db = this.db(ctx);
+    const on = q.on && isDay(q.on) ? q.on : today();
+    const [rows, versions, seats, emps, projects] = await Promise.all([
+      db.selectFrom('stf_positions').selectAll().execute() as Promise<Row[]>,
+      db.selectFrom('stf_job_versions').select(['job_id', 'version_no', 'valid_from', 'title']).orderBy('valid_from').orderBy('version_no').execute() as Promise<Row[]>,
+      db.selectFrom('stf_assignments').select(['position_id', 'employee_id', 'kind', 'valid_from', 'valid_to', 'state']).where('state', '=', 'approved').execute() as Promise<Row[]>,
+      db.selectFrom('stf_employees').select(['id', 'full_name']).execute() as Promise<Row[]>,
+      db.selectFrom('core_projects').select(['id', 'code', 'name']).orderBy('code').execute() as Promise<Row[]>,
+    ]);
+    /* the job's title as of the day (its latest version from on or before it, else its first) */
+    const titleOf = (jobId: Buffer): L3 => {
+      const vs = versions.filter((v) => Buffer.compare(v.job_id, jobId) === 0);
+      const v = [...vs].reverse().find((x) => day(x.valid_from)! <= on) ?? vs[0];
+      return json<L3>(v?.title, { fa: '', en: '', fr: '' });
+    };
+    const titles = new Map(rows.map((r) => [fromBin(r.id), titleOf(r.job_id)]));
+    const name = new Map(emps.map((e) => [fromBin(e.id), String(e.full_name)]));
+    const c = orgChart(
+      rows.map((r) => ({ id: fromBin(r.id), code: String(r.code), title: '', reportsToId: r.reports_to_id ? fromBin(r.reports_to_id) : null, headcount: Number(r.headcount), validFrom: day(r.valid_from)!, validTo: day(r.valid_to), projectId: r.project_id ? fromBin(r.project_id) : null })),
+      seats.map((a) => ({ positionId: fromBin(a.position_id), employeeId: fromBin(a.employee_id), name: name.get(fromBin(a.employee_id)) ?? '—', kind: a.kind, validFrom: day(a.valid_from)!, validTo: day(a.valid_to), state: String(a.state) })),
+      on, q.projectId ?? null);
+    return { on, projectId: q.projectId ?? null, roots: c.roots, totals: c.totals, titles: Object.fromEntries(titles), projects: projects.map((p) => ({ id: fromBin(p.id), code: String(p.code), name: String(p.name) })), can: { manage: await this.can(ctx, P.manage) } };
+  }
+
+  /* F-078: every assignment of the company, newest first, for the assignments page */
+  async allAssignments(ctx: RequestContext, q: { state?: string | null }) {
+    await this.must(ctx, P.view);
+    const db = this.db(ctx);
+    let query = db.selectFrom('stf_assignments as a').innerJoin('stf_positions as p', 'p.id', 'a.position_id').innerJoin('stf_employees as e', 'e.id', 'a.employee_id')
+      .selectAll('a').select(['p.code as position_code', 'e.full_name']).orderBy('a.valid_from', 'desc').orderBy('a.created_at', 'desc').limit(1000);
+    if (q.state) query = query.where('a.state', '=', q.state);
+    const rows = await query.execute() as Row[];
+    const d = today();
+    return {
+      items: rows.map((r) => ({ ...asg(r), positionCode: String(r.position_code), employeeName: String(r.full_name), reason: r.reason ?? null, life: lifeOf(asg(r), d), version: Number(r.version) })),
+      can: { manage: await this.can(ctx, P.manage) },
+    };
   }
 
   /* ---------------------------------------------------------------- assignments */
