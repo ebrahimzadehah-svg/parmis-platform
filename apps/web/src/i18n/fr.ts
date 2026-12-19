@@ -1,4 +1,5 @@
 import { IR_TAX_FR } from './ir-tax.fr';
+import { PC1_FR } from './pc1.fr';
 /* Dictionnaire français (même structure que en.ts) */
 import type { Dict } from './en';
 
@@ -440,7 +441,7 @@ export const fr: Dict = {
     holidays: 'Jours fériés', extra: 'Jours ouvrés supplémentaires', extraHint: 'Dates travaillées bien qu’elles tombent un week-end ou un jour férié (exceptions).',
     calendars: 'Calendriers d’activité', calendarsSub: 'Pour un travail à son propre rythme : cure du béton 24/7, poste de nuit, semaine d’un fournisseur. Chaque calendrier est indépendant.', addCalendar: 'Calendrier', name: 'Nom', noCalendars: 'Aucun calendrier d’activité : toutes les activités suivent le calendrier du projet.',
     projectCalendar: 'Calendrier du projet', activityCalendar: 'Calendrier',
-    weighting: 'Pondération de l’avancement', weightModes: { duration: 'Par durée (standard)', manual: 'Par poids saisi', cost: 'Par budget (ressources × prix)' }, weightHint: 'Comment chaque activité compte dans le pourcentage du projet et de ses groupes WBS.',
+    weighting: 'Pondération de l’avancement', weightModes: { duration: 'Par durée (standard)', manual: 'Par poids saisi', cost: 'Par budget (ressources × prix)', physical: 'Physique (sections, unités, activités)' }, weightHint: 'Comment chaque activité compte dans le pourcentage du projet et de ses groupes WBS.',
     weight: 'Poids', steps: 'Étapes', stepsSub: 'L’avancement de l’activité suit les étapes cochées, selon leur poids.', addStep: 'Étape', stepName: 'Étape', stepWeight: 'Poids', noSteps: 'Aucune étape : le pourcentage est saisi directement.', fromSteps: 'depuis les étapes',
     general: 'Général', dates: 'Dates', badDates: 'Dates au format AAAA-MM-JJ, séparées par des virgules.',
   },
@@ -452,7 +453,7 @@ export const fr: Dict = {
     none: 'Rien n’attend d’approbation.', noneDecided: 'Aucune décision pour l’instant.', gone: '(activité supprimée)',
     k: { waiting: 'Propositions en attente', activities: 'Activités concernées', lowered: 'Feraient baisser l’avancement' },
     cols: { activity: 'Activité', source: 'Origine', asOf: 'À la date', now: 'Actuel', proposed: 'Proposé', dates: 'Dates réelles', change: 'Changement', decision: 'Décision', by: 'Par' },
-    sources: { site: 'Rapport journalier', engineering: 'Documents d’ingénierie' }, report: 'rapport {n}', documents: '{n} documents', rev: 'indice {c}', weight: 'poids {w}',
+    sources: { site: 'Rapport journalier', engineering: 'Documents d’ingénierie', procurement: 'Étapes d’achat', stages: 'Étapes atteintes' }, report: 'rapport {n}', documents: '{n} documents', rev: 'indice {c}', weight: 'poids {w}',
     lower: 'en baisse', selectAll: 'Tout sélectionner', select: 'Sélectionner {a}', approve: 'Approuver ({n})', reject: 'Refuser',
     approved: '{n} approuvé(s) : le planning est mis à jour.', rejected: '{n} refusé(s).', rejectTitle: 'Refuser {n} propositions', rejectHelp: 'Le planning reste tel quel. Dites pourquoi : c’est visible dans l’historique.', reason: 'Motif',
     states: { approved: 'Approuvé', rejected: 'Refusé', auto: 'Appliqué automatiquement' },
@@ -902,6 +903,7 @@ export const fr: Dict = {
   },
   taxReturn: { pct: '{n} %', tab: 'Déclaration (Iran)', title: 'Déclaration de résultat iranienne (article 110)', titleYear: 'Projet de déclaration de résultat · exercice {y}', onlyIran: 'La déclaration iranienne concerne les livres tenus selon les normes iraniennes.', noYear: 'Aucun exercice.', year: 'Exercice', hint: 'Rempli d’après les pièces validées de l’exercice (sa clôture écartée). Chaque chiffre est un projet : votre comptable le vérifie, corrige une ligne avec son motif, et le chef comptable le rend définitif. Le rattachement des lignes aux comptes est celui de PAX par défaut et doit être confirmé une fois par votre fiscaliste. PAX n’envoie pas la déclaration.', states: { draft: 'Projet', final: 'Définitif' }, excel: 'Excel', finalize: 'Rendre définitif', finalized: 'La déclaration est définitive.', reopen: 'Rouvrir', reopenHelp: 'La déclaration définitive redevient un projet ; indiquez pourquoi.', adjustments: 'Corrections', banks: 'Comptes bancaires', noBanks: 'Aucun compte bancaire.', bankName: 'Banque', iban: 'Compte / IBAN', opening: 'Début d’exercice', debit: 'Entrées', credit: 'Sorties', closing: 'Fin d’exercice', t10: 'Tableau 10 - produits bruts de contrats par projet', t10Hint: 'Produits reconnus dans l’exercice sur chaque projet et avances détenues à la fin. Les situations de travaux certifiées sont saisies à la main en attendant leur module.', noProjects: 'Aucun produit de projet cette année.', project: 'Projet', income: 'Produits reconnus', advances: 'Avances reçues', line: 'Libellé', measures: { movement: 'Exercice', opening: 'Début', closing: 'Fin' }, adjusted: 'corrigé', adjust: 'Corriger', map: 'Comptes', uncovered: 'Comptes avec un solde qu’aucune ligne ne reprend', adjustHelp: 'Le chiffre des livres est {c}. Votre chiffre le remplace et les totaux suivent ; le motif l’accompagne.', value: 'Chiffre', reason: 'Motif', mapHelp: 'Les préfixes de comptes que cette ligne additionne (séparés par des espaces) ; le plus long l’emporte. Vide : aucun compte.', prefixes: 'Préfixes de comptes', warnings: { 'retained-differs': 'Le report à nouveau du tableau 15 diffère du bilan (impôt ou dividende non comptabilisé ?)', 'result-differs': 'Le résultat du tableau 14 diffère des livres', 'balance-sheet-unbalanced': 'Le bilan n’est pas équilibré', uncovered: 'Un compte avec un solde qu’aucune ligne ne reprend' } },
   irTax: IR_TAX_FR,
+  pc1: PC1_FR,
   budget: {
     tab: 'Budget', title: 'Budgets', year: 'Exercice', add: 'Nouveau budget', none: 'Aucun budget pour cet exercice.', hint: 'Un budget est saisi en brouillon, approuvé par une autre personne que son auteur, puis figé ; une modification est une nouvelle version avec son motif, l’original reste. Un montant annuel est réparti également sur les périodes.',
     versionN: 'version {n}', states: { draft: 'Brouillon', approved: 'Approuvé', superseded: 'Remplacé' }, compare: 'Budget et réalisé', lines: 'Lignes', edit: 'Modifier les lignes', approve: 'Approuver', approved: 'Le budget est approuvé.', revise: 'Réviser', noLines: 'Aucune ligne.',

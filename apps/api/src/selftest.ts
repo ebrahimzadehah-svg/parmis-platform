@@ -1900,6 +1900,38 @@ async function projectControlsSelftest(database: Database, mig: Kysely<any>, ema
     record('change: applying adds the approved cost to the account budget, a 4-day activity after the affected one and a variation baseline', ap.statusCode === 201 && accS2?.budgetChanges === 1800 && vo?.durationDays === 4 && vo.predecessors[0]?.id === x3
       && g11.currentBaseline?.number === blBefore + 1 && g11.baselines[0]?.reason === 'variation', `${ap.statusCode} ${ap.body.slice(0, 160)}`);
     record('change: an applied part cannot be applied twice and an implemented change stays in the register (409)', (await call('POST', `${chUrl}/${trId}/apply`, { token: pl, body: { budget: true, schedule: null } })).statusCode === 409 && (await call('DELETE', `${chUrl}/${trId}`, { token: pl })).statusCode === 409);
+    /* risk management (F-012): register, assessment, links, Monte Carlo */
+    const rkUrl = `/v1/project-controls/projects/${pA}/risks`;
+    const rkBody = { title: 'Late delivery of the steel', kind: 'threat', category: 'procurement', status: 'open', identifiedOn: '2026-01-21', probability: 4, impactSchedule: 4, impactCost: 3, impactOther: null,
+      response: 'mitigate', responsePlan: 'Second supplier', actionOwner: 'Buyer', actionDue: '2026-02-15', residual: { probability: 2, impactSchedule: 3, impactCost: 2, impactOther: null },
+      chance: 60, days: { min: 3, ml: 6, max: 12 }, cost: { min: 500, ml: 1000, max: 2500 }, activities: [x3], costAccounts: [accS] };
+    const rk1 = await call('POST', rkUrl, { token: pl, body: rkBody });
+    const rkId = rk1.json().id as string;
+    const rkm = (await call('GET', rkUrl, { token: mb })).json();
+    record('risk: the planner records a risk numbered R-001 with its links; a project member reads it without money and cannot record (403)', rk1.statusCode === 201 && rk1.json().number === 'R-001'
+      && rkm.items[0]?.cost === null && rkm.items[0]?.days?.ml === 6 && rkm.canCost === false && rkm.canManage === false
+      && typeOf(await call('POST', rkUrl, { token: mb, body: rkBody })) === 'permission-denied', `${rk1.statusCode} ${rk1.body.slice(0, 160)}`);
+    record('risk: an activity of another schedule or a response of the other kind is refused (422)', typeOf(await call('POST', rkUrl, { token: pl, body: { ...rkBody, activities: [uuidv7()] } })) === 'unknown-activity'
+      && typeOf(await call('POST', rkUrl, { token: pl, body: { ...rkBody, response: 'exploit' } })) === 'response-kind');
+    record('risk: a three-point estimate out of order is refused (400)', (await call('POST', rkUrl, { token: pl, body: { ...rkBody, days: { min: 9, ml: 6, max: 12 } } })).statusCode === 400);
+    const rkp = (await call('GET', rkUrl, { token: pl })).json();
+    const rkUp = await call('PUT', `${rkUrl}/${rkId}?version=${rkp.items[0].version}`, { token: pl, body: { ...rkBody, status: 'monitoring', probability: 3 } });
+    record('risk: an update with the stored version passes; the same version again is refused (409)', rkUp.statusCode === 204 && (await call('PUT', `${rkUrl}/${rkId}?version=${rkp.items[0].version}`, { token: pl, body: rkBody })).statusCode === 409);
+    const rk2 = await call('POST', rkUrl, { token: pl, body: { ...rkBody, title: 'Faster formwork system', kind: 'opportunity', response: 'exploit', residual: null, chance: 40, days: { min: 1, ml: 2, max: 3 }, cost: { min: 100, ml: 200, max: 300 }, activities: [], costAccounts: [] } });
+    const rset = await call('PUT', `${rkUrl}/settings`, { token: pl, body: { iterations: 500, seed: 7, durationMinPct: 95, durationMlPct: 100, durationMaxPct: 130, costBase: 10000, costMinPct: 95, costMaxPct: 120, costPerDay: 50, ranges: { [x2]: { min: 2, ml: 4, max: 9 } } } });
+    const sim = await call('POST', `${rkUrl}/simulate`, { token: pl });
+    const sj = sim.json();
+    record('risk: the Monte Carlo analysis runs on the stored schedule: P80 not before P50, the cost percentiles in order, both risks counted', rk2.statusCode === 201 && rset.statusCode === 204 && sim.statusCode === 201
+      && sj.iterations === 500 && sj.risks === 2 && sj.p80Finish >= sj.p50Finish && sj.p50Finish >= sj.result.finish.p10 && sj.p80Cost >= sj.p50Cost && sj.result.drivers.length === 2, `${sim.statusCode} ${sim.body.slice(0, 200)}`);
+    const sim2 = (await call('POST', `${rkUrl}/simulate`, { token: pl })).json();
+    record('risk: the same register and seed give the same result (repeatable)', sim2.p80Finish === sj.p80Finish && sim2.p80Cost === sj.p80Cost && sim2.onTime === sj.onTime);
+    const rkm2 = (await call('GET', rkUrl, { token: mb })).json();
+    record('risk: the runs are kept; a member sees the dates of the latest analysis but no cost', rkm2.runs.length === 2 && rkm2.latest?.p80Finish === sj.p80Finish && rkm2.latest?.p80Cost === null && rkm2.latest?.result.cost === null
+      && typeOf(await call('POST', `${rkUrl}/simulate`, { token: mb })) === 'permission-denied');
+    const rkq = (await call('GET', rkUrl, { token: pl })).json();
+    await call('PUT', `${rkUrl}/${rkId}?version=${rkq.items.find((x: { id: string }) => x.id === rkId).version}`, { token: pl, body: { ...rkBody, status: 'occurred' } });
+    record('risk: a risk that occurred stays in the register (409); an open one can be deleted', typeOf(await call('DELETE', `${rkUrl}/${rkId}`, { token: pl })) === 'risk-occurred' && (await call('DELETE', `${rkUrl}/${rk2.json().id}`, { token: pl })).statusCode === 204);
+    record('risk: the planner\'s other project answers 404', (await call('GET', `/v1/project-controls/projects/${pB}/risks`, { token: pl })).statusCode === 404);
     /* calendars, weights and steps (PC-9) */
     const g12 = (await call('GET', url(pA), { token: pl })).json();
     const cal247 = uuidv7();
@@ -1916,6 +1948,46 @@ async function projectControlsSelftest(database: Database, mig: Kysely<any>, ema
     record('calendars: an activity cannot name a calendar the schedule does not have (422)', typeOf(await call('PUT', url(pA), { token: pl, body: { ...body12((a) => (a.id === x2 ? { ...a, calendarId: uuidv7() } : a)), version: g13.schedule.version } })) === 'unknown-calendar');
     const st13 = await prog({ version: g13.schedule.version, dataDate: '2026-02-03', items: [{ id: x3, progress: 0, actualStart: a13(x3).actualStart, actualFinish: null, stepsDone: [true, true] }] });
     record('steps: ticking the steps sets the progress of the activity', st13.statusCode === 200 && (await call('GET', url(pA), { token: pl })).json().activities.find((x: { id: string }) => x.id === x3)?.progress === 100, `${st13.statusCode} ${st13.body.slice(0, 120)}`);
+    /* physical progress weights and stage progress (F-006): W1 (with A10, A20) is section C; the contract scope is E and C */
+    const wtUrl = `/v1/project-controls/projects/${pA}/progress-weights`;
+    const wt0 = (await call('GET', wtUrl, { token: pl })).json();
+    const wtBody = { phaseWeights: { G: 5, E: 10, P: 50, C: 35 }, unitLevel: 1, unitMethod: 'duration', unitManual: {}, activityMethod: 'manual', activityManual: { [x2]: 1, [x3]: 3 } };
+    const wd1 = await call('PUT', `${wtUrl}/draft`, { token: pl, body: wtBody });
+    const wt1 = (await call('GET', wtUrl, { token: pl })).json();
+    record('weights: a draft of three-level weights is saved; only section C holds activities, so it takes 100 % and A10/A20 share it 1:3', wt0.sets.length === 0 && wd1.statusCode === 200 && wt1.draft?.number === 1
+      && Math.abs((wt1.proposed?.weights[x2] ?? 0) - 0.25) < 1e-9 && Math.abs((wt1.proposed?.weights[x3] ?? 0) - 0.75) < 1e-9 && wt1.proposed?.byOthers.includes(x4) === false, `${wd1.statusCode} ${wd1.body.slice(0, 160)} ${JSON.stringify(wt1.proposed?.weights)}`);
+    record('weights: sections not adding up to 100 are refused (400)', (await call('PUT', `${wtUrl}/draft`, { token: pl, body: { ...wtBody, phaseWeights: { G: 5, E: 10, P: 50, C: 30 } } })).statusCode === 400);
+    record('weights: a project member cannot change or approve the weights (403)', typeOf(await call('PUT', `${wtUrl}/draft`, { token: mb, body: wtBody })) === 'permission-denied' && typeOf(await call('POST', `${wtUrl}/approve`, { token: mb, body: { approvedOn: '2026-02-01', reference: 'MOM-12' } })) === 'permission-denied');
+    const wa1 = await call('POST', `${wtUrl}/approve`, { token: pl, body: { approvedOn: '2026-02-01', reference: 'MOM-12' } });
+    const wt2 = (await call('GET', wtUrl, { token: pl })).json();
+    record('weights: approval locks the set with its date and reference, keeps its weights in the history', wa1.statusCode === 201 && wt2.current?.number === 1 && wt2.current.reference === 'MOM-12' && wt2.draft === null && wt2.sets[0]?.status === 'approved' && Math.abs((wt2.sets[0]?.weights?.[x3] ?? 0) - 0.75) < 1e-9, `${wa1.statusCode} ${wa1.body.slice(0, 160)}`);
+    record('weights: once approved, a new draft needs a reason (422)', typeOf(await call('PUT', `${wtUrl}/draft`, { token: pl, body: { ...wtBody, activityManual: { [x2]: 1, [x3]: 1 } } })) === 'reason-needed');
+    const wd2 = await call('PUT', `${wtUrl}/draft`, { token: pl, body: { ...wtBody, activityManual: { [x2]: 1, [x3]: 1 }, reason: 'Steel re-estimated' } });
+    const wt3 = (await call('GET', wtUrl, { token: pl })).json();
+    record('weights: the new draft (set 2) does not change the weights in force until approved', wd2.statusCode === 200 && wt3.draft?.number === 2 && Math.abs((wt3.inForce?.weights[x3] ?? 0) - 0.75) < 1e-9 && Math.abs((wt3.proposed?.weights[x3] ?? 0) - 0.5) < 1e-9);
+    /* the schedule measured "physical" uses the approved set */
+    const g12w = (await call('GET', url(pA), { token: pl })).json();
+    const svw = await call('PUT', url(pA), { token: pl, body: { version: g12w.schedule.version, startDate: g12w.schedule.startDate, calendar: g12w.schedule.calendar, holidays: g12w.schedule.holidays, deadline: g12w.schedule.deadline, dataDate: g12w.schedule.dataDate, weightMode: 'physical',
+      activities: g12w.activities.map((a: Record<string, unknown>) => { const { result: _r, ...rest } = a; return rest; }) } });
+    const g13w = (await call('GET', url(pA), { token: pl })).json();
+    record('weights: the schedule weighted "physical" shares the approved weights with the browser', svw.statusCode === 200 && g13w.schedule.weightMode === 'physical' && Math.abs((g13w.schedule.weights?.[x3] ?? 0) - 0.75) < 1e-9, `${svw.statusCode} ${svw.body.slice(0, 160)}`);
+    /* stage tables and stages reached */
+    const st1 = await call('POST', `${wtUrl}/stage-tables/permit`, { token: pl, body: { effectiveFrom: '2026-01-01', stages: [{ key: 'sub', name: 'Submitted', pct: 30 }, { key: 'ok', name: 'Granted', pct: 100 }] } });
+    record('stages: a stage table that does not rise to 100 is refused (422)', typeOf(await call('POST', `${wtUrl}/stage-tables/permit`, { token: pl, body: { effectiveFrom: '2026-03-01', stages: [{ key: 'sub', name: 'Submitted', pct: 60 }, { key: 'ok', name: 'Granted', pct: 40 }] } })) === 'stage-table-invalid');
+    const st2 = await call('POST', `${wtUrl}/stage-tables/permit`, { token: pl, body: { effectiveFrom: '2026-03-01', stages: [{ key: 'sub', name: 'Submitted', pct: 50 }, { key: 'ok', name: 'Granted', pct: 100 }] } });
+    record('stages: each change of a table is a new dated version; one dated before the last is refused', st1.statusCode === 201 && st1.json().number === 1 && st2.json().number === 2
+      && typeOf(await call('POST', `${wtUrl}/stage-tables/permit`, { token: pl, body: { effectiveFrom: '2026-02-01', stages: [{ key: 'ok', name: 'Granted', pct: 100 }] } })) === 'effective-before-last');
+    const mk1 = await call('POST', `${wtUrl}/stage-marks`, { token: pl, body: { activityId: x2, kind: 'permit', stageKey: 'sub', reachedOn: '2026-02-10', reference: 'PRM-7' } });
+    const pr1 = (await call('GET', `${url(pA)}/proposals`, { token: pl })).json();
+    const pp1 = pr1.pending.find((x: { activityId: string; source: string }) => x.activityId === x2 && x.source === 'stages');
+    record('stages: a stage reached is measured by the version of its date (30 %, v1) and waits for approval as a proposal', mk1.statusCode === 201 && mk1.json().percent === 30 && mk1.json().outcome === 'proposed' && pp1?.percent === 30 && pp1?.detail?.table === 1 && pr1.sources.includes('stages'), `${mk1.statusCode} ${mk1.body.slice(0, 160)}`);
+    const mk2 = await call('POST', `${wtUrl}/stage-marks`, { token: pl, body: { activityId: x2, kind: 'permit', stageKey: 'sub', reachedOn: '2026-03-05' } });
+    record('stages: the same stage on a later date is measured by version 2 (50 %) and replaces the waiting proposal', mk2.json().percent === 50 && (await call('GET', `${url(pA)}/proposals`, { token: pl })).json().pending.filter((x: { activityId: string; source: string }) => x.activityId === x2 && x.source === 'stages').length === 1);
+    record('stages: a stage the table does not know is refused (422); a member cannot record (403)', typeOf(await call('POST', `${wtUrl}/stage-marks`, { token: pl, body: { activityId: x2, kind: 'permit', stageKey: 'nope', reachedOn: '2026-03-05' } })) === 'unknown-stage'
+      && typeOf(await call('POST', `${wtUrl}/stage-marks`, { token: mb, body: { activityId: x2, kind: 'permit', stageKey: 'sub', reachedOn: '2026-03-05' } })) === 'permission-denied');
+    const pr2 = (await call('GET', `${url(pA)}/proposals`, { token: pl })).json().pending.find((x: { activityId: string; source: string }) => x.activityId === x2 && x.source === 'stages');
+    const dec = await call('POST', `${url(pA)}/proposals/decide`, { token: pl, body: { ids: [pr2.id], decision: 'reject', note: 'Permit not yet in the file' } });
+    record('stages: project controls may reject the stage proposal; the schedule keeps its progress', dec.statusCode === 200 && (await call('GET', url(pA), { token: pl })).json().activities.find((x: { id: string }) => x.id === x2)?.progress !== 50, `${dec.statusCode} ${dec.body.slice(0, 120)}`);
     /* weekly work plan and PPC (PC-9, Last Planner) */
     const planUrl = `/v1/project-controls/projects/${pA}/plans`;
     const cm1 = await call('PUT', `${planUrl}/2026-02-03`, { token: pl, body: { items: [{ activityId: x2 }, { activityId: x3, targetPct: 100 }] } });

@@ -11,6 +11,7 @@ import { Shell } from '@/shell/shell';
 import { PageHeader } from './common';
 import { useRoute } from '@/lib/router';
 import { ResourceLibrary } from './schedule/resources';
+import { PortfolioPage } from './schedule/portfolio';
 
 export function ModulePage({ moduleKey }: { moduleKey: string }) {
   const { t } = useT();
@@ -25,6 +26,15 @@ export function ModulePage({ moduleKey }: { moduleKey: string }) {
       <Shell crumbs={[{ label: t.nav.modules, path: '/m' }, { label: name, path: '/m/project-controls' }, { label: t.res.library.title }]}>
         <PageHeader title={t.res.library.title} />
         {visible ? <ResourceLibrary /> : <Alert>{t.modulePage.notEntitled}</Alert>}
+      </Shell>
+    );
+  }
+  /* F-110: the CEO view of every project, a company page of project controls */
+  if (moduleKey === 'project-controls' && route.segments[2] === 'portfolio') {
+    return (
+      <Shell crumbs={[{ label: t.nav.modules, path: '/m' }, { label: name, path: '/m/project-controls' }, { label: t.pc1.ceo.title }]}>
+        <PageHeader title={t.pc1.ceo.title} />
+        {visible ? <PortfolioPage /> : <Alert>{t.modulePage.notEntitled}</Alert>}
       </Shell>
     );
   }

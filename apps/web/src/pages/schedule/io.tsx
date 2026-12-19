@@ -188,12 +188,13 @@ export function useExport() {
     setTimeout(() => URL.revokeObjectURL(url), 2000);
     return name;
   };
-  return (kind: 'xer' | 'msp' | 'xlsx' | 'csv', x: { schedule: IoSchedule; projectCode: string; projectName: string; dates: Map<string, { start: string; finish: string; float: number | null }> }) => {
+  /* F-014: the Excel copy is the whole schedule: the importable WBS sheet first, then the sheets the caller adds (parameters, calendars, progress and weights, milestones, months) */
+  return (kind: 'xer' | 'msp' | 'xlsx' | 'csv', x: { schedule: IoSchedule; projectCode: string; projectName: string; dates: Map<string, { start: string; finish: string; float: number | null }>; more?: { name: string; rows: (string | number | null)[][]; widths?: number[] }[] }) => {
     const base = `${x.projectCode.replace(/[^\w.-]+/g, '_')}-schedule`;
     if (kind === 'xer') return download(writeXer({ schedule: x.schedule, projectCode: x.projectCode, projectName: x.projectName, dates: x.dates }), 'text/plain;charset=utf-8', `${base}.xer`);
     if (kind === 'msp') return download(writeMspXml({ schedule: x.schedule, projectName: `${x.projectCode} ${x.projectName}`, dates: x.dates }), 'application/xml', `${base}.xml`);
     const rows = scheduleToRows(x.schedule, { code: s.code, name: s.name, level: t.schedule.io.fields.level, duration: s.duration, milestone: s.milestone, predecessors: s.predecessors, start: s.es, finish: s.ef, float: s.tf }, x.dates, lang === 'fa' ? 'بله' : lang === 'fr' ? 'oui' : 'yes');
     if (kind === 'csv') return download(toCsv(rows), 'text/csv;charset=utf-8', `${base}.csv`);
-    return download(writeXlsx([{ name: s.title, rows, rtl: lang === 'fa', widths: [12, 48, 8, 10, 10, 24, 12, 12, 8] }]) as BlobPart, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', `${base}.xlsx`);
+    return download(writeXlsx([{ name: s.title, rows, rtl: lang === 'fa', widths: [12, 48, 8, 10, 10, 24, 12, 12, 8] }, ...(x.more ?? []).map((m) => ({ ...m, name: m.name.slice(0, 31), rtl: lang === 'fa' }))]) as BlobPart, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', `${base}.xlsx`);
   };
 }

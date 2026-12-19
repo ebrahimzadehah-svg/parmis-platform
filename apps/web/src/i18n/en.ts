@@ -1,4 +1,5 @@
 import { IR_TAX_EN } from './ir-tax.en';
+import { PC1_EN } from './pc1.en';
 /* English dictionary: the shape every language must match (test/i18n.test.ts checks fa and fr against it). */
 export const en = {
   common: {
@@ -438,7 +439,7 @@ export const en = {
     holidays: 'Holidays', extra: 'Extra working days', extraHint: 'Dates that are worked although they fall on a weekend or a holiday (exceptions).',
     calendars: 'Activity calendars', calendarsSub: 'For work on its own rhythm: 24/7 concrete curing, a night shift, a supplier\'s week. Each calendar stands on its own.', addCalendar: 'Calendar', name: 'Name', noCalendars: 'No activity calendar: every activity uses the project calendar.',
     projectCalendar: 'Project calendar', activityCalendar: 'Calendar',
-    weighting: 'Progress weighting', weightModes: { duration: 'By duration (standard)', manual: 'By manual weight', cost: 'By budget (resources × price)' }, weightHint: 'How each activity counts in the percentage of the project and of its WBS groups.',
+    weighting: 'Progress weighting', weightModes: { duration: 'By duration (standard)', manual: 'By manual weight', cost: 'By budget (resources × price)', physical: 'Physical (sections, units, activities)' }, weightHint: 'How each activity counts in the percentage of the project and of its WBS groups.',
     weight: 'Weight', steps: 'Steps', stepsSub: 'The progress of the activity follows the steps you tick, by their weights.', addStep: 'Step', stepName: 'Step', stepWeight: 'Weight', noSteps: 'No steps: the percentage is entered directly.', fromSteps: 'from the steps',
     general: 'General', dates: 'Dates', badDates: 'Dates as YYYY-MM-DD, separated by commas.',
   },
@@ -450,7 +451,7 @@ export const en = {
     none: 'Nothing is waiting for approval.', noneDecided: 'Nothing decided yet.', gone: '(activity removed)',
     k: { waiting: 'Proposals waiting', activities: 'Activities concerned', lowered: 'Would lower progress' },
     cols: { activity: 'Activity', source: 'From', asOf: 'As of', now: 'Now', proposed: 'Proposed', dates: 'Actual dates', change: 'Change', decision: 'Decision', by: 'By' },
-    sources: { site: 'Daily report', engineering: 'Engineering documents' }, report: 'report {n}', documents: '{n} documents', rev: 'rev. {c}', weight: 'weight {w}',
+    sources: { site: 'Daily report', engineering: 'Engineering documents', procurement: 'Procurement stages', stages: 'Stages reached' }, report: 'report {n}', documents: '{n} documents', rev: 'rev. {c}', weight: 'weight {w}',
     lower: 'lower', selectAll: 'Select all', select: 'Select {a}', approve: 'Approve ({n})', reject: 'Reject',
     approved: '{n} approved: the schedule is updated.', rejected: '{n} rejected.', rejectTitle: 'Reject {n} proposals', rejectHelp: 'The schedule stays as it is. Say why: the source sees it in the record.', reason: 'Reason',
     states: { approved: 'Approved', rejected: 'Rejected', auto: 'Applied automatically' },
@@ -900,6 +901,7 @@ export const en = {
   },
   taxReturn: { pct: '{n}%', tab: 'Tax return (Iran)', title: 'Performance declaration (Article 110)', titleYear: 'Draft of the performance declaration · year {y}', onlyIran: 'The Iranian performance declaration is for books kept under the Iranian standards.', noYear: 'No fiscal year yet.', year: 'Fiscal year', hint: 'Filled from the posted vouchers of the year (its closing left out). Every figure is a draft: your accountant reviews it, adjusts a line with its reason, and the chief accountant makes it final. The mapping of lines to accounts is PAX\u2019s default and must be confirmed once by your tax expert. PAX does not send the declaration: file it on the tax administration\u2019s site.', states: { draft: 'Draft', final: 'Final' }, excel: 'Excel', finalize: 'Make final', finalized: 'The declaration is final.', reopen: 'Reopen', reopenHelp: 'The final declaration becomes a draft again; say why.', adjustments: 'Adjustments', banks: 'Bank accounts', noBanks: 'No bank account.', bankName: 'Bank', iban: 'Account / IBAN', opening: 'Start of the year', debit: 'In', credit: 'Out', closing: 'End of the year', t10: 'Table 10 - contracting gross income per project', t10Hint: 'Income recognised in the year on each project and the advances it holds at the end. Certified work (progress statements) is added by hand until the progress statement module exists.', noProjects: 'No project income this year.', project: 'Project', income: 'Income recognised', advances: 'Advances received', line: 'Line', measures: { movement: 'Current year', opening: 'Start of the year', closing: 'End of the year' }, adjusted: 'adjusted', adjust: 'Adjust', map: 'Accounts', uncovered: 'Accounts with a balance that no line takes', adjustHelp: 'The figure from the books is {c}. Your figure replaces it and the totals follow; the reason stays with it.', value: 'Figure', reason: 'Reason', mapHelp: 'The account code prefixes this line sums (separated by spaces); the longest prefix wins. Empty: the line takes no account.', prefixes: 'Account prefixes', warnings: { 'retained-differs': 'The retained earnings of Table 15 differ from the balance sheet (a tax or a dividend not booked?)', 'result-differs': 'The result of Table 14 differs from the books', 'balance-sheet-unbalanced': 'The balance sheet does not balance', uncovered: 'An account with a balance that no line takes' } },
   irTax: IR_TAX_EN,
+  pc1: PC1_EN,
   budget: {
     tab: 'Budget', title: 'Budgets', year: 'Fiscal year', add: 'New budget', none: 'No budget for this year.', hint: 'A budget is written as a draft, approved by someone other than its author, then fixed; a change is a new version with its reason, so the original stays. A yearly amount is spread evenly over the year\u2019s periods.',
     versionN: 'version {n}', states: { draft: 'Draft', approved: 'Approved', superseded: 'Superseded' }, compare: 'Budget against actual', lines: 'Lines', edit: 'Edit the lines', approve: 'Approve', approved: 'The budget is approved.', revise: 'Revise', noLines: 'No line yet.',

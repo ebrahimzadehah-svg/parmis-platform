@@ -24,6 +24,7 @@ import { OutboxService } from '../../jobs/public-api';
 import { NumberingService } from '../../numbering/public-api';
 import { PlatformService } from '../../platform/public-api';
 import { ProgressCellRegistry, ScheduleService } from '../../project-controls/public-api';
+import { resourceActuals } from './resource-actuals';
 import { WorkflowService } from '../../workflow/public-api';
 import { SiteDayRegistry } from './day-feed';
 
@@ -75,6 +76,8 @@ export class SiteService {
   ) {
     /* PC-x: project controls reads the works by place, their done cells and the site's own percent through here */
     cells.registerSite({ keyedWorks: (db, p) => this.keyedWorks(db, p), doneCells: (db, p, w) => this.doneCells(db, p, w), basePercent: (db, p, a) => this.basePercent(db, p, a) });
+    /* F-010: project controls' planned versus actual histograms read the people and machines of approved reports here */
+    cells.registerActuals({ resourceActuals });
   }
 
   private db(ctx: RequestContext): Kysely<any> { return this.database.tenant(ctx); }

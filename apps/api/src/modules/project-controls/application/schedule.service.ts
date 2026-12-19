@@ -20,6 +20,7 @@ import { PlatformService } from '../../platform/public-api';
 import { CostService } from './cost.service';
 import { PeriodService, periodClosed, type PeriodView } from './period.service';
 import { ResourceService, type OverheadView, type ResourceView } from './resource.service';
+import { physicalFor } from './physical';
 
 /* Recorded with every result so a later engine change can be told apart */
 export const SCHEDULE_ENGINE = 'cpm-v2+golden-03+progress';
@@ -30,10 +31,12 @@ const invalid = (issues: { code: string; activityIds: string[] }[]) => new Probl
 
 type Cal = 'all' | 'fri' | 'thufri';
 type Row = Record<string, any>;
-export type ProgressSource = 'site' | 'engineering';
+/* F-006: 'stages' = stages reached recorded in project controls; 'procurement' = the procurement module's order stages */
+export type ProgressSource = 'site' | 'engineering' | 'procurement' | 'stages';
+const MODULE_SOURCES: ProgressSource[] = ['site', 'engineering', 'procurement'];
 export interface ReportedItem { activityId: string; percent: number; actualStart: string | null; actualFinish: string | null; detail?: unknown }
 interface CalendarRow { id: string; name: string; workdays: number[]; holidays: string[]; extraWorkdays: string[] }
-type WeightMode = 'duration' | 'manual' | 'cost';
+type WeightMode = 'duration' | 'manual' | 'cost' | 'physical';
 interface Settings {
   startDate: string; calendar: Cal; holidays: string[]; deadline: string | null; dataDate: string | null;
   /* PC-9 */
@@ -42,7 +45,7 @@ interface Settings {
 interface Step { name: string; weight: number; done: boolean }
 /* progress of an activity measured by weighted steps (P6 activity steps) */
 const stepsPct = (steps: Step[] | null) => { if (!steps?.length) return null; const w = steps.reduce((n, x) => n + x.weight, 0); return w > 0 ? Math.round((steps.filter((x) => x.done).reduce((n, x) => n + x.weight, 0) / w) * 10000) / 100 : null; };
-interface Act {
+export interface Act {
   id: string; parentId: string | null; code: string; name: string; durationDays: number; milestone: boolean; milestoneKind: 'start' | 'finish' | null;
   constraint: { type: string; date: string | null } | null; predecessors: { id: string; type: string; lagDays: number }[];
   progress: number; actualStart: string | null; actualFinish: string | null;
@@ -52,6 +55,8 @@ interface Act {
   internalDays: number | null; resources: { resourceId: string; unitsPerDay: number | null; quantity: number | null }[];
   /* PC-9 */
   calendarId: string | null; weight: number | null; steps: Step[] | null;
+  /* F-001 */
+  contractItem: string | null; remainingDays: number | null; resumeDate: string | null; note: string | null;
 }
 type Responsible = 'employer' | 'contractor' | 'consultant' | 'other';
 type Phase = 'G' | 'E' | 'P' | 'C';
@@ -86,6 +91,7 @@ function engineInput(s: Settings, acts: Act[], baseline: Dates | null = null, we
       id: a.id, name: a.name, parentId: a.parentId, durationDays: a.milestone ? 0 : a.durationDays, milestone: a.milestone, milestoneKind: a.milestoneKind ?? undefined,
       predecessors: a.predecessors as ScheduleInput['activities'][number]['predecessors'], constraint: (a.constraint as ScheduleInput['activities'][number]['constraint']) ?? null,
       progress: a.actualFinish ? 1 : a.progress / 100, actualStart: a.actualStart, actualFinish: a.actualFinish, calendarId: a.calendarId,
+      remainingDays: a.remainingDays, resumeDate: a.resumeDate,
     })),
   };
 }
@@ -163,7 +169,14 @@ export class ScheduleService {
      currency; amounts without a rate are left out); null for the legacy duration weighting */
   private async weightsFor(db: Kysely<any> | Transaction<any>, projectId: string, st: Settings, acts: Act[]): Promise<Record<string, number> | null> {
     if (st.weightMode === 'manual') { const w = Object.fromEntries(acts.filter((a) => (a.weight ?? 0) > 0).map((a) => [a.id, a.weight!])); return Object.keys(w).length ? w : null; }
+    /* F-006: the approved three-level weight set (budgets for its cost shares) */
+    if (st.weightMode === 'physical') { const p = await physicalFor(db, projectId, acts, await this.costWeights(db, projectId, acts)); return p && Object.keys(p.weights).length ? p.weights : null; }
     if (st.weightMode !== 'cost') return null;
+    return this.costWeights(db, projectId, acts);
+  }
+
+  /* each activity's budget (resources × price, in the cost base currency; amounts without a rate are left out) */
+  async costWeights(db: Kysely<any> | Transaction<any>, projectId: string, acts: Act[]): Promise<Record<string, number> | null> {
     const res = new Map((await db.selectFrom('pc_resources').select(['id', 'unit_price', 'currency']).where('project_id', '=', toBin(projectId)).execute()).map((r) => [fromBin(r.id), { price: r.unit_price === null ? null : Number(r.unit_price), currency: r.currency }]));
     const cs = await db.selectFrom('pc_cost_settings').select(['base_currency', 'rates']).where('project_id', '=', toBin(projectId)).executeTakeFirst();
     const base = cs?.base_currency ?? null; const rates = cs ? json<Record<string, number>>(cs.rates) : {};
@@ -196,6 +209,7 @@ export class ScheduleService {
         internalDays: a.internal_days === null || a.internal_days === undefined ? null : Number(a.internal_days),
         resources: asg.filter((x) => fromBin(x.activity_id) === id).map((x) => ({ resourceId: fromBin(x.resource_id), unitsPerDay: x.units_per_day === null ? null : Number(x.units_per_day), quantity: x.quantity === null ? null : Number(x.quantity) })),
         calendarId: a.calendar_id ? fromBin(a.calendar_id) : null, weight: a.weight === null || a.weight === undefined ? null : Number(a.weight), steps: a.steps ? json<Step[]>(a.steps) : null,
+        contractItem: a.contract_item ?? null, remainingDays: a.remaining_days === null || a.remaining_days === undefined ? null : Number(a.remaining_days), resumeDate: day(a.resume_date), note: a.note ?? null,
       };
     });
   }
@@ -216,7 +230,7 @@ export class ScheduleService {
     const acts = await this.load(db, s.id);
     const st = await this.settingsOf(db, s);
     /* cost weights are shared as shares of one (the browser needs them for its live calculation; no amounts) */
-    const cw = st.weightMode === 'cost' ? await this.weightsFor(db, projectId, st, acts) : null;
+    const cw = st.weightMode === 'cost' || st.weightMode === 'physical' ? await this.weightsFor(db, projectId, st, acts) : null;
     const cwSum = cw ? Object.values(cw).reduce((n, v) => n + v, 0) : 0;
     const weights = cw && cwSum > 0 ? Object.fromEntries(Object.entries(cw).map(([k, v]) => [k, v / cwSum])) : null;
     const calc = json<{ activities: ScheduledActivity[]; totals?: ScheduleTotals } | null>(s.calc_result);
@@ -238,6 +252,27 @@ export class ScheduleService {
       currentBaseline: await this.currentBaseline(db, s.id),
       canManage, canProgress, canBaseline, contractScope, ...res,
     };
+  }
+
+  /* F-006: the activities of a project's schedule (empty without one) */
+  async activitiesOf(db: Kysely<any> | Transaction<any>, projectId: string): Promise<{ acts: Act[]; weightMode: WeightMode }> {
+    const s = await db.selectFrom('pc_schedules').select(['id', 'weight_mode']).where('project_id', '=', toBin(projectId)).executeTakeFirst();
+    return s ? { acts: await this.load(db, s.id), weightMode: s.weight_mode ?? 'duration' } : { acts: [], weightMode: 'duration' };
+  }
+  /* F-006: the schedule calculated again after the weights in force changed (no new schedule version) */
+  async recalcProject(trx: Transaction<any>, projectId: string): Promise<void> {
+    const s = await trx.selectFrom('pc_schedules').selectAll().where('project_id', '=', toBin(projectId)).forUpdate().executeTakeFirst();
+    if (s) await this.recalc(trx, s);
+  }
+
+  /* F-012: the stored schedule as the engine reads it (the risk simulation), with the activities' codes; null without one */
+  async engineInputOf(db: Kysely<any> | Transaction<any>, projectId: string): Promise<{ input: ScheduleInput; activities: { id: string; code: string; name: string; parentId: string | null; milestone: boolean }[] } | null> {
+    const s = await db.selectFrom('pc_schedules').selectAll().where('project_id', '=', toBin(projectId)).executeTakeFirst();
+    if (!s) return null;
+    const acts = await this.load(db, s.id);
+    if (!acts.length) return null;
+    const st = await this.settingsOf(db, s);
+    return { input: engineInput(st, acts, null, await this.weightsFor(db, projectId, st, acts)), activities: acts.map((a) => ({ id: a.id, code: a.code, name: a.name, parentId: a.parentId, milestone: a.milestone })) };
   }
 
   private async currentBaseline(db: Kysely<any> | Transaction<any>, scheduleId: Buffer): Promise<{ id: string; number: number; dates: Dates } | null> {
@@ -268,7 +303,7 @@ export class ScheduleService {
       const acts = await this.load(trx, s.id);
       if (!calc || !acts.length) throw new ProblemException(409, 'invalid-state', 'Save a schedule with activities first');
       const res = new Map(calc.activities.map((a) => [a.id, a]));
-      const snapshot = acts.map((a) => { const r = res.get(a.id); return { id: a.id, code: a.code, name: a.name, start: r?.earlyStart ?? day(s.start_date), finish: r?.earlyFinish ?? day(s.start_date), duration: r?.durationDays ?? a.durationDays, milestone: a.milestone, summary: Boolean(r?.summary), parentId: a.parentId }; });
+      const snapshot = acts.map((a) => { const r = res.get(a.id); return { id: a.id, code: a.code, name: a.name, start: r?.earlyStart ?? day(s.start_date), finish: r?.earlyFinish ?? day(s.start_date), duration: r?.durationDays ?? a.durationDays, milestone: a.milestone, summary: Boolean(r?.summary), parentId: a.parentId, preds: a.predecessors }; });
       const last = await trx.selectFrom('pc_baselines').select((eb) => eb.fn.max('number').as('n')).where('schedule_id', '=', s.id).executeTakeFirst();
       const number = last?.n === null || last?.n === undefined ? 0 : Number(last.n) + 1;
       const first = number === 0;
@@ -353,6 +388,10 @@ export class ScheduleService {
       responsible: a.responsible ?? null, phase: a.phase ?? null, evidenceRef: a.evidenceRef || null, evidenceUrl: a.evidenceUrl || null,
       internalDays: a.internalDays || null, resources: (a.resources ?? []).map((x) => ({ resourceId: x.resourceId, unitsPerDay: x.unitsPerDay || null, quantity: x.quantity || null })),
       calendarId: a.calendarId ?? null, weight: a.weight ?? null, steps: a.steps?.length ? a.steps : null,
+      /* left out by an older client: none (the whole schedule is sent each time) */
+      contractItem: a.contractItem || null, note: a.note || null,
+      /* the remaining days and the resume date only mean something once an activity started and before it finished */
+      remainingDays: a.actualStart && !a.actualFinish && a.remainingDays ? a.remainingDays : null, resumeDate: a.actualStart && !a.actualFinish && a.resumeDate ? a.resumeDate : null,
     }));
     /* steps decide the percentage; a calendar must be one of the schedule's */
     for (const a of acts) if (a.steps && !a.actualFinish) a.progress = stepsPct(a.steps) ?? a.progress;
@@ -414,7 +453,8 @@ export class ScheduleService {
           constraint_type: a.constraint?.type ?? null, constraint_date: a.constraint?.date ?? null,
           progress: a.progress, actual_start: a.actualStart, actual_finish: a.actualFinish,
           responsible: a.responsible, phase: a.phase, evidence_ref: a.evidenceRef, evidence_url: a.evidenceUrl, internal_days: a.internalDays,
-          calendar_id: a.calendarId ? toBin(a.calendarId) : null, weight: a.weight, steps: a.steps ? JSON.stringify(a.steps) : null, created_by: toBin(actorUserId),
+          calendar_id: a.calendarId ? toBin(a.calendarId) : null, weight: a.weight, steps: a.steps ? JSON.stringify(a.steps) : null,
+          contract_item: a.contractItem, remaining_days: a.remainingDays, resume_date: a.resumeDate, note: a.note, created_by: toBin(actorUserId),
         }))).execute();
       } catch (e) {
         /* an activity id that belongs to another schedule of the company */
@@ -467,6 +507,7 @@ export class ScheduleService {
           responsible: a?.responsible ?? (a ? null : 'contractor'), phase: a?.phase ?? null, evidenceRef: a?.evidenceRef ?? null, evidenceUrl: a?.evidenceUrl ?? null,
           internalDays: a?.internalDays ?? null, resources: a?.resources.map((r) => ({ resourceId: r.resourceId, unitsPerDay: r.unitsPerDay, quantity: r.quantity })) ?? [],
           calendarId: a?.calendarId ?? null, weight: a?.weight ?? null, steps: a?.steps ?? null,
+          contractItem: a?.contractItem ?? null, remainingDays: a?.remainingDays ?? null, resumeDate: a?.resumeDate ?? null, note: a?.note ?? null,
         };
       }),
     };
@@ -477,7 +518,7 @@ export class ScheduleService {
     const calc = json<{ activities: ScheduledActivity[] }>(fresh.calc_result);
     const now = await this.load(trx, s.id);
     const res = new Map(calc.activities.map((a) => [a.id, a]));
-    const asEntry = (a: Act): BaselineEntry => { const r = res.get(a.id); return { id: a.id, code: a.code, name: a.name, start: r?.earlyStart ?? day(s.start_date)!, finish: r?.earlyFinish ?? day(s.start_date)!, duration: r?.durationDays ?? a.durationDays, milestone: a.milestone, summary: Boolean(r?.summary), parentId: a.parentId }; };
+    const asEntry = (a: Act): BaselineEntry => { const r = res.get(a.id); return { id: a.id, code: a.code, name: a.name, start: r?.earlyStart ?? day(s.start_date)!, finish: r?.earlyFinish ?? day(s.start_date)!, duration: r?.durationDays ?? a.durationDays, milestone: a.milestone, summary: Boolean(r?.summary), parentId: a.parentId, preds: a.predecessors }; };
     const snapshot = cur
       ? variationBaseline(json<BaselineEntry[]>(cur.snapshot), { days: x.days, mode: x.mode, affected: x.affected, added: added ? { id: added.id, code: added.code, name: added.name, parentId: added.parentId } : null })
       : now.map(asEntry);
@@ -739,7 +780,7 @@ export class ScheduleService {
   }
   private async policyOf(db: Kysely<any>, projectId: string): Promise<Record<ProgressSource, 'approve' | 'auto'>> {
     const rows = await db.selectFrom('pc_progress_policy').select(['source', 'mode']).where('project_id', '=', toBin(projectId)).execute();
-    const out: Record<ProgressSource, 'approve' | 'auto'> = { site: 'approve', engineering: 'approve' };
+    const out: Record<ProgressSource, 'approve' | 'auto'> = { site: 'approve', engineering: 'approve', procurement: 'approve', stages: 'approve' };
     for (const r of rows) if (r.source in out) out[r.source as ProgressSource] = r.mode;
     return out;
   }
@@ -751,7 +792,7 @@ export class ScheduleService {
   /* Called by the event handlers: one proposal per activity named, replacing the source's earlier pending one; nothing
      is proposed when it says what the schedule already holds. */
   async proposeProgress(ctx: RequestContext, projectId: string, asOf: string, items: ReportedItem[] | ((trx: Kysely<any>) => Promise<ReportedItem[]>), reportedBy: string, source: ProgressSource, sourceRef: string | null): Promise<'proposed' | 'applied' | 'no-schedule' | 'nothing' | 'locked' | 'off'> {
-    if (!(await this.entitled(ctx, 'project-controls')) || !(await this.entitled(ctx, source))) return 'off';
+    if (!(await this.entitled(ctx, 'project-controls')) || (MODULE_SOURCES.includes(source) && !(await this.entitled(ctx, source)))) return 'off';
     return this.db(ctx).transaction().execute(async (trx) => {
       const s = await trx.selectFrom('pc_schedules').select('id').where('project_id', '=', toBin(projectId)).forUpdate().executeTakeFirst();
       if (!s) return 'no-schedule';
@@ -811,7 +852,9 @@ export class ScheduleService {
     const acts = s ? await this.load(db, s.id) : [];
     const byId = new Map(acts.map((a) => [a.id, a]));
     const on: ProgressSource[] = [];
-    for (const x of ['site', 'engineering'] as const) if (await this.entitled(ctx, x)) on.push(x);
+    for (const x of MODULE_SOURCES) if (await this.entitled(ctx, x)) on.push(x);
+    /* F-006: stages reached are recorded in project controls itself; shown once the project has any */
+    if (await db.selectFrom('pc_stage_marks').select('id').where('project_id', '=', toBin(projectId)).executeTakeFirst()) on.push('stages');
     const view = (r: Row) => {
       const a = byId.get(fromBin(r.activity_id));
       return { id: fromBin(r.id), activityId: fromBin(r.activity_id), code: a?.code ?? null, name: a?.name ?? null, current: a ? a.progress : null, source: r.source as ProgressSource, sourceRef: r.source_ref ?? null,

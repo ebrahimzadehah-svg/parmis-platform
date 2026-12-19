@@ -1,6 +1,8 @@
 /* Exchange model for schedule import and export (PHASE6_PLAN 6.1 step PC-2; legacy: p6.js, xlsimp.js, exp.js).
    Every format reads into and writes from this one shape, so the workspace imports P6, MS Project, Excel and CSV the
    same way. Summaries (WBS nodes) are activities with children; dates are ISO; durations are working days. */
+import type { IoCalendar } from './calendars';
+export type { IoCalendar } from './calendars';
 export type IoRel = 'FS' | 'SS' | 'FF' | 'SF' | 'FSM';
 export type IoConstraint = 'SNET' | 'SNLT' | 'SO' | 'FNET' | 'FNLT' | 'FO' | 'MS' | 'MF' | 'ALAP';
 
@@ -14,6 +16,8 @@ export interface IoActivity {
   milestoneKind?: 'start' | 'finish';
   constraint?: { type: IoConstraint; date: string | null } | null;
   predecessors: { key: string; type: IoRel; lagDays: number }[];
+  /* F-014: the activity's own calendar (a key of IoSchedule.calendars); none = the project calendar */
+  calendarKey?: string | null;
 }
 
 export interface IoSchedule {
@@ -21,6 +25,9 @@ export interface IoSchedule {
   start?: string;
   calendar?: 'all' | 'fri' | 'thufri';
   holidays?: string[];
+  /* F-014: the project week as ISO days (overrides calendar) and the named activity calendars */
+  workdays?: number[] | null;
+  calendars?: IoCalendar[];
   activities: IoActivity[];   // parents before children, siblings in display order
   warnings: IoWarning[];
 }

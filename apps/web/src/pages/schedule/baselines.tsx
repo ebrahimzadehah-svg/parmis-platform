@@ -3,7 +3,7 @@
    two versions (or one with the current plan), and list the delays against the current baseline. */
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2 } from 'lucide-react';
-import type { ScheduledActivity } from '@pax/domain';
+import { relationshipDiff, type ScheduledActivity } from '@pax/domain';
 import { Button, cn, Dialog, DialogContent } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate } from '@/lib/data';
@@ -14,7 +14,7 @@ export interface BaselineInfo {
   id: string; number: number; reason: string; note: string | null; status: string; isCurrent: boolean; scheduleVersion: number; finish: string; activities: number;
   responseCode: string | null; responseRef: string | null; responseDate: string | null; createdAt: string;
 }
-interface Snap { id: string; code: string; name: string; start: string; finish: string; duration: number; milestone: boolean; summary: boolean }
+interface Snap { id: string; code: string; name: string; start: string; finish: string; duration: number; milestone: boolean; summary: boolean; preds?: { id: string; type: string; lagDays: number }[] | null }
 const REASONS = ['variation', 'extension-of-time', 'excusable-delay', 'resequencing', 'other'] as const;
 const days = (a: string, b: string) => Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000);
 
@@ -129,6 +129,8 @@ function Compare({ projectId, a, b, baselines, plan, onBack, onChange }: { proje
   const bl = t.schedule.bl;
   const [snaps, setSnaps] = useState<Record<string, Snap[]>>({ plan });
   const [only, setOnly] = useState(true);
+  /* F-005: dates, or the relationships of the two versions */
+  const [what, setWhat] = useState<'dates' | 'links'>('dates');
   useEffect(() => {
     for (const id of [a, b]) if (id !== 'plan' && !snaps[id]) void api<{ activities: Snap[] }>('GET', `/project-controls/projects/${projectId}/schedule/baselines/${id}`).then((r) => setSnaps((s) => ({ ...s, [id]: r.activities })));
   }, [a, b, projectId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -148,10 +150,13 @@ function Compare({ projectId, a, b, baselines, plan, onBack, onChange }: { proje
         <div className="w-40"><SelectField label="A" value={a} onChange={(v) => onChange({ a: v, b })} options={opt} /></div>
         <span className="pb-2 text-sm text-fg-2">{bl.compareWith}</span>
         <div className="w-40"><SelectField label="B" value={b} onChange={(v) => onChange({ a, b: v })} options={opt} /></div>
-        <label className="inline-flex items-center gap-2 pb-2 text-sm"><input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} />{bl.onlyChanged}</label>
+        <div role="radiogroup" aria-label={t.pc1.cmp.what} className="inline-flex h-8 items-center rounded-md border border-line bg-surface-2 p-0.5">
+          {(['dates', 'links'] as const).map((k) => <button key={k} type="button" role="radio" aria-checked={what === k} onClick={() => setWhat(k)} className={cn('h-full rounded px-2 text-xs font-medium', what === k ? 'bg-surface text-fg shadow-sm' : 'text-fg-2')}>{t.pc1.cmp[k]}</button>)}
+        </div>
+        {what === 'dates' && <label className="inline-flex items-center gap-2 pb-2 text-sm"><input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} />{bl.onlyChanged}</label>}
         <Button size="sm" variant="ghost" className="ms-auto" onClick={onBack}>{t.schedule.io.back}</Button>
       </div>
-      {!A || !B ? <p className="text-sm text-fg-2">…</p> : (
+      {!A || !B ? <p className="text-sm text-fg-2">…</p> : what === 'links' ? <Links a={A} b={B} /> : (
         <table className="w-full text-xs">
           <thead className="text-2xs text-fg-2"><tr>
             <th scope="col" className="p-1.5 text-start font-medium">{t.schedule.code}</th><th scope="col" className="p-1.5 text-start font-medium">{t.schedule.name}</th>
@@ -171,6 +176,30 @@ function Compare({ projectId, a, b, baselines, plan, onBack, onChange }: { proje
         </table>
       )}
     </div>
+  );
+}
+
+/* F-005: the relationships one version has and the other has not, and those whose type or lag changed */
+function Links({ a, b }: { a: Snap[]; b: Snap[] }) {
+  const { t, fmt } = useT();
+  const c = t.pc1.cmp;
+  const d = useMemo(() => relationshipDiff(a, b), [a, b]);
+  if (!d.known) return <p className="text-sm text-fg-2" data-links-unknown>{c.unknown}</p>;
+  const lag = (n: number) => (n ? `${n > 0 ? '+' : ''}${fmt.num(n)}` : '');
+  const rows = [...d.added.map((x) => ({ k: 'added' as const, x, before: null })), ...d.removed.map((x) => ({ k: 'removed' as const, x, before: null })), ...d.changed.map((x) => ({ k: 'changed' as const, x, before: x.before }))];
+  if (!rows.length) return <p className="flex items-center gap-2 text-sm text-success" data-links-same><CheckCircle2 className="size-4" />{c.same}</p>;
+  return (
+    <table className="w-full text-xs" data-links-diff>
+      <thead className="text-2xs text-fg-2"><tr><th className="p-1.5 text-start font-medium">{c.change}</th><th className="p-1.5 text-start font-medium">{c.from}</th><th className="p-1.5 text-start font-medium">{c.to}</th><th className="p-1.5 text-start font-medium">A</th><th className="p-1.5 text-start font-medium">B</th></tr></thead>
+      <tbody className="divide-y divide-line">{rows.map((r, i) => (
+        <tr key={i} data-link-change={r.k}>
+          <td className={cn('p-1.5 font-medium', r.k === 'added' ? 'text-success' : r.k === 'removed' ? 'text-danger' : 'text-warning')}>{c[r.k]}</td>
+          <td className="p-1.5" dir="ltr">{r.x.fromCode}</td><td className="p-1.5" dir="ltr">{r.x.toCode}</td>
+          <td className="p-1.5" dir="ltr">{r.k === 'added' ? '—' : r.k === 'changed' ? `${r.before!.type}${lag(r.before!.lag)}` : `${r.x.type}${lag(r.x.lag)}`}</td>
+          <td className="p-1.5" dir="ltr">{r.k === 'removed' ? '—' : `${r.x.type}${lag(r.x.lag)}`}</td>
+        </tr>
+      ))}</tbody>
+    </table>
   );
 }
 

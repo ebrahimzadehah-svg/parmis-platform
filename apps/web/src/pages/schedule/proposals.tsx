@@ -12,7 +12,9 @@ import { Alert, FormDialog, TextField, errorText, useToast } from '@/lib/ui';
 import { Loaded } from '../common';
 import { CreditByPlace } from './credit';
 
-type Source = 'site' | 'engineering';
+/* F-006: stages reached (recorded in project controls, or the procurement module's order stages) */
+type Source = 'site' | 'engineering' | 'procurement' | 'stages';
+interface StageDetail { kind: string; stage: string; stageName: string; percent: number; table: number; reference: string | null }
 interface DocDetail { number: string; title: string; rev: string | null; progress: number; weight: number | null; cancelled: boolean }
 interface Proposal {
   id: string; activityId: string; code: string | null; name: string | null; current: number | null; source: Source; sourceRef: string | null; detail: unknown;
@@ -55,7 +57,8 @@ function Proposals({ projectId, d }: { projectId: string; d: Data }) {
   };
   const lowered = d.pending.filter((x) => x.current !== null && x.percent < x.current).length;
   const docs = (x: Proposal) => (x.source === 'engineering' && Array.isArray(x.detail) ? (x.detail as DocDetail[]) : []);
-  const ref = (x: Proposal) => (x.source === 'site' ? (x.sourceRef ? fill(P.report, { n: x.sourceRef }) : P.sources.site) : fill(P.documents, { n: fmt.num(docs(x).length) }));
+  const stageOf = (x: Proposal) => (x.detail && typeof x.detail === 'object' && !Array.isArray(x.detail) && 'stageName' in x.detail ? (x.detail as StageDetail) : null);
+  const ref = (x: Proposal) => { const st = stageOf(x); if (st) return `${t.pc1.wt.kinds[st.kind as keyof typeof t.pc1.wt.kinds] ?? st.kind}: ${st.stageName} (${fill(t.pc1.wt.tableN, { n: String(st.table) })})${st.reference ? ` · ${st.reference}` : ''}`; return x.source === 'site' ? (x.sourceRef ? fill(P.report, { n: x.sourceRef }) : P.sources.site) : fill(P.documents, { n: fmt.num(docs(x).length) }); };
 
   if (!d.hasSchedule) return <EmptyState title={P.noSchedule} />;
   if (!d.sources.length) return <Alert tone="info">{P.manualOnly}</Alert>;

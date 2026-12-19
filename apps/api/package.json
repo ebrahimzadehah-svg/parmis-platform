@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node build.mjs",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "NODE_OPTIONS=--max-old-space-size=4096 tsc -p tsconfig.json"
   },
   "dependencies": {
     "@myriaddreamin/typst-ts-web-compiler": "^0.7.0",

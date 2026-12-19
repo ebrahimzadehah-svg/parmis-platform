@@ -24,6 +24,10 @@ export interface SiteCellSource {
   basePercent(db: Kysely<any>, projectId: string, activityIds: string[]): Promise<Record<string, { percent: number; actualStart: string | null; actualFinish: string | null }>>;
 }
 export interface QualityCellSource { acceptedCellsOf(db: Kysely<any>, projectId: string, workItemId: string): Promise<Set<string>> }
+/** F-010: the people and machines of the site's approved daily reports, per day (project controls compares them with
+    the resource plan; site registers how it reads its reports, project controls imports nothing of site) */
+export interface SiteActualDay { date: string; labor: { role: string; people: number; hours: number }[]; equipment: { name: string; machineId: string | null; count: number; hours: number }[] }
+export interface SiteActualSource { resourceActuals(db: Kysely<any>, projectId: string, from: string, to: string): Promise<SiteActualDay[]> }
 
 @Injectable()
 export class ProgressCellRegistry {
@@ -31,6 +35,8 @@ export class ProgressCellRegistry {
   quality: QualityCellSource | null = null;
   registerSite(s: SiteCellSource) { this.site = s; }
   registerQuality(q: QualityCellSource) { this.quality = q; }
+  actuals: SiteActualSource | null = null;
+  registerActuals(a: SiteActualSource) { this.actuals = a; }
 }
 
 const instant = (d: Date) => d.toISOString().slice(0, 23).replace('T', ' ');

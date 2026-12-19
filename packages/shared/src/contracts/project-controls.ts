@@ -15,7 +15,8 @@ export const PHASES = ['G', 'E', 'P', 'C'] as const;
 const workdays = z.array(z.number().int().min(1).max(7)).min(1).max(7).refine((a) => new Set(a).size === a.length, 'Repeated day');
 export const calendarBody = z.strictObject({ id: uuid, name: z.string().trim().min(1).max(120), workdays, holidays: z.array(date).max(400), extraWorkdays: z.array(date).max(400) });
 export const stepBody = z.strictObject({ name: z.string().trim().min(1).max(200), weight: z.number().gt(0).max(1e6), done: z.boolean() });
-export const WEIGHT_MODES = ['duration', 'manual', 'cost'] as const;
+/* F-006: 'physical' = the approved three-level weight set (section, unit, activity) */
+export const WEIGHT_MODES = ['duration', 'manual', 'cost', 'physical'] as const;
 const evidenceRef = z.string().trim().max(120).nullable();
 const evidenceUrl = z.string().trim().max(500).regex(/^https:\/\/\S+$/, 'https:// link').nullable();
 export const SCHEDULE_LIMITS = { activities: 2000, predecessors: 50, holidays: 400, assignments: 40, resources: 2000, overheads: 300 } as const;
@@ -70,6 +71,11 @@ export const scheduleActivityBody = z.strictObject({
   calendarId: uuid.nullable().optional(),
   weight: z.number().min(0).max(1e15).nullable().optional(),
   steps: z.array(stepBody).max(30).nullable().optional(),
+  /* F-001: the contract item, the remaining working days of a started activity, the resume date after a suspension, a note */
+  contractItem: z.string().trim().max(60).nullable().optional(),
+  remainingDays: z.number().int().min(0).max(36500).nullable().optional(),
+  resumeDate: date.nullable().optional(),
+  note: z.string().trim().max(2000).nullable().optional(),
 });
 
 export const saveScheduleBody = z.strictObject({
@@ -110,7 +116,7 @@ export const progressDecisionBody = z.strictObject({
 });
 export type ProgressDecisionBody = z.infer<typeof progressDecisionBody>;
 /* per project: does a source wait for approval, or apply at once */
-export const progressPolicyBody = z.strictObject({ site: z.enum(['approve', 'auto']).optional(), engineering: z.enum(['approve', 'auto']).optional() });
+export const progressPolicyBody = z.strictObject({ site: z.enum(['approve', 'auto']).optional(), engineering: z.enum(['approve', 'auto']).optional(), procurement: z.enum(['approve', 'auto']).optional(), stages: z.enum(['approve', 'auto']).optional() });
 export type ProgressPolicyBody = z.infer<typeof progressPolicyBody>;
 
 /* Baselines (PC-4) */
@@ -189,3 +195,68 @@ export type WeeklyPlanBody = z.infer<typeof weeklyPlanBody>;
 export const closePlanBody = z.strictObject({ results: z.array(z.strictObject({ activityId: uuid, done: z.boolean(), reason: z.enum(RNC_REASONS).nullable().optional(), note: z.string().trim().max(300).nullable().optional() })).max(300) })
   .refine((b) => b.results.every((r) => r.done || r.reason), { message: 'A reason for every commitment not done', path: ['results'] });
 export type ClosePlanBody = z.infer<typeof closePlanBody>;
+
+/* Risk management (F-012): the project risk register, its 5 × 5 assessment, responses and quantification for the Monte
+   Carlo analysis. Money figures are in the project's base currency (cost settings) and only with cost.view. */
+export const RISK_KINDS = ['threat', 'opportunity'] as const;
+export const RISK_STATUSES = ['open', 'monitoring', 'occurred', 'closed'] as const;
+export const RISK_CATEGORIES = ['technical', 'design', 'procurement', 'construction', 'commercial', 'contractual', 'hse', 'regulatory', 'external', 'organisational'] as const;
+export const RISK_RESPONSES = ['avoid', 'mitigate', 'transfer', 'accept', 'exploit', 'enhance', 'share', 'escalate'] as const;
+const scale = z.number().int().min(1).max(5);
+const threePoint = (max: number) => z.strictObject({ min: z.number().min(0).max(max), ml: z.number().min(0).max(max), max: z.number().min(0).max(max) })
+  .refine((t) => t.min <= t.ml && t.ml <= t.max, { message: 'min ≤ most likely ≤ max', path: ['ml'] });
+const assessment = { probability: scale, impactSchedule: scale.nullable(), impactCost: scale.nullable(), impactOther: scale.nullable() };
+export const riskBody = z.strictObject({
+  title: z.string().trim().min(1).max(300), kind: z.enum(RISK_KINDS), category: z.enum(RISK_CATEGORIES), status: z.enum(RISK_STATUSES),
+  description: z.string().trim().max(4000).nullable().optional(), trigger: z.string().trim().max(1000).nullable().optional(),
+  identifiedOn: date, ownerUserId: uuid.nullable().optional(), ownerName: z.string().trim().max(200).nullable().optional(),
+  ...assessment,
+  response: z.enum(RISK_RESPONSES).nullable().optional(), responsePlan: z.string().trim().max(4000).nullable().optional(),
+  actionOwner: z.string().trim().max(200).nullable().optional(), actionDue: date.nullable().optional(),
+  residual: z.strictObject(assessment).nullable().optional(),
+  chance: z.number().min(0).max(100).nullable().optional(), days: threePoint(3650).nullable().optional(),
+  /* left out by someone who may not see costs: the stored figures are kept */
+  cost: threePoint(1e15).nullable().optional(),
+  activities: z.array(uuid).max(50), costAccounts: z.array(uuid).max(30).optional(),
+});
+export type RiskBody = z.infer<typeof riskBody>;
+export const riskSettingsBody = z.strictObject({
+  iterations: z.number().int().min(100).max(10000), seed: z.number().int().min(0).max(2 ** 31),
+  durationMinPct: z.number().min(10).max(100), durationMlPct: z.number().min(10).max(500), durationMaxPct: z.number().min(100).max(1000),
+  /* left out by someone who may not see costs: the stored figures are kept; costBase null = the latest EAC (or BAC) */
+  costBase: z.number().min(0).max(1e15).nullable().optional(), costMinPct: z.number().min(10).max(100).optional(), costMaxPct: z.number().min(100).max(1000).optional(), costPerDay: z.number().min(0).max(1e13).optional(),
+  ranges: z.record(uuid, threePoint(3650)).refine((r) => Object.keys(r).length <= 2000, 'Too many ranges'),
+}).refine((b) => b.durationMinPct <= b.durationMlPct && b.durationMlPct <= b.durationMaxPct, { message: 'min ≤ most likely ≤ max', path: ['durationMlPct'] });
+export type RiskSettingsBody = z.infer<typeof riskSettingsBody>;
+
+/* Physical progress weights (F-006): the three-level weight set (a draft until approved), stage tables and stages reached */
+const PHASE_KEYS_ = ['G', 'E', 'P', 'C'] as const;
+export const SHARE_METHODS = ['duration', 'equal', 'cost', 'manual'] as const;
+export const STAGE_KINDS = ['procurement', 'permit', 'qc', 'transmittal'] as const;
+const share = z.number().min(0).max(1e12);
+export const weightSetBody = z.strictObject({
+  phaseWeights: z.strictObject({ G: z.number().min(0).max(100), E: z.number().min(0).max(100), P: z.number().min(0).max(100), C: z.number().min(0).max(100) })
+    .refine((w) => Math.abs(PHASE_KEYS_.reduce((n, k) => n + w[k], 0) - 100) < 0.01, { message: 'The sections add up to 100', path: ['C'] }),
+  unitLevel: z.number().int().min(1).max(8), unitMethod: z.enum(SHARE_METHODS), unitManual: z.record(z.string().max(60), share).refine((r) => Object.keys(r).length <= 2000),
+  activityMethod: z.enum(SHARE_METHODS), activityManual: z.record(uuid, share).refine((r) => Object.keys(r).length <= 2000),
+  /* asked once a set is approved: changing the weights changes how progress is measured */
+  reason: z.string().trim().max(500).nullable().optional(),
+});
+export type WeightSetBody = z.infer<typeof weightSetBody>;
+export const approveWeightsBody = z.strictObject({ approvedOn: date, reference: z.string().trim().min(1).max(120) });
+export type ApproveWeightsBody = z.infer<typeof approveWeightsBody>;
+export const stageTableBody = z.strictObject({
+  effectiveFrom: date, note: z.string().trim().max(500).nullable().optional(),
+  stages: z.array(z.strictObject({ key: z.string().trim().min(1).max(40).regex(/^[a-z0-9_-]+$/i), name: z.string().trim().min(1).max(120), pct: z.number().min(0).max(100) })).min(1).max(30),
+});
+export type StageTableBody = z.infer<typeof stageTableBody>;
+export const stageMarkBody = z.strictObject({ activityId: uuid, kind: z.enum(STAGE_KINDS), stageKey: z.string().trim().min(1).max(40), reachedOn: date, reference: z.string().trim().max(200).nullable().optional() });
+export type StageMarkBody = z.infer<typeof stageMarkBody>;
+
+/* Project cash flow (F-009): the assumptions, in the project's base currency */
+const pct = z.number().min(0).max(100);
+export const cashflowBody = z.strictObject({
+  contractValue: z.number().min(0).max(1e15), advancePct: pct, advanceRecoveryPct: pct, retentionPct: pct, retentionReleasePct: pct, retentionReleaseMonths: z.number().int().min(0).max(120),
+  paymentDelayDays: z.number().int().min(0).max(730), costDelayDays: z.number().int().min(0).max(730),
+});
+export type CashflowBody = z.infer<typeof cashflowBody>;

@@ -26,7 +26,9 @@ export interface ChangeView {
   est: { revenue: number | null; cost: number | null; days: number }; activities: string[]; costSplit: { accountId: string; amount: number | null }[];
   submittedOn: string | null; submittedRef: string | null; decidedOn: string | null; decisionRef: string | null;
   approved: { revenue: number | null; cost: number | null; days: number } | null;
-  applied: null | { at: string; budget: { accountId: string; amount: number }[] | null; schedule: { mode: 'new' | 'extend'; activityId: string | null; baselineNumber: number } | null };
+  applied: null | { at: string; budget: { accountId: string; amount: number }[] | null; schedule: { mode: 'new' | 'extend'; activityId: string | null; baselineNumber: number } | null;
+    /* F-011: the revision proposed in the contracts module for the approved contract amount (its own API, its own approval) */
+    contract?: { contractId: string; contractCode: string; revisionId: string; number: number; at: string } | null };
   version: number; createdAt: string;
 }
 
@@ -209,6 +211,22 @@ export class ChangeService {
       await this.audit.record(trx, ctx, { action: 'project-controls.change.implemented', objectModule: 'project-controls', objectType: 'change', objectId: id, projectId, changes: { number: r.number, budget: applied.budget, schedule: applied.schedule } });
       await this.outbox.publish(trx, ctx, { type: 'project-controls.change.implemented', aggregateType: 'project', aggregateId: projectId, payload: { projectId, changeId: id, number: r.number, revenue: num(r.apr_revenue), cost, days, baselineNumber: applied.schedule?.baselineNumber ?? null } });
       return { applied };
+    });
+  }
+
+  /* F-011: the contract revision the browser proposed through the contracts module for this approved change, kept with
+     the change (project controls never writes contracts; contracts never writes project controls) */
+  async linkContractRevision(ctx: RequestContext, projectId: string, id: string, b: { contractId: string; contractCode: string; revisionId: string; number: number }, actorUserId: string) {
+    const rec = await this.record(ctx, projectId);
+    await this.authz.assert(ctx, 'project-controls.change.manage', rec);
+    await this.db(ctx).transaction().execute(async (trx) => {
+      const r = await this.row(trx, projectId, id);
+      if (r.status !== 'approved' && r.status !== 'implemented') throw new ProblemException(409, 'invalid-state', 'Only an approved change goes to the contract');
+      const applied = (r.applied ? json<NonNullable<ChangeView['applied']>>(r.applied) : { at: '', budget: null, schedule: null });
+      if (applied.contract) throw new ProblemException(409, 'invalid-state', 'A contract revision is already linked');
+      applied.contract = { ...b, at: new Date().toISOString() };
+      await trx.updateTable('pc_changes').set({ applied: JSON.stringify(applied), version: Number(r.version) + 1, updated_at: instant(new Date()), updated_by: toBin(actorUserId) }).where('id', '=', r.id).execute();
+      await this.audit.record(trx, ctx, { action: 'project-controls.change.contract-revision', objectModule: 'project-controls', objectType: 'change', objectId: id, projectId, changes: { change: r.number, contractId: b.contractId, contractCode: b.contractCode, revisionId: b.revisionId, revision: b.number } });
     });
   }
 

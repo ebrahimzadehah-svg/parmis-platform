@@ -13,6 +13,7 @@ import { ChangeService } from '../application/change.service';
 
 const id = new ZodPipe(idParam);
 const versionQ = new ZodPipe(z.coerce.number().int().min(1));
+const contractRevisionBody = z.strictObject({ contractId: z.string().regex(/^[0-9a-f-]{36}$/i), contractCode: z.string().trim().min(1).max(60), revisionId: z.string().regex(/^[0-9a-f-]{36}$/i), number: z.number().int().min(1) });
 const userOf = (ctx: RequestContext) => (ctx.actor.kind === 'user' ? ctx.actor.userId : '');
 
 @Controller('v1/project-controls/projects/:projectId/changes')
@@ -37,6 +38,12 @@ export class ChangeController {
 
   @Post(':id/apply') @RequirePermission('project-controls.change.manage')
   apply(@Ctx() ctx: RequestContext, @Param('projectId', id) projectId: string, @Param('id', id) cid: string, @Body(new ZodPipe(applyChangeBody)) b: ApplyChangeBody) { return this.changes.apply(ctx, projectId, cid, b, userOf(ctx)); }
+
+  /* F-011: the revision proposed in the contracts module for this approved change */
+  @Post(':id/contract-revision') @RequirePermission('project-controls.change.manage') @HttpCode(204)
+  async contractRevision(@Ctx() ctx: RequestContext, @Param('projectId', id) projectId: string, @Param('id', id) cid: string, @Body(new ZodPipe(contractRevisionBody)) b: z.infer<typeof contractRevisionBody>) {
+    await this.changes.linkContractRevision(ctx, projectId, cid, b, userOf(ctx));
+  }
 
   @Delete(':id') @RequirePermission('project-controls.change.manage') @HttpCode(204)
   async remove(@Ctx() ctx: RequestContext, @Param('projectId', id) projectId: string, @Param('id', id) cid: string) { await this.changes.remove(ctx, projectId, cid); }

@@ -62,7 +62,9 @@ export function applyVariation(x: VariationInput): PlanActivity[] {
   return out;
 }
 
-export interface BaselineEntry { id: string; code: string; name: string; start: string; finish: string; duration: number; milestone: boolean; summary: boolean; parentId: string | null }
+export interface BaselineEntry { id: string; code: string; name: string; start: string; finish: string; duration: number; milestone: boolean; summary: boolean; parentId: string | null;
+  /* F-005: the predecessors, so two revisions' relationships compare (older revisions have none) */
+  preds?: { id: string; type: string; lagDays: number }[] }
 const DAY = 86_400_000;
 const add = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 

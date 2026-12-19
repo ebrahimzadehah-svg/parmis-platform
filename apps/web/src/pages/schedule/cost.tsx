@@ -3,15 +3,19 @@
    analysis, PV/EV/AC curves, the SPI/CPI trend over the recorded data dates, planned and actual cost per month, the cost
    accounts (CBS), commitments and recorded costs, and the settings (base currency, rates, EAC method). */
 import { useMemo, useState } from 'react';
-import { Pencil, Plus, Settings2, Trash2, Wand2 } from 'lucide-react';
-import { actualCostAt, costPicture, pvAt, toBase, type CostPicture, type EacMethod } from '@pax/domain';
+import { Download, Pencil, Plus, Printer, Settings2, Trash2, Wand2 } from 'lucide-react';
+import { activityCosts, actualCostAt, costPicture, evmByPhase, pvAt, toBase, type CostPicture, type EacMethod } from '@pax/domain';
 import { Badge, BarChart, Button, cn, EmptyState, KpiTile, LineChart, Panel, type Tone } from '@pax/ui';
 import { api, ApiError } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
 import { Alert, ConfirmDialog, errorText, FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
 import { Loaded } from '../common';
-import { calOf, type ResourceKind, type ScheduleData } from './workspace';
+import { usePrefs } from '@/lib/prefs';
+import { PrintDocument } from '@/lib/print';
+import { downloadXlsx } from './excel';
+import { calOf, phaseOf, type ResourceKind, type ScheduleData } from './workspace';
+import { loadOf } from './resources';
 
 export interface CostSettings { baseCurrency: string; rates: Record<string, number>; eacMethod: EacMethod; etcManual: number | null; bacManual: number | null; advancesInAc: boolean; saved: boolean }
 export interface CostAccount { id: string; code: string; name: string; budgetMode: 'resources' | 'manual'; budgetManual: number | null; budgetChanges: number; etcManual: number | null; note: string | null }
@@ -40,15 +44,15 @@ export function pictureOf(d: ScheduleData, c: CostData): CostPicture {
   });
 }
 
-export function CostPage({ projectId }: { projectId: string }) {
+export function CostPage({ projectId, projectCode }: { projectId: string; projectCode?: string }) {
   const sched = useResource((signal) => api<ScheduleData>('GET', `/project-controls/projects/${projectId}/schedule`, { signal }), [projectId], ['schedule']);
   const cost = useResource((signal) => api<CostData>('GET', `/project-controls/projects/${projectId}/cost`, { signal }), [projectId], ['cost']);
   const { t } = useT();
   if (cost.error instanceof ApiError && (cost.error.status === 403 || cost.error.status === 404)) return <Alert tone="info">{t.cost.noAccess}</Alert>;
-  return <Loaded r={sched}>{(d) => <Loaded r={cost}>{(c) => <Cost projectId={projectId} d={d} c={c} />}</Loaded>}</Loaded>;
+  return <Loaded r={sched}>{(d) => <Loaded r={cost}>{(c) => <Cost projectId={projectId} projectCode={projectCode} d={d} c={c} />}</Loaded>}</Loaded>;
 }
 
-function Cost({ projectId, d, c }: { projectId: string; d: ScheduleData; c: CostData }) {
+function Cost({ projectId, projectCode, d, c }: { projectId: string; projectCode?: string; d: ScheduleData; c: CostData }) {
   const { t, fmt } = useT();
   const ct = t.cost;
   const p = useMemo(() => pictureOf(d, c), [d, c]);
@@ -80,7 +84,9 @@ function Cost({ projectId, d, c }: { projectId: string; d: ScheduleData; c: Cost
             <div className="col-span-2"><KpiTile label={ct.k.es} value={fmt.date(e.forecastFinish)} tone={e.finishDelay !== null && e.finishDelay > 0 ? 'danger' : 'success'}
               sub={`${e.finishDelay === null ? '' : e.finishDelay > 0 ? fill(ct.k.late, { n: fmt.num(e.finishDelay) }) : e.finishDelay < 0 ? fill(ct.k.early, { n: fmt.num(-e.finishDelay) }) : ct.k.onPlan}${fmt.sep}${fill(ct.k.plannedFinish, { d: fmt.date(e.plannedFinish) })}`} /></div>
           </div>
-          <Panel title={ct.analysis}><Analysis p={p} base={base} /></Panel>
+          <Panel title={ct.analysis} actions={<Button size="sm" variant="secondary" onClick={() => window.print()} data-evm-print><Printer className="size-3.5" />{t.pc1.evmx.print}</Button>}><Analysis p={p} base={base} /></Panel>
+          <PhaseTable d={d} c={c} p={p} />
+          <EvmPrint d={d} c={c} p={p} projectCode={projectCode} />
           <div className="grid gap-4 xl:grid-cols-2">
             <Curves d={d} c={c} p={p} />
             <Trend d={d} p={p} />
@@ -88,7 +94,7 @@ function Cost({ projectId, d, c }: { projectId: string; d: ScheduleData; c: Cost
           <Monthly c={c} p={p} />
         </>
       )}
-      <Cbs projectId={projectId} d={d} c={c} p={p} />
+      <Cbs projectId={projectId} projectCode={projectCode} d={d} c={c} p={p} />
       <Commitments projectId={projectId} c={c} p={p} />
       <Costs projectId={projectId} c={c} />
       {settings && <SettingsDialog projectId={projectId} c={c} onClose={() => setSettings(false)} />}
@@ -172,8 +178,9 @@ function Monthly({ c, p }: { c: CostData; p: CostPicture }) {
 
 const KIND_CODE: Record<ResourceKind, string> = { labor: 'L', equipment: 'Q', material: 'M', subcontract: 'S', other: 'O' };
 
-function Cbs({ projectId, d, c, p }: { projectId: string; d: ScheduleData; c: CostData; p: CostPicture }) {
+function Cbs({ projectId, projectCode, d, c, p }: { projectId: string; projectCode?: string; d: ScheduleData; c: CostData; p: CostPicture }) {
   const { t, fmt } = useT();
+  const { lang } = usePrefs();
   const ct = t.cost; const cc = ct.cbsCols;
   const toast = useToast();
   const [rows, setRows] = useState(c.accounts);
@@ -188,6 +195,13 @@ function Cbs({ projectId, d, c, p }: { projectId: string; d: ScheduleData; c: Co
     try { await api('PUT', `/project-controls/projects/${projectId}/cost/accounts`, { body: { accounts: accounts.map((a) => ({ id: a.id, code: a.code.trim(), name: a.name.trim(), budgetMode: a.budgetMode, budgetManual: a.budgetManual, budgetChanges: a.budgetChanges, etcManual: a.etcManual, note: a.note })) } }); toast(ct.accountsSaved); invalidate('cost'); return true; }
     catch (e) { toast(e instanceof ApiError && e.code === 'account-in-use' ? fill(ct.accountInUse, { codes: e.errors.map((x) => x.message).join(', ') }) : errorText(t, e), 'danger'); return false; }
     finally { setBusy(false); }
+  };
+  const cbsExcel = () => {
+    const r2 = (v: number | undefined) => (v === undefined ? null : Math.round(v * 100) / 100);
+    const head = [cc.code, cc.name, cc.mode, cc.budget, cc.changes, cc.committed, cc.actual, cc.remaining, cc.etc, cc.eac, cc.variance];
+    const body = c.accounts.map((a) => { const r = byId.get(a.id); return [a.code, a.name, ct.modes[a.budgetMode], r2(r?.budget), r2(a.budgetChanges), r2(r?.committed), r2(r?.actual), r2(r?.remainingCommitment), r2(r?.etc), r2(r?.eac), r2(r?.variance)]; });
+    const tot = p.cbs.totals;
+    downloadXlsx(`${projectCode ?? 'project'}-cbs`, [{ name: ct.cbs, rows: [head, ...body, [t.pc1.evmx.total, '', '', r2(tot.budget), null, r2(tot.committed), r2(tot.actual), r2(tot.remainingCommitment), r2(tot.etc), r2(tot.eac), r2(tot.variance)], [], [`${t.pc1.evmx.currency}: ${c.settings.baseCurrency}`]], widths: [10, 36, 16, 16, 14, 16, 16, 16, 16, 16, 14] }], lang === 'fa');
   };
   /* one account per resource kind in use, and every resource linked to its kind's account */
   const fromResources = async () => {
@@ -206,12 +220,16 @@ function Cbs({ projectId, d, c, p }: { projectId: string; d: ScheduleData; c: Co
     } catch (e) { toast(errorText(t, e), 'danger'); }
   };
   return (
-    <Panel flush title={ct.cbs} meta={c.settings.baseCurrency} actions={c.canEdit && (
+    <Panel flush title={ct.cbs} meta={c.settings.baseCurrency} actions={(
       <div className="flex flex-wrap gap-2">
+        {/* F-008: the CBS as an Excel workbook */}
+        {rows.length > 0 && !dirty && <Button size="sm" variant="ghost" onClick={cbsExcel} data-cbs-excel><Download className="size-3.5" />{t.pc1.evmx.excel}</Button>}
+        {c.canEdit && <>
         {(d.resources ?? []).length > 0 && <Button size="sm" variant="secondary" disabled={busy || dirty} onClick={() => void fromResources()}><Wand2 className="size-3.5" />{ct.fromResources}</Button>}
         <Button size="sm" variant="secondary" onClick={() => setRows((r) => [...r, { id: crypto.randomUUID(), code: `X-${r.length + 1}`, name: '', budgetMode: 'manual', budgetManual: 0, budgetChanges: 0, etcManual: null, note: null }])}><Plus className="size-3.5" />{ct.addAccount}</Button>
         {dirty && <Button size="sm" variant="ghost" onClick={() => setRows(c.accounts)}>{t.res.discard}</Button>}
         {dirty && <Button size="sm" variant="primary" disabled={busy} onClick={() => void save()}>{ct.saveAccounts}</Button>}
+        </>}
       </div>
     )}>
       {rows.length === 0 ? <EmptyState title={ct.noAccounts} /> : (
@@ -430,5 +448,68 @@ function SettingsDialog({ projectId, c, onClose }: { projectId: string; c: CostD
       </div>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.advancesInAc} onChange={(e) => setF({ ...f, advancesInAc: e.target.checked })} />{ct.advancesIn}</label>
     </FormDialog>
+  );
+}
+
+/* F-007 (legacy evm.js phase table): earned value by contract section at the data date */
+function usePhaseRows(d: ScheduleData, c: CostData, p: CostPicture) {
+  return useMemo(() => {
+    const L = loadOf(d, d.overheads ?? []);
+    const res = (d.resources ?? []).map((r) => ({ id: r.id, code: r.code, name: r.name, kind: r.kind, unit: r.unit, unitPrice: r.unitPrice, currency: r.currency, capacity: r.capacity }));
+    const costs = L ? activityCosts(L, res) : new Map();
+    const byId = new Map(d.activities.map((a) => [a.id, a]));
+    const parents = new Set(d.activities.map((a) => a.parentId).filter(Boolean));
+    const acts = d.activities.filter((a) => a.result && !parents.has(a.id) && !a.milestone).map((a) => {
+      const cc = costs.get(a.id) as { byCurrency: Record<string, number> } | undefined;
+      const budget = cc ? Object.entries(cc.byCurrency).reduce((n, [cur, v]) => n + (toBase({ amount: v, currency: cur }, c.settings.baseCurrency, c.settings.rates) ?? 0), 0) : 0;
+      return { id: a.id, phase: phaseOf(a.id, byId), budget, days: a.result!.durationDays, plannedPct: a.result!.plannedPct, actualPct: a.result!.actualPct };
+    });
+    return evmByPhase(acts, p.evm?.evm.BAC ?? 0);
+  }, [d, c, p]);
+}
+
+function PhaseTable({ d, c, p }: { d: ScheduleData; c: CostData; p: CostPicture }) {
+  const { t, fmt } = useT();
+  const x = t.pc1.evmx;
+  const rows = usePhaseRows(d, c, p);
+  const m = (v: number) => fmt.money(v, c.settings.baseCurrency);
+  if (!rows.length) return null;
+  return (
+    <Panel flush title={x.phaseTable} meta={c.settings.baseCurrency}>
+      <div className="overflow-x-auto scroll-thin">
+        <table className="w-full min-w-[760px] text-sm" data-evm-phases>
+          <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-end [&>th]:font-medium [&>th:first-child]:text-start">
+            <th>{x.phase}</th><th>{x.share}</th><th>BAC</th><th>PV</th><th>EV</th><th>SV</th><th>SPI</th><th>{x.planned}</th><th>{x.earned}</th>
+          </tr></thead>
+          <tbody className="divide-y divide-line">
+            {rows.map((r) => (
+              <tr key={r.phase ?? '-'} data-phase-row={r.phase ?? '-'} className="[&>td]:num [&>td]:px-3 [&>td]:py-1.5 [&>td]:text-end [&>td]:text-xs [&>td:first-child]:text-start">
+                <td>{r.phase ? t.milestones.phases[r.phase] : x.noPhase}</td><td>{fmt.pct(r.share)}</td><td>{m(r.bac)}</td><td>{m(r.pv)}</td><td>{m(r.ev)}</td>
+                <td className={cn(r.sv < 0 && 'text-danger')}>{m(r.sv)}</td><td className={cn(r.spi !== null && r.spi < 0.95 && 'font-semibold text-danger')} data-spi>{r.spi === null ? '—' : fmt.qty(r.spi)}</td>
+                <td>{fmt.pct(r.planned)}</td><td>{fmt.pct(r.earned)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Panel>
+  );
+}
+
+/* F-007 (legacy evm.js print): the earned value report on paper: the indicators, the analysis and the section table */
+function EvmPrint({ d, c, p, projectCode }: { d: ScheduleData; c: CostData; p: CostPicture; projectCode?: string }) {
+  const { t, fmt } = useT();
+  const ct = t.cost; const x = t.pc1.evmx; const e = p.evm!.evm;
+  const rows = usePhaseRows(d, c, p);
+  const m = (v: number | null) => (v === null ? '—' : fmt.money(v, c.settings.baseCurrency));
+  const kpis: [string, string][] = [[ct.k.bac, m(e.BAC)], [ct.k.pv, m(e.PV)], [ct.k.ev, m(e.EV)], [ct.k.ac, m(e.AC)], [ct.k.spi, e.SPI === null ? '—' : fmt.qty(e.SPI)], [ct.k.cpi, e.CPI === null ? '—' : fmt.qty(e.CPI)],
+    [ct.k.eac, m(e.EAC)], [ct.k.etc, m(e.ETC)], [ct.k.vac, m(e.VAC)], [ct.k.tcpi, e.TCPI === null ? '—' : fmt.qty(e.TCPI)], [ct.k.es, fmt.date(e.forecastFinish)]];
+  return (
+    <PrintDocument id="pax-evm-print" title={x.printTitle} subtitle={projectCode} meta={[{ label: t.schedule.pg.dataDate, value: fmt.date(d.schedule!.dataDate) }, { label: x.currency, value: c.settings.baseCurrency, ltr: true }]} orientation="landscape">
+      <table className="w-full text-xs"><tbody>{kpis.map(([l, v]) => <tr key={l}><td className="py-0.5 pe-4">{l}</td><td className="num">{v}</td></tr>)}</tbody></table>
+      <div className="mt-3 text-xs"><Analysis p={p} base={c.settings.baseCurrency} /></div>
+      <table className="mt-3 w-full text-xs"><thead><tr><th className="text-start">{x.phase}</th><th>BAC</th><th>PV</th><th>EV</th><th>SV</th><th>SPI</th></tr></thead>
+        <tbody>{rows.map((r) => <tr key={r.phase ?? '-'}><td>{r.phase ? t.milestones.phases[r.phase] : x.noPhase}</td><td className="num text-end">{m(r.bac)}</td><td className="num text-end">{m(r.pv)}</td><td className="num text-end">{m(r.ev)}</td><td className="num text-end">{m(r.sv)}</td><td className="num text-end">{r.spi === null ? '—' : fmt.qty(r.spi)}</td></tr>)}</tbody></table>
+    </PrintDocument>
   );
 }

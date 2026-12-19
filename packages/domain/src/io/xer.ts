@@ -1,8 +1,9 @@
 /* Primavera P6 XER (tab-separated tables: %T table, %F fields, %R rows, %E end). Read: PROJECT, CALENDAR, PROJWBS,
    TASK, TASKPRED; WBS nodes become summaries, tasks become activities under their WBS node. Write: a minimal project
-   with one calendar, the WBS from the summaries, tasks and relationships (legacy x15 xXer, rewritten at line ~47950).
+   with its calendars (F-014: the project week and holidays, and the named activity calendars), the WBS from the summaries, tasks and relationships (legacy x15 xXer, rewritten at line ~47950).
    Durations in XER are hours: hours per day come from the calendar (day_hr_cnt, default 8). */
 import { dropSummaryLinks, isoDate, uniqueCodes, zeroToMilestone, type IoActivity, type IoConstraint, type IoRel, type IoSchedule, type IoWarning } from './model';
+import { modeWorkdays, readClndrData, writeClndrData, type IoCalendar } from './calendars';
 
 type Table = { fields: string[]; rows: Record<string, string>[] };
 
@@ -32,7 +33,19 @@ export function readXer(text: string, projectIndex = 0): IoSchedule {
   const inProj = (r: Record<string, string>) => !projId || r.proj_id === projId;
   const cal = t.get('CALENDAR')?.rows ?? [];
   const hpd = (clndrId?: string) => Number(cal.find((c) => c.clndr_id === clndrId)?.day_hr_cnt || cal[0]?.day_hr_cnt || 8) || 8;
-  if (cal.length) warnings.push({ code: 'calendar-not-imported' });
+  /* F-014: the project calendar (the project's, else the default one) and the calendars the tasks name */
+  const projCal = cal.find((c) => c.clndr_id === project?.clndr_id) ?? cal.find((c) => c.default_flag === 'Y') ?? cal[0];
+  const projData = projCal ? readClndrData(projCal.clndr_data ?? '') : null;
+  if (cal.length && !projData) warnings.push({ code: 'calendar-not-imported' });
+  const calendars: IoCalendar[] = [];
+  const calKey = (id: string | undefined) => {
+    if (!id || id === projCal?.clndr_id) return null;
+    if (calendars.some((c) => c.key === `cal:${id}`)) return `cal:${id}`;
+    const row = cal.find((c) => c.clndr_id === id); const d = row ? readClndrData(row.clndr_data ?? '') : null;
+    if (!row || !d) return null;
+    calendars.push({ key: `cal:${id}`, name: row.clndr_name || `Calendar ${id}`, ...d });
+    return `cal:${id}`;
+  };
 
   const wbs = (t.get('PROJWBS')?.rows ?? []).filter(inProj);
   const root = wbs.find((w) => w.proj_node_flag === 'Y');
@@ -56,7 +69,7 @@ export function readXer(text: string, projectIndex = 0): IoSchedule {
       acts.push({
         key: `task:${k.task_id}`, parentKey, code: k.task_code || k.task_id!, name: k.task_name || k.task_code || '', durationDays: mile ? 0 : Math.max(0, Math.round(dur * 100) / 100),
         milestone: mile, milestoneKind: k.task_type === 'TT_Mile' ? 'start' : mile ? 'finish' : undefined,
-        constraint: c ? { type: c, date: isoDate(k.cstr_date) } : null, predecessors: [],
+        constraint: c ? { type: c, date: isoDate(k.cstr_date) } : null, predecessors: [], calendarKey: calKey(k.clndr_id),
       });
     }
   };
@@ -90,7 +103,8 @@ export function readXer(text: string, projectIndex = 0): IoSchedule {
   const res = (t.get('TASKRSRC')?.rows ?? []).filter(inProj).length;
   if (res) warnings.push({ code: 'resources-ignored', count: res });
   uniqueCodes(kept, warnings); zeroToMilestone(kept, warnings); dropSummaryLinks(kept, warnings);
-  return { name: project?.proj_short_name, start: isoDate(project?.plan_start_date) ?? undefined, activities: kept, warnings };
+  return { name: project?.proj_short_name, start: isoDate(project?.plan_start_date) ?? undefined, activities: kept, warnings,
+    ...(projData ? { workdays: projData.workdays, holidays: projData.holidays } : {}), ...(calendars.length ? { calendars } : {}) };
 }
 
 /* ---------------------------------------------------------------- write */
@@ -111,11 +125,15 @@ export function writeXer(x: XerExport): string {
     for (const r of rows) lines.push(`%R\t${r.map((v) => (v === null || v === undefined ? '' : String(v).replace(/[\t\r\n]+/g, ' '))).join('\t')}`);
   };
   const start = x.schedule.start ?? at;
-  const workdays = x.schedule.calendar === 'all' ? [1, 2, 3, 4, 5, 6, 7] : x.schedule.calendar === 'thufri' ? [1, 2, 3, 4, 7] : [1, 2, 3, 4, 5, 7];
-  const dayData = [1, 2, 3, 4, 5, 6, 7].map((d) => `(0||${d}()(${workdays.includes(d) ? `(0||0(s|08:00|f|${String(8 + h).padStart(2, '0')}:00)())` : ''}))`).join('');
-  const holidays = (x.schedule.holidays ?? []).map((d) => `(0||${Math.round(Date.parse(`${d}T00:00:00Z`) / 86_400_000) + 25569}()())`).join('');
+  /* F-014: the project calendar (its week and holidays) and every named activity calendar */
+  const workdays = x.schedule.workdays?.length ? x.schedule.workdays : modeWorkdays(x.schedule.calendar);
+  const cals = x.schedule.calendars ?? [];
+  const calId = new Map(cals.map((c, i) => [c.key, i + 2]));
   table('PROJECT', ['proj_id', 'proj_short_name', 'plan_start_date', 'clndr_id', 'def_duration_type', 'def_task_type', 'task_code_base', 'task_code_step'], [[1, x.projectCode, `${start} 08:00`, 1, 'DT_FixedDUR2', 'TT_Task', 1000, 10]]);
-  table('CALENDAR', ['clndr_id', 'default_flag', 'clndr_name', 'proj_id', 'base_clndr_id', 'clndr_type', 'day_hr_cnt', 'week_hr_cnt', 'clndr_data'], [[1, 'Y', 'PAX', '', '', 'CA_Base', h, h * workdays.length, `(0||CalendarData()((0||DaysOfWeek()(${dayData}))(0||Exceptions()(${holidays}))))`]]);
+  table('CALENDAR', ['clndr_id', 'default_flag', 'clndr_name', 'proj_id', 'base_clndr_id', 'clndr_type', 'day_hr_cnt', 'week_hr_cnt', 'clndr_data'], [
+    [1, 'Y', x.projectCode || 'PAX', '', '', 'CA_Base', h, h * workdays.length, writeClndrData(workdays, x.schedule.holidays ?? [], h)],
+    ...cals.map((c) => [calId.get(c.key)!, 'N', c.name, 1, '', 'CA_Project', h, h * c.workdays.length, writeClndrData(c.workdays, c.holidays, h)]),
+  ]);
   const acts = x.schedule.activities;
   const parents = new Set(acts.map((a) => a.parentKey).filter(Boolean) as string[]);
   const wbsId = new Map<string, number>(); const taskId = new Map<string, number>();
@@ -129,7 +147,7 @@ export function writeXer(x: XerExport): string {
   table('TASK', ['task_id', 'proj_id', 'wbs_id', 'clndr_id', 'task_type', 'duration_type', 'status_code', 'task_code', 'task_name', 'target_drtn_hr_cnt', 'remain_drtn_hr_cnt', 'cstr_type', 'cstr_date', 'early_start_date', 'early_end_date', 'target_start_date', 'target_end_date'],
     acts.filter((a) => !parents.has(a.key)).map((a) => {
       const dt = x.dates?.get(a.key);
-      return [taskId.get(a.key)!, 1, a.parentKey ? wbsId.get(a.parentKey)! : 1, 1, a.milestone ? (a.milestoneKind === 'start' ? 'TT_Mile' : 'TT_FinMile') : 'TT_Task', 'DT_FixedDUR2', 'TK_NotStart',
+      return [taskId.get(a.key)!, 1, a.parentKey ? wbsId.get(a.parentKey)! : 1, (a.calendarKey && calId.get(a.calendarKey)) || 1, a.milestone ? (a.milestoneKind === 'start' ? 'TT_Mile' : 'TT_FinMile') : 'TT_Task', 'DT_FixedDUR2', 'TK_NotStart',
         a.code, a.name, a.milestone ? 0 : a.durationDays * h, a.milestone ? 0 : a.durationDays * h, a.constraint ? CSTR_OUT[a.constraint.type] : '', a.constraint?.date ? `${a.constraint.date} 08:00` : '',
         fmtD(dt?.start), fmtD(dt?.finish), fmtD(dt?.start), fmtD(dt?.finish)];
     }));

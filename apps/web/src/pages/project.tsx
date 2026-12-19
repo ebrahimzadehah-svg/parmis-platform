@@ -18,13 +18,17 @@ import { ReportPage } from './schedule/report';
 import { ChangesPage } from './schedule/changes';
 import { LookaheadPage } from './schedule/lookahead';
 import { ProposalsPage } from './schedule/proposals';
+import { RisksPage } from './schedule/risks';
+import { WeightsPage } from './schedule/weights';
+import { CashFlowPage } from './schedule/cashflow';
+import { ActualsPage } from './schedule/actuals';
 import { FormsRegister } from './forms/register';
 import { SitePage } from './site/site';
 import { WorkFrontsBoard } from './work-fronts/work-fronts';
 import { HsePage } from './hse/hse';
 import { QualityPage } from './quality/quality';
 import { PHASES as CONTRACT_SCOPE, ScheduleWorkspace, type ScheduleData } from './schedule/workspace';
-import { Shell } from '@/shell/shell';
+import { Shell, tabLabel } from '@/shell/shell';
 import { Loaded, PageHeader, StatusBadge, avatarName } from './common';
 import { Avatar } from '@pax/ui';
 import { unitIcon, unitTypeName, useUnits } from '@/lib/context';
@@ -46,7 +50,7 @@ export function ProjectPage({ id }: { id: string }) {
   }
   return (
     <Loaded r={r}>{(p) => (
-      <Shell crumbs={[{ label: t.nav.projects, path: '/projects' }, { label: `${p.code} — ${p.name}`, path: `/p/${id}` }, ...(tab === 'overview' ? [] : [{ label: tab === 'team' ? t.project.team : tab === 'forms' ? t.forms.tab : tab === 'modules' ? t.nav.modules : (t as unknown as Record<string, { tab?: string }>)[pages.find((pg) => pg.path === tab)?.labelKey ?? '']?.tab ?? tab }])]}>
+      <Shell crumbs={[{ label: t.nav.projects, path: '/projects' }, { label: `${p.code} — ${p.name}`, path: `/p/${id}` }, ...(tab === 'overview' ? [] : [{ label: tab === 'team' ? t.project.team : tab === 'forms' ? t.forms.tab : tab === 'modules' ? t.nav.modules : tabLabel(t, pages.find((pg) => pg.path === tab)?.labelKey ?? tab) }])]}>
         <PageHeader title={`${p.code} — ${p.name}`} sub={<span className="flex flex-wrap items-center gap-2"><FolderKanban className="size-4" />{t.project.workspace}<StatusBadge status={p.status} />
           {(() => { const u = opUnits.data?.items.find((x) => x.id === p.operationalUnitId); if (!u) return null; const I = unitIcon(u.type); return <a href={`#/u/${u.id}`} className="inline-flex items-center gap-1 hover:underline"><I className="size-3.5" />{u.code} · {u.name}</a>; })()}</span>} />
         <Tabs value={tab} onValueChange={(v) => navigate(`/p/${id}`, { tab: v }, { replace: true })}>
@@ -56,10 +60,14 @@ export function ProjectPage({ id }: { id: string }) {
             <TabsContent value="team"><Team id={id} /></TabsContent>
             {pages.some((pg) => pg.path === 'milestones') && <TabsContent value="milestones"><MilestonesPage projectId={id} /></TabsContent>}
             {pages.some((pg) => pg.path === 'resources') && <TabsContent value="resources"><ResourcesPage projectId={id} /></TabsContent>}
-            {pages.some((pg) => pg.path === 'cost') && <TabsContent value="cost"><CostPage projectId={id} /></TabsContent>}
+            {pages.some((pg) => pg.path === 'cost') && <TabsContent value="cost"><CostPage projectId={id} projectCode={p.code} /></TabsContent>}
             {pages.some((pg) => pg.path === 'lookahead') && <TabsContent value="lookahead"><LookaheadPage projectId={id} /></TabsContent>}
             {pages.some((pg) => pg.path === 'progress') && <TabsContent value="progress"><ProposalsPage projectId={id} /></TabsContent>}
             {pages.some((pg) => pg.path === 'changes') && <TabsContent value="changes"><ChangesPage projectId={id} /></TabsContent>}
+            {pages.some((pg) => pg.path === 'risks') && <TabsContent value="risks"><RisksPage projectId={id} /></TabsContent>}
+            {pages.some((pg) => pg.path === 'weights') && <TabsContent value="weights"><WeightsPage projectId={id} /></TabsContent>}
+            {pages.some((pg) => pg.path === 'cashflow') && <TabsContent value="cashflow"><CashFlowPage projectId={id} projectCode={p.code} /></TabsContent>}
+            {pages.some((pg) => pg.path === 'actuals') && <TabsContent value="actuals"><ActualsPage projectId={id} projectCode={p.code} /></TabsContent>}
             {pages.some((pg) => pg.path === 'daily') && <TabsContent value="daily"><SitePage projectId={id} /></TabsContent>}
             {pages.some((pg) => pg.path === 'fronts') && <TabsContent value="fronts"><WorkFrontsBoard projectId={id} /></TabsContent>}
             {pages.some((pg) => pg.path === 'hse') && <TabsContent value="hse"><HsePage projectId={id} projectCode={p.code} /></TabsContent>}

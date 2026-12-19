@@ -7,8 +7,8 @@
      D-05  FSM (finish-to-start plus calendar months) stays a relationship type; XER export converts it later.
    Other validation: unknown predecessor, predecessor on itself, parent unknown, duplicate ids. Nothing here touches I/O. */
 import { dn2iso, iso2dn } from './legacy/dates.js';
-import { compute, planFrac } from './legacy/progress.js';
-import type { ConstraintType, RelType } from './cpm';
+import { compute, cpmProg, planFrac } from './legacy/progress.js';
+import { cpmFwd, type ConstraintType, type FwdOptions, type Net, type Progress, type RelType } from './cpm';
 
 export type CalendarMode = 'all' | 'fri' | 'thufri';
 export interface ScheduleActivity {
@@ -20,6 +20,10 @@ export interface ScheduleActivity {
   progress?: number;
   actualStart?: string | null;
   actualFinish?: string | null;
+  /* F-001 (legacy activity window): remaining working days of a started activity (instead of duration × (1 − progress)),
+     and the date work resumes after a suspension; both only for a started activity, as in the engine */
+  remainingDays?: number | null;
+  resumeDate?: string | null;
 }
 /* D-04: working days of the week (ISO 8601, 1 Monday … 7 Sunday) override the mode; extra working dates override the
    week and the holidays */
@@ -108,9 +112,8 @@ function stronglyConnected(nodes: string[], deps: Map<string, string[]>): string
 interface EngineRow { wbs: string; sum: boolean; dur: number; es: number; ef: number; ls: number | null; lf: number | null; tf: number | null; ff: number | null; crit: boolean; near: boolean; lp: boolean;
   plan: number; eff: number; st: string; xs: number; xf: number; xtf: number | null; xcrit: boolean; wd: number; bs: number; bf: number }
 
-export function calculateSchedule(input: ScheduleInput): ScheduleResult {
-  const issues = validateSchedule(input);
-  if (issues.length) return { ok: false, issues };
+/* the engine's project of a valid input (calculateSchedule and the risk simulation build it the same way) */
+function engineProject(input: ScheduleInput) {
   const level = new Map<string, number>();
   for (const a of input.activities) level.set(a.id, a.parentId === null ? 1 : level.get(a.parentId)! + 1);
   const P = {
@@ -125,8 +128,50 @@ export function calculateSchedule(input: ScheduleInput): ScheduleResult {
       d: a.milestone ? 0 : a.durationDays, pr: a.predecessors.map((p) => ({ id: p.id, t: p.type, lag: p.lagDays })),
       ct: a.constraint?.type, cs: a.constraint?.date ?? null, cal: a.calendarId ?? undefined, it: input.weights && (input.weights[a.id] ?? 0) > 0 ? a.id : '',
       pct: Math.min(1, Math.max(0, a.progress ?? 0)), as: a.actualStart ?? null, af: a.actualFinish ?? null,
+      ...(a.remainingDays ? { rem: a.remainingDays } : {}), ...(a.resumeDate ? { res: a.resumeDate } : {}),
     })),
   };
+  return P;
+}
+
+/* F-012: the network of a valid schedule ready for many forward passes (Monte Carlo). Durations are the input's; the
+   progress at the data date is the one calculateSchedule uses for its forecast, so a pass with the given durations
+   finishes on the forecast finish. */
+export interface SimulationNet {
+  ids: string[]; summary: boolean[]; milestone: boolean[]; done: boolean[]; started: boolean[]; remaining: (number | null)[];
+  baseDays: number[]; finish: string; dayOf: (iso: string) => number; isoOf: (dn: number) => string;
+  /* one forward pass: durations by row index (leaves), extra days by row index; the finish and its driving path */
+  pass: (days: (i: number) => number, extra: Map<number, number> | null) => { finish: number; path: number[] };
+}
+export function simulationNet(input: ScheduleInput): SimulationNet | null {
+  if (validateSchedule(input).length) return null;
+  const P = engineProject(input);
+  const R = compute(P, iso2dn(input.dataDate ?? input.start)) as { N: Net; F: { fin: number }; asOf: number; C: { eff?: number }[] };
+  const N = R.N;
+  const prog = input.dataDate ? cpmProg(R, R.asOf) as Progress : null;
+  const run = (o: FwdOptions) => cpmFwd(N, o);
+  const ids = N.T.map((t) => String(t.id));
+  const base = run({ prog });
+  return {
+    ids, summary: N.isS.slice(), milestone: N.T.map((t) => Boolean(t.ms)),
+    done: N.T.map((_, i) => Boolean(prog && (prog.eff[i] ?? 0) >= 1 - 1e-9)),
+    started: N.T.map((t, i) => Boolean(prog && !t.ms && ((prog.eff[i] ?? 0) > 0 || t.as))),
+    remaining: N.T.map((t) => (Number(t.rem) > 0 ? Math.round(Number(t.rem)) : null)),
+    baseDays: N.T.map((t) => (t.ms ? 0 : Math.max(1, (Number(t.d) | 0) || 1))),
+    finish: dn2iso(base.fin) as string, dayOf: (iso) => iso2dn(iso) as number, isoOf: (dn) => dn2iso(dn) as string,
+    pass: (days, extra) => {
+      const F = run({ prog, dur: days, extra: extra ?? undefined });
+      const path: number[] = []; const seen = new Set<number>();
+      for (let i = F.last; i >= 0 && !seen.has(i); i = F.drv[i] ?? -1) { seen.add(i); if (!N.isS[i]) path.push(i); }
+      return { finish: F.fin, path };
+    },
+  };
+}
+
+export function calculateSchedule(input: ScheduleInput): ScheduleResult {
+  const issues = validateSchedule(input);
+  if (issues.length) return { ok: false, issues };
+  const P = engineProject(input);
   const R = compute(P, iso2dn(input.dataDate ?? input.start));
   const ST: Record<string, ActivityStatus> = { done: 'done', prog: 'in-progress', late: 'late', latestart: 'late-start', notstarted: 'not-started' };
   const iso = (v: number | null | undefined) => (v === null || v === undefined ? null : dn2iso(v) as string);

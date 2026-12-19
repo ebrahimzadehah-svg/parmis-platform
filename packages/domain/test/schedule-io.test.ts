@@ -33,7 +33,10 @@ describe('Primavera P6 XER', () => {
     const back = readXer(xer);
     expect(shape(back)).toEqual(shape(sample));
     expect(back.activities.find((a) => a.code === 'M1')!.constraint).toEqual({ type: 'FNLT', date: '2026-04-30' });
-    expect(back.warnings.some((w) => w.code === 'calendar-not-imported')).toBe(true);
+    /* F-014: the calendar is imported now: Friday off, the holiday kept */
+    expect(back.warnings.some((w) => w.code === 'calendar-not-imported')).toBe(false);
+    expect(back.workdays).toEqual([1, 2, 3, 4, 6, 7]);
+    expect(back.holidays).toEqual(['2026-03-21']);
     expect(engine(back).ok).toBe(true);
   });
   it('reads hours per day from the calendar and turns zero-duration tasks into milestones (D-02)', () => {
@@ -130,5 +133,34 @@ describe('xlsx without a library', () => {
     const end = [...le(0x06054b50, 4), ...le(0, 4), ...le(1, 2), ...le(1, 2), ...le(central.length, 4), ...le(local.length + deflated.length, 4), ...le(0, 2)];
     const files = await unzip(new Uint8Array([...local, ...deflated, ...central, ...end]));
     expect(new TextDecoder().decode(files.get('xl/sharedStrings.xml'))).toBe(xml);
+  });
+});
+
+describe('calendars in exchange (F-014)', () => {
+  const withCals: IoSchedule = { ...sample, workdays: [6, 7, 1, 2, 3], holidays: ['2026-03-21', '2026-03-22'], calendars: [{ key: 'c247', name: '24/7 curing', workdays: [1, 2, 3, 4, 5, 6, 7], holidays: [] }],
+    activities: sample.activities.map((a) => (a.key === 'a3' ? { ...a, calendarKey: 'c247' } : a)) };
+  it('P6 XER keeps the project week, its holidays, the named calendars and which activity uses which', () => {
+    const xer = writeXer({ schedule: withCals, projectCode: 'RF', projectName: 'R' });
+    /* DEF-231: holidays are written as P6 writes them, (0||n(d|serial)()), with the serial from 1899-12-30 */
+    expect(xer).toContain(`(0||0(d|${Math.round((Date.parse('2026-03-21T00:00:00Z') - Date.parse('1899-12-30T00:00:00Z')) / 86_400_000)})())`);
+    const back = readXer(xer);
+    expect(back.workdays).toEqual([1, 2, 3, 6, 7]);
+    expect(back.holidays).toEqual(['2026-03-21', '2026-03-22']);
+    expect(back.calendars?.map((c) => [c.name, c.workdays])).toEqual([['24/7 curing', [1, 2, 3, 4, 5, 6, 7]]]);
+    expect(back.activities.find((a) => a.code === 'A30')!.calendarKey).toBe(back.calendars![0]!.key);
+    expect(back.activities.find((a) => a.code === 'A20')!.calendarKey ?? null).toBeNull();
+  });
+  it('MS Project XML keeps them too', () => {
+    const back = readMspXml(writeMspXml({ schedule: withCals, projectName: 'R' }));
+    expect(back.workdays).toEqual([1, 2, 3, 6, 7]);
+    expect(back.holidays).toEqual(['2026-03-21', '2026-03-22']);
+    expect(back.calendars?.[0]?.name).toBe('24/7 curing');
+    expect(back.activities.find((a) => a.code === 'A30')!.calendarKey).toBe(back.calendars![0]!.key);
+  });
+  it('days of the week: ISO in PAX, Sunday first in P6 and MS Project', async () => {
+    const { isoToP6Day, p6ToIsoDay, readClndrData, writeClndrData } = await import('../src');
+    expect([1, 7].map(isoToP6Day)).toEqual([2, 1]);
+    expect([1, 7].map(p6ToIsoDay)).toEqual([7, 6]);
+    expect(readClndrData(writeClndrData([1, 2, 3, 4, 6, 7], ['2027-01-01'], 8))).toEqual({ workdays: [1, 2, 3, 4, 6, 7], holidays: ['2027-01-01'] });
   });
 });

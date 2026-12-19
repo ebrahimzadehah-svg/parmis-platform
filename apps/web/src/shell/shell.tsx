@@ -6,7 +6,7 @@ import { ErrorBoundary } from '@/lib/boundary';
 import { useEffect, useRef, useState, type ReactNode, type MouseEvent as ReactMouseEvent } from 'react';
 import { FileCheck2,
   ArrowLeft, Bell, BookOpen, Briefcase, ClipboardList, Factory, Building2, Boxes, CalendarCheck, CalendarRange, Coins, FileText, GitPullRequestArrow, Flag, Check, CheckCheck, ChevronDown, ChevronsUpDown, Command, FolderKanban, Gauge, Home,
-  GitBranch, Hammer, HardHat, KeyRound, Languages, ListTodo, LayoutGrid, LogOut, Menu, Moon, Network, PanelLeft, Plus, Rows3, Search, ShieldCheck, Sun, UserRound, Users, X, SlidersHorizontal, ListChecks, CalendarDays, Library, Wallet } from 'lucide-react';
+  GitBranch, Hammer, HardHat, KeyRound, Languages, ListTodo, LayoutGrid, LogOut, Menu, Moon, Network, PanelLeft, Plus, Rows3, Search, Banknote, Scale, UsersRound, ShieldAlert, ShieldCheck, Sun, UserRound, Users, X, SlidersHorizontal, ListChecks, CalendarDays, Library, Wallet } from 'lucide-react';
 import {
   Avatar, cn, Dialog, DialogContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
   DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger, PaxMonogram, Popover, PopoverContent,
@@ -68,6 +68,8 @@ function useNav() {
     ...(showUnits ? [{ key: 'operations', label: t.nav.operations, icon: Factory, path: '/operations', active: first === 'operations' || first === 'u' }] : []),
     ...(can('company-core.project.view') ? [{ key: 'projects', label: t.nav.projects, icon: FolderKanban, path: '/projects', active: first === 'projects' }] : []),
     ...modules.filter((m) => m.scope !== 'project').map((m) => ({ key: m.key, label: (t.moduleNames as Record<string, string>)[m.key] ?? m.key, icon: m.icon, path: m.key === 'hse-quality' && can('hse-quality.record.view') ? '/hse' : m.key === 'quality' && can('quality.record.view') ? '/quality' : m.key === 'finance' && (can('finance.ledger.view') || can('finance.voucher.write') || can('finance.chart.manage')) ? '/finance' : m.key === 'hr' ? '/hr' : m.key === 'contracts' ? '/contracts' : m.key === 'correspondence' ? '/correspondence' : m.key === 'inventory' ? '/inventory' : m.key === 'procurement' ? '/procurement' : m.key === 'equipment' ? '/equipment' : m.key === 'engineering' && can('engineering.document.view') ? '/eng' : `/m/${m.key}`, active: (m.key === 'engineering' && first === 'eng') || (m.key === 'contracts' && first === 'contracts') || (m.key === 'correspondence' && first === 'correspondence') || (m.key === 'inventory' && first === 'inventory') || (m.key === 'procurement' && first === 'procurement') || (m.key === 'equipment' && first === 'equipment') || (m.key === 'hr' && (first === 'hr' || first === 'attendance' || first === 'employees')) || (first === 'm' && route.segments[1] === m.key) || (m.key === 'hse-quality' && first === 'hse' && (!route.segments[1] || ['lessons', 'validation'].includes(route.segments[1]!))) || (m.key === 'quality' && first === 'quality' && (!route.segments[1] || route.segments[1] === 'template')) || (m.key === 'finance' && first === 'finance') })),
+    /* F-110: the CEO view of all projects */
+    ...(ready.access.modules.includes('project-controls') && can('project-controls.schedule.view') ? [{ key: 'portfolio', label: t.pc1.ceo.nav, icon: LayoutGrid, path: '/m/project-controls/portfolio', active: first === 'm' && route.segments[2] === 'portfolio' }] : []),
     ...(ready.access.modules.includes('project-controls') && can('project-controls.resources.manage') ? [{ key: 'resource-library', label: t.res.library.nav, icon: BookOpen, path: '/m/project-controls/resource-library', active: first === 'm' && route.segments[2] === 'resource-library' }] : []),
     /* ADR-057: employee records (HR) */
     ...(can('staff.employee.view') && !ready.access.modules.includes('hr') ? [{ key: 'employees', label: t.employees.title, icon: Users, path: '/employees', active: first === 'employees' }] : []),
@@ -79,7 +81,7 @@ function useNav() {
   ];
   const project: Item[] = projectId ? [
     { key: 'overview', label: t.shell.projectDashboard, icon: Gauge, path: `/p/${projectId}`, active: tab === 'overview' },
-    ...pages.map((pg) => ({ key: pg.path, label: (t as unknown as Record<string, { tab?: string }>)[pg.labelKey]?.tab ?? pg.labelKey, icon: pg.path === 'daily' ? HardHat : pg.path === 'schedule' ? CalendarRange : pg.path === 'milestones' ? Flag : pg.path === 'resources' ? Boxes : pg.path === 'cost' ? Coins : pg.path === 'report' ? FileText : pg.path === 'changes' ? GitPullRequestArrow : pg.path === 'lookahead' ? CalendarCheck : Rows3, path: `/p/${projectId}`, query: { tab: pg.path }, active: tab === pg.path })),
+    ...pages.map((pg) => ({ key: pg.path, label: tabLabel(t, pg.labelKey), icon: pg.path === 'daily' ? HardHat : pg.path === 'schedule' ? CalendarRange : pg.path === 'milestones' ? Flag : pg.path === 'resources' ? Boxes : pg.path === 'cost' ? Coins : pg.path === 'report' ? FileText : pg.path === 'changes' ? GitPullRequestArrow : pg.path === 'lookahead' ? CalendarCheck : pg.path === 'risks' ? ShieldAlert : pg.path === 'weights' ? Scale : pg.path === 'cashflow' ? Banknote : pg.path === 'actuals' ? UsersRound : Rows3, path: `/p/${projectId}`, query: { tab: pg.path }, active: tab === pg.path })),
     ...(can('forms.entry.create') ? [{ key: 'forms', label: t.forms.tab, icon: ClipboardList, path: `/p/${projectId}`, query: { tab: 'forms' }, active: tab === 'forms' }] : []),
     { key: 'team', label: t.shell.team, icon: Users, path: `/p/${projectId}`, query: { tab: 'team' }, active: tab === 'team' },
     { key: 'modules', label: t.nav.modules, icon: LayoutGrid, path: `/p/${projectId}`, query: { tab: 'modules' }, active: tab === 'modules' },
@@ -99,6 +101,9 @@ function useNav() {
 }
 
 /* ---------------------------------------------------------------- shell */
+
+/* a page's label: the dictionary section's tab text; a dotted key reaches a nested section (pc1.risk) */
+export const tabLabel = (t: unknown, key: string): string => { const v = key.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], t) as { tab?: string } | undefined; return v?.tab ?? key; };
 
 export function Shell({ crumbs, actions, children, full, moduleNav }: { crumbs: Crumb[]; actions?: ReactNode; children: ReactNode; full?: boolean; moduleNav?: ModuleNav }) {
   const prefs = usePrefs();

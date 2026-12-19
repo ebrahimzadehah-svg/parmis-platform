@@ -30,7 +30,7 @@ export function scheduleInputOf(d: ScheduleData): ScheduleInput {
   return {
     start: s.startDate, calendar: calOf({ calendar: s.calendar, holidays: s.holidays, workdays: s.workdays ?? null, extraWorkdays: s.extraWorkdays ?? [] }), deadline: s.deadline, dataDate: s.dataDate, baseline: d.currentBaseline?.dates ?? null,
     calendars: (s.calendars ?? []).map((c) => ({ id: c.id, mode: 'all' as const, holidays: c.holidays, workdays: c.workdays, extraWorkdays: c.extraWorkdays })),
-    weights: s.weightMode === 'manual' ? Object.fromEntries(d.activities.filter((a) => (a.weight ?? 0) > 0 && !parents.has(a.id)).map((a) => [a.id, a.weight!])) : s.weightMode === 'cost' ? s.weights ?? null : null,
+    weights: s.weightMode === 'manual' ? Object.fromEntries(d.activities.filter((a) => (a.weight ?? 0) > 0 && !parents.has(a.id)).map((a) => [a.id, a.weight!])) : s.weightMode === 'cost' || s.weightMode === 'physical' ? s.weights ?? null : null,
     activities: d.activities.map((a) => {
       const p = parents.has(a.id);
       return { id: a.id, name: a.name, parentId: a.parentId, durationDays: a.milestone || p ? 0 : a.durationDays, milestone: a.milestone && !p, milestoneKind: a.milestone ? a.milestoneKind ?? 'finish' : undefined,

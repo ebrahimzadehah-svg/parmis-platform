@@ -21,6 +21,14 @@ export const BUSINESS_MODULES: WebModule[] = [
     /* ADR-089: progress other modules propose, waiting for project controls */
     { path: 'progress', labelKey: 'pgp', permission: 'project-controls.schedule.view', scope: 'project' },
     { path: 'changes', labelKey: 'chg', permission: 'project-controls.schedule.view', scope: 'project' },
+    /* F-012: the project risk register and its Monte Carlo analysis */
+    { path: 'risks', labelKey: 'pc1.risk', permission: 'project-controls.schedule.view', scope: 'project' },
+    /* F-006: three-level physical progress weights and stage percentages */
+    { path: 'weights', labelKey: 'pc1.wt', permission: 'project-controls.schedule.view', scope: 'project' },
+    /* F-009: the project's cash flow (needs the cost permission) */
+    { path: 'cashflow', labelKey: 'pc1.cf', permission: 'project-controls.cost.view', scope: 'project' },
+    /* F-010: people and machines, planned versus the approved daily reports */
+    { path: 'actuals', labelKey: 'pc1.ra', permission: 'project-controls.schedule.view', scope: 'project' },
     { path: 'report', labelKey: 'report', permission: 'project-controls.schedule.view', scope: 'project' },
   ] },
   { key: 'site', icon: HardHat, scope: 'project', pages: [

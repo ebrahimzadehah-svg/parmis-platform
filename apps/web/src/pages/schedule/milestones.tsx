@@ -6,7 +6,9 @@
 import { useMemo, useState } from 'react';
 import { CalendarCheck2, Diamond, ExternalLink, Pencil, Plus, Search } from 'lucide-react';
 import { Badge, Button, cn, EmptyState, KpiTile, Panel, Segmented, type Tone } from '@pax/ui';
-import { api } from '@/lib/api';
+import { api, API_BASE } from '@/lib/api';
+import type { FileMeta } from '@/lib/files';
+import { FilesInput } from '../forms/files';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
 import { navigate } from '@/lib/router';
@@ -153,6 +155,12 @@ function RecordDialog({ projectId, d, m, onClose }: { projectId: string; d: Sche
   const [date, setDate] = useState(m.a.actualFinish ?? dataDate);
   const [ref, setRef] = useState(m.a.evidenceRef ?? '');
   const [url, setUrl] = useState(m.a.evidenceUrl ?? '');
+  /* F-004: the evidence files, in the shared documents service */
+  const files = useResource((signal) => api<{ items: FileMeta[] }>('GET', `/project-controls/projects/${projectId}/activities/${m.a.id}/evidence`, { signal, quiet: true }).catch(() => ({ items: [] as FileMeta[] })), [projectId, m.a.id], ['evidence']);
+  const [fileIds, setFileIds] = useState<string[] | null>(null);
+  const [meta, setMeta] = useState<Record<string, FileMeta>>({});
+  const ids = fileIds ?? files.data?.items.map((x) => x.id) ?? [];
+  const allMeta = { ...Object.fromEntries((files.data?.items ?? []).map((x) => [x.id, x])), ...meta };
   const badDate = Boolean(date && date > dataDate);
   const badUrl = Boolean(url.trim() && !HTTPS.test(url.trim()));
   return (
@@ -160,6 +168,7 @@ function RecordDialog({ projectId, d, m, onClose }: { projectId: string; d: Sche
       onSubmit={async () => {
         const f = date || null;
         await api('PUT', `/project-controls/projects/${projectId}/schedule/progress`, { body: { version: d.schedule!.version, dataDate, items: [{ id: m.a.id, progress: f ? 100 : 0, actualStart: f, actualFinish: f, evidenceRef: ref.trim() || null, evidenceUrl: url.trim() || null }] } });
+        if (fileIds !== null) await api('PUT', `/project-controls/projects/${projectId}/activities/${m.a.id}/evidence`, { body: { fileIds } });
         const late = f && m.target ? days(f, m.target) : 0;
         toast(late > 0 ? `${ms.recorded} ${fill(ms.recordedLate, { n: fmt.num(late) })}` : ms.recorded, late > 0 ? 'danger' : undefined);
         invalidate('schedule');
@@ -168,6 +177,8 @@ function RecordDialog({ projectId, d, m, onClose }: { projectId: string; d: Sche
       {date && <button type="button" className="-mt-2 self-start text-xs text-accent-text" onClick={() => setDate('')}>{ms.clear}</button>}
       <TextField label={ms.evidenceRef} value={ref} onChange={setRef} maxLength={120} optional />
       <TextField label={ms.evidenceUrl} value={url} onChange={setUrl} maxLength={500} dir="ltr" placeholder="https://" optional hint={ms.evidenceUrlHint} error={badUrl ? ms.badUrl : undefined} />
+      <div data-evidence-files><p className="mb-1 text-xs font-medium text-fg-2">{t.pc1.ev.files}</p>
+        <FilesInput value={ids} onChange={setFileIds} meta={allMeta} onMeta={(x) => setMeta((o) => ({ ...o, [x.id]: x }))} max={20} href={(id) => `${API_BASE}/project-controls/projects/${projectId}/activities/${m.a.id}/evidence/${id}`} /></div>
     </FormDialog>
   );
 }

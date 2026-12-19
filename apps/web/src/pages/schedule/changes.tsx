@@ -19,7 +19,8 @@ interface Change {
   est: { revenue: number | null; cost: number | null; days: number }; activities: string[]; costSplit: { accountId: string; amount: number | null }[];
   submittedOn: string | null; submittedRef: string | null; decidedOn: string | null; decisionRef: string | null;
   approved: { revenue: number | null; cost: number | null; days: number } | null;
-  applied: null | { at: string; budget: { accountId: string; amount: number }[] | null; schedule: { mode: 'new' | 'extend'; activityId: string | null; baselineNumber: number } | null };
+  applied: null | { at: string; budget: { accountId: string; amount: number }[] | null; schedule: { mode: 'new' | 'extend'; activityId: string | null; baselineNumber: number } | null;
+    contract?: { contractId: string; contractCode: string; revisionId: string; number: number; at: string } | null };
   version: number;
 }
 interface Register { items: Change[]; canCost: boolean; canManage: boolean; canApplyBudget: boolean; canApplySchedule: boolean }
@@ -204,6 +205,7 @@ function ChangeDialog({ projectId, r, d, accounts, base, x, kind, onClose }: { p
             </section>
           )}
 
+          {x && (x.status === 'approved' || x.status === 'implemented') && <ContractRevision projectId={projectId} r={r} x={x} />}
           {x && (x.status === 'approved' || x.status === 'implemented') && (
             <section className="rounded-lg border border-success/40 bg-success-soft/30 p-3 text-sm">
               {x.applied && <p className="mb-2">{fill(c.applied, { what: [x.applied.budget ? fill(c.appliedBudget, { n: fmt.num(x.applied.budget.length) }) : '', x.applied.schedule ? fill(c.appliedSchedule, { n: String(x.applied.schedule.baselineNumber) }) : ''].filter(Boolean).join('، ') || '—' })}</p>}
@@ -231,5 +233,46 @@ function ChangeDialog({ projectId, r, d, accounts, base, x, kind, onClose }: { p
         <ConfirmDialog open={del} onOpenChange={setDel} title={c.delConfirm} body={x ? `${x.number} — ${x.title}` : ''} confirmLabel={c.del} danger onConfirm={async () => { setDel(false); await run(() => api('DELETE', `/project-controls/projects/${projectId}/changes/${x!.id}`)); }} />
       </DialogContent>
     </Dialog>
+  );
+}
+
+/* F-011 (legacy chg.js "approved VO → contract"): an approved change with a contract amount or days proposes a revision
+   of the client contract in the contracts module, through its own API and rights (the revision is then approved there
+   by someone else, like every revision). The link is kept on the change. */
+interface ClientContract { id: string; code: string; title: string; state: string; currency: string; projectId: string | null }
+function ContractRevision({ projectId, r, x }: { projectId: string; r: Register; x: Change }) {
+  const { t, fmt } = useT();
+  const k = t.pc1.cr;
+  const toast = useToast();
+  const list = useResource((signal) => api<{ items: ClientContract[] }>('GET', `/contracts?direction=client&projectId=${projectId}`, { signal, quiet: true }).catch(() => null), [projectId], ['contracts']);
+  const signed = (list.data?.items ?? []).filter((c) => c.state === 'signed');
+  const [contractId, setContractId] = useState('');
+  const [kind, setKind] = useState<'amendment' | 'addendum' | 'work-order' | 'minutes'>('amendment');
+  const [busy, setBusy] = useState(false);
+  const linked = x.applied?.contract ?? null;
+  const amount = x.approved?.revenue ?? 0; const days = x.approved?.days ?? 0;
+  if (linked) return <p className="rounded-lg border border-line p-3 text-sm" data-contract-revision={linked.number}>{fill(k.linked, { n: fmt.num(linked.number), c: linked.contractCode, d: fmt.date(linked.at) })}</p>;
+  if (!r.canManage || (!amount && !days)) return null;
+  if (!list.data) return <p className="text-xs text-fg-3">{k.noModule}</p>;
+  if (!signed.length) return <p className="text-xs text-fg-3">{k.noContract}</p>;
+  const cid = contractId || signed[0]!.id;
+  const propose = async () => {
+    setBusy(true);
+    try {
+      const c = signed.find((q) => q.id === cid)!;
+      const rev = await api<{ id: string; number: number }>('POST', `/contracts/${cid}/revisions`, { body: { kind, amountChange: String(Math.round(amount * 100) / 100), daysChange: days, reason: `${x.number}${x.decisionRef ? ` (${x.decisionRef})` : ''}: ${x.title}`.slice(0, 1000) } });
+      await api('POST', `/project-controls/projects/${projectId}/changes/${x.id}/contract-revision`, { body: { contractId: cid, contractCode: c.code, revisionId: rev.id, number: rev.number } });
+      toast(fill(k.done, { n: fmt.num(rev.number), c: c.code })); invalidate('changes'); invalidate('contracts');
+    } catch (e) { const m = errorText(t, e); if (m) toast(m, 'danger'); } finally { setBusy(false); }
+  };
+  return (
+    <section className="flex flex-wrap items-end gap-2 rounded-lg border border-line p-3 text-sm" data-contract-propose>
+      <p className="w-full font-semibold">{k.title}</p>
+      <p className="w-full text-xs text-fg-2">{fill(k.what, { a: amount ? fmt.money(amount, x.currency) : '—', d: fmt.num(days) })}</p>
+      <label className="flex flex-col gap-1 text-xs text-fg-2">{k.contract}<select value={cid} onChange={(e) => setContractId(e.target.value)} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm">{signed.map((c) => <option key={c.id} value={c.id}>{c.code} — {c.title}</option>)}</select></label>
+      <label className="flex flex-col gap-1 text-xs text-fg-2">{k.kind}<select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} className="h-8 rounded-lg border border-line-input bg-surface px-2 text-sm">{(['amendment', 'addendum', 'work-order', 'minutes'] as const).map((v) => <option key={v} value={v}>{k.kinds[v]}</option>)}</select></label>
+      <Button variant="primary" disabled={busy} onClick={() => void propose()} data-propose-revision>{k.propose}</Button>
+      <p className="w-full text-2xs text-fg-3">{k.note}</p>
+    </section>
   );
 }
