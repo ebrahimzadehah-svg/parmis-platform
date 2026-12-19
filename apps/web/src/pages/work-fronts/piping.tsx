@@ -5,7 +5,7 @@
    with their standing today, and a weld recorded with its welder and process (the server refuses an unqualified welder,
    a process outside the class, a lapsed continuity and a second record). The server decides every rule. */
 import { useMemo, useState } from 'react';
-import { AlertTriangle, ClipboardPaste, Flame, Plus, ScanSearch, UserCheck, Wrench } from 'lucide-react';
+import { AlertTriangle, ClipboardPaste, Flame, Link2, Plus, ScanSearch, UserCheck, Wrench } from 'lucide-react';
 import { Badge, Button, cn, EmptyState, Panel } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
@@ -19,7 +19,8 @@ interface PipeClass { id: string; code: string; processes: string[]; material: s
 interface Qual { id: string; process: string; material: string; sizeMin: number; sizeMax: number; testedOn: string; suspended: boolean; certRef: string | null; today: string | null }
 interface Welder { id: string; stamp: string; name: string; active: boolean; lastWeld: Record<string, string>; quals: Qual[] }
 interface Setup { classes: PipeClass[]; lines: { line: string; classCode: string | null; system: string | null }[]; welders: Welder[]; can: { plan: boolean; report: boolean } }
-interface Weld { id: string; tag: string; line: string; spool: string | null; type: string; size: number; material: string; pwht?: boolean; pwhtOn?: string | null; thickness?: number | null; pwhtNeed?: 'required' | 'not-required' | 'unknown'; pwhtDecision?: string | null; pwhtDecisionNote?: string | null; repairs?: number; active: boolean; red: boolean; state: string; weldedOn: string | null; welders: { stamp: string; process: string; lot?: string; arcEnergy?: number | null }[] }
+interface Weld { id: string; tag: string; line: string; spool: string | null; type: string; size: number; material: string; pwht?: boolean; pwhtOn?: string | null; thickness?: number | null; pwhtNeed?: 'required' | 'not-required' | 'unknown'; pwhtDecision?: string | null; pwhtDecisionNote?: string | null; repairs?: number; active: boolean; red: boolean; state: string; weldedOn: string | null; welders: { stamp: string; process: string; lot?: string; arcEnergy?: number | null }[]; ends?: (WeldEnd | null)[] }
+interface WeldEnd { serial: string; quality: 'pending' | 'released' | 'hold' | 'rejected'; heat: string | null; certified: boolean }
 interface Welds { items: Weld[]; revisions: { revision: number; docRef: string | null; diff: { added: string[]; removed: { tag: string }[]; changed: { tag: string; red: boolean }[] } | null; warnings: { tag: string; code: string }[] }[]; di: { total: number; done: number; percent: number }; settings: { weldComponentId: string | null; testComponentId?: string | null; continuityMonths: number }; can: { plan: boolean; report: boolean } }
 
 const faDigits = (v: string) => v.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/٫/g, '.');
@@ -52,6 +53,7 @@ export function PipingPage({ projectId }: { projectId: string }) {
   const [recording, setRecording] = useState<Weld | null>(null);
   const [pwht, setPwht] = useState<Weld | null>(null);
   const [deciding, setDeciding] = useState<Weld | null>(null);
+  const [ending, setEnding] = useState<Weld | null>(null);
   const comps = tagged.find((m) => m.id === w)?.components ?? [];
   return (
     <Shell crumbs={[{ label: t.nav.projects, path: '/projects' }, { label: W.tab, path: `/p/${projectId}?tab=fronts` }, { label: PW.title }]}>
@@ -90,6 +92,7 @@ export function PipingPage({ projectId }: { projectId: string }) {
               <PacksPanel projectId={projectId} workItemId={w} lines={[...new Set(c.items.filter((x) => x.active).map((x) => x.line))]} />
               <FlangesPanel projectId={projectId} />
               <BondedPanel projectId={projectId} />
+              <MaterialTracePanel projectId={projectId} />
               <Panel flush title={fill(PW.weldsN, { n: fmt.num(c.items.filter((x) => x.active).length) })} className="mt-3">
                 {c.items.length === 0 ? <EmptyState icon={<Flame className="size-5" />} title={PW.noWelds} /> : (
                   <div className="overflow-x-auto"><table className="w-full min-w-[46rem] text-sm" data-welds>
@@ -104,7 +107,12 @@ export function PipingPage({ projectId }: { projectId: string }) {
                             {need === 'required' && (x.pwhtOn ? <span className="text-2xs text-fg-2" data-pwht-done={x.tag}>{fill(PW.pwhtDone, { d: fmt.date(x.pwhtOn) })}</span> : c.can.report && x.state === 'welded' && <Button size="sm" variant="ghost" onClick={() => setPwht(x)} data-pwht={x.tag}>{PW.pwht}</Button>)}
                             {need === 'unknown' && <><Badge tone="warning">{PW.pwhtUndecided}</Badge>{c.can.plan && <Button size="sm" variant="ghost" onClick={() => setDeciding(x)} data-pwht-decide={x.tag}>{PW.pwhtDecide}</Button>}</>}
                             {x.pwhtDecision === 'exempt' && <span className="text-2xs text-fg-2" title={x.pwhtDecisionNote ?? undefined}>{PW.pwhtExempt}</span>}
-                          </span>; })()}</td>
+                          </span>; })()}
+                          {/* AUD-RD #20: the two pieces the weld joins (their heat and quality come from inventory) */}
+                          <span className="ms-1 inline-flex items-center gap-1" data-weld-ends={x.tag}>
+                            {(x.ends ?? []).filter(Boolean).map((e) => <span key={e!.serial} className={cn('text-2xs', e!.quality === 'released' && e!.certified ? 'text-fg-2' : 'text-warning')} dir="ltr" data-end={e!.serial} data-end-quality={e!.quality}>{e!.serial}</span>)}
+                            {c.can.report && x.active && <Button size="sm" variant="ghost" onClick={() => setEnding(x)} data-ends={x.tag}><Link2 className="size-3" />{PW.mt.ends}</Button>}
+                          </span></td>
                       </tr>))}</tbody>
                   </table></div>)}
               </Panel>
@@ -113,6 +121,7 @@ export function PipingPage({ projectId }: { projectId: string }) {
           {recording && <RecordDialog weld={recording} s={s} onClose={() => setRecording(null)} />}
           {pwht && <PwhtDialog weld={pwht} onClose={() => setPwht(null)} />}
           {deciding && <PwhtDecideDialog weld={deciding} onClose={() => setDeciding(null)} />}
+          {ending && <EndsDialog weld={ending} onClose={() => setEnding(null)} />}
         </>)}</Loaded>
       </section>
     </Shell>
@@ -750,5 +759,46 @@ function ReinstatePanel({ pack, canPlan, canReport }: { pack: Pack; canPlan: boo
         {pack.state === 'passed' && <Button size="sm" disabled={!!pack.release?.issue || (pack.jointsOpen ?? []).length > 0} title={pack.release?.issue ? fill(PW.releaseBlocked, { t: pack.release.open.join('، ') }) : undefined} onClick={() => act(() => api('POST', `/site/test-packs/${pack.id}/release`), PW.packReleasedToast)} data-release-pack>{PW.releasePack}</Button>}
       </div>}
     </div>
+  );
+}
+
+/* ---------------------------------------------------------------- AUD-RD #20 (MAT-1): material traceability of the welds */
+function EndsDialog({ weld, onClose }: { weld: Weld; onClose: () => void }) {
+  const { t } = useT();
+  const M = t.wf.piping.mt;
+  const toast = useToast();
+  const [a, setA] = useState(weld.ends?.[0]?.serial ?? ''); const [b, setB] = useState(weld.ends?.[1]?.serial ?? '');
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={fill(M.endsTitle, { t: weld.tag })} submitLabel={t.common.save}
+      onSubmit={async () => { await api('POST', `/site/welds/${weld.id}/ends`, { body: { ends: [a.trim() || null, b.trim() || null] } }); invalidate('workfronts'); toast(M.endsSaved); }}>
+      <p className="text-sm text-fg-2">{M.endsHelp}</p>
+      <TextField label={M.end1} value={a} onChange={setA} dir="ltr" maxLength={60} optional />
+      <TextField label={M.end2} value={b} onChange={setB} dir="ltr" maxLength={60} optional />
+    </FormDialog>
+  );
+}
+
+/* the project's traceability coverage: welds made whose two pieces are released, of a known heat, with a certificate in
+   force; the gaps by weld (a revoked certificate shows here at once) and the heat-to-weld index */
+function MaterialTracePanel({ projectId }: { projectId: string }) {
+  const { t, fmt } = useT();
+  const M = t.wf.piping.mt;
+  const r = useResource((signal) => api<{ applicable: number; covered: number; percent: number | null; gaps: { id: string; gaps: string[] }[]; heats: { heat: string; welds: string[] }[] }>('GET', `/site/projects/${projectId}/material-trace`, { signal }), [projectId], ['workfronts', 'inventory']);
+  if (!r.data || r.data.applicable === 0) return null;
+  const d = r.data;
+  return (
+    <Panel title={M.title} className="mt-3" actions={<span className="num text-sm font-semibold" data-trace-coverage={d.percent ?? ''}>{fill(M.coverage, { c: fmt.num(d.covered), a: fmt.num(d.applicable), p: d.percent === null ? '—' : fmt.qty(d.percent) })}</span>}>
+      <p className="text-2xs text-fg-2">{M.help}</p>
+      {d.gaps.length > 0 && (
+        <ul className="mt-2 grid gap-1 text-sm" data-trace-gaps={d.gaps.length}>{d.gaps.slice(0, 100).map((g) => (
+          <li key={g.id} className="flex flex-wrap items-center gap-2" data-trace-gap={g.id}><bdi dir="ltr" className="num font-medium">{g.id}</bdi>{g.gaps.map((x) => <Badge key={x} tone="warning">{(M.gaps as Record<string, string>)[x] ?? x}</Badge>)}</li>))}</ul>
+      )}
+      {d.heats.length > 0 && (
+        <details className="mt-3 text-sm" data-heat-index>
+          <summary className="cursor-pointer text-fg-2">{fill(M.heatIndex, { n: fmt.num(d.heats.length) })}</summary>
+          <ul className="mt-1 grid gap-0.5 text-xs">{d.heats.map((h) => <li key={h.heat} dir="ltr"><span className="font-medium">{h.heat}</span> · {h.welds.join(', ')}</li>)}</ul>
+        </details>
+      )}
+    </Panel>
   );
 }

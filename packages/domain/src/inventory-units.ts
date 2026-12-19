@@ -4,7 +4,7 @@
    left comes only from posted moves (E8), never typed; length reserved for another owner (a work package) is not free.
    Pure rules: no I/O. */
 
-export interface UnitIn { serial: string; qty: number; marksStart?: number | null; countsDown?: boolean | null; maker?: string | null; batch?: string | null; certificate?: string | null }
+export interface UnitIn { serial: string; qty: number; marksStart?: number | null; countsDown?: boolean | null; maker?: string | null; batch?: string | null; certificate?: string | null; heat?: string | null; mark?: string | null }
 export interface UnitOut { unitId: string; qty: number; reservationId?: string | null }
 export interface UnitState { itemId: string; warehouseId: string; left: number; reserved: number; reservations: { id: string; qty: number }[] }
 export type UnitDirection = 'in-new' | 'in-back' | 'out';

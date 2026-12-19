@@ -6149,19 +6149,19 @@ async function inventorySelftest(database: Database, mig: Kysely<any>, emails: s
     const tdbI = database.tenant(systemContext('selftest', 'inventory', tid));
     await platform.subscribe(tid, [{ code: 'internal-all' }], 'active', 'selftest'); await platform.activateTenant(tid, 'selftest');
     const user = async (label: string) => { const email = `selftest+inv${label}${stamp}@example.invalid`; emails.push(email); return identity.createUser(email, `INV ${label}`, `${randomToken(18)} long enough`); };
-    const [admin, keeper, mgr, acc, outsider] = [await user('admin'), await user('keeper'), await user('mgr'), await user('acc'), await user('out')];
+    const [admin, keeper, mgr, acc, outsider, qcU] = [await user('admin'), await user('keeper'), await user('mgr'), await user('acc'), await user('out'), await user('qc')];
     await company.setupCompany(tid, { name: 'Selftest INV', country: 'IR', currency: 'IRR', locale: 'fa', timezone: 'Asia/Tehran' }, admin);
     for (const key of keys) await platform.addOverride(tid, { kind: 'grant', key, expiresAt: null, reason: 'selftest inventory' });
     await app.get(RoleTemplateService).sync(tid);
     const sys = { ...anonymousContext('selftest-inv'), actor: { kind: 'system' as const, channel: 'system' as const, process: 'selftest' }, tenantId: tid };
-    for (const u of [keeper, mgr, acc, outsider]) await company.activate(tid, u, []);
+    for (const u of [keeper, mgr, acc, outsider, qcU]) await company.activate(tid, u, []);
     const members = await company.listMembers(sys);
     const mid = (u: string) => members.find((m) => m.userId === u)!.id;
     const ctxOf = (u: string) => ({ ...anonymousContext('selftest-inv'), actor: { kind: 'user' as const, userId: u, channel: 'ui' as const }, tenantId: tid });
     const le = (await company.listLegalEntities(sys))[0]!.id;
     const pA = await company.createProject(ctxOf(admin), { code: 'IP', name: 'Inventory project', legalEntityId: le }, admin);
     const grant = (u: string, role: string) => company.assignRole(sys, { membershipId: mid(u), roleKey: role, scope: { type: 'company', id: null } as never, reason: 'selftest' }, admin);
-    await grant(keeper, 'storekeeper'); await grant(mgr, 'inventory-manager'); await grant(acc, 'chief-accountant');
+    await grant(keeper, 'storekeeper'); await grant(mgr, 'inventory-manager'); await grant(acc, 'chief-accountant'); await grant(qcU, 'qc-engineer');
     await fin.setup(ctxOf(acc), le, { standard: 'ir', calendar: 'persian', currency: 'IRR', decimals: 0, firstYear: 1405, template: 'standard' });
 
     const byKeeper = await slug(inv.saveItem(ctxOf(keeper), null, { code: 'CEM', name: 'Cement', unit: 'bag' }));
@@ -6344,6 +6344,61 @@ async function inventorySelftest(database: Database, mig: Kysely<any>, emails: s
       twice === 'validation' && noUnits === 'validation' && us0.length === 2 && A.left === 1000 && overRes === 'unit-free' && free1 === 587 && takeAll === 'unit-stock'
         && a1.unit.left === 290 && a1.reservations.length === 0 && a1.moves.map((m) => m.qty).join() === '1000,-413,-297' && revU === 'ok' && a2.unit.left === 587 && switchOff === 'has-moves',
       JSON.stringify({ twice, noUnits, units: us0.map((u) => [u.serial, u.left]), overRes, free1, takeAll, a1: [a1.unit.left, a1.moves.map((m) => m.qty)], revU, a2: a2.unit.left, switchOff }));
+
+    /* AUD-RD #20 (MAT-1): pipe kept by heat. Received pending with its heat (maker + heat number); not issued, not released
+       without a certificate in force; the receiver does not release; a certificate keyed without case or spaces covers it;
+       QC releases. A cut keeps every mm (12001 refused, 12000 = 4500 + 3500 + 3990 + 10); the same cut twice is one cut; a
+       piece whose mark was not transferred waits on hold until a second person verifies it; the kerf becomes a loss piece
+       and a scrap document (stock and units always agree). Revoking the certificate holds every released piece of the heat
+       (issued ones too), deletes nothing, and the revoked record cannot be reused. */
+    /* the inventory manager also decides quality here, to show that who received a piece does not release it */
+    await grant(mgr, 'qc-engineer');
+    const { id: mPipe } = await inv.saveItem(ctxOf(mgr), null, { code: 'PIPE-6-SCH40', name: 'Pipe 6" SCH40', unit: 'm', heatTraced: true });
+    const pr = await post(keeper, { warehouseId: w1, kind: 'receipt', docDate: '2026-07-12', reason: 'Pipe', lines: [{ itemId: mPipe, qty: 24, unitCost: 100, units: { in: [{ serial: 'P-1', qty: 12, maker: 'Acme Steel', heat: 'H-1' }, { serial: 'P-2', qty: 12, heat: 'H-2' }] } }] });
+    const pu = (await inv.unitsOf(ctxOf(keeper), { warehouseId: w1, itemId: mPipe })).items;
+    const P1 = pu.find((u) => u.serial === 'P-1')!; const P2 = pu.find((u) => u.serial === 'P-2')!;
+    const issuePending = await slug(post(keeper, { warehouseId: w1, kind: 'issue', docDate: '2026-07-12', projectId: pA, lines: [{ itemId: mPipe, qty: 1, units: { out: [{ unitId: P1.id, qty: 1 }] } }] }));
+    const noCert = await slug(inv.setUnitQuality(ctxOf(qcU), P1.id, { to: 'released' }));
+    const cert = await inv.saveCertificate(ctxOf(keeper), { legalEntityId: le, issuer: 'Acme Steel', number: 'MTC-77', type: 'EN 10204 3.1', heats: [{ maker: ' acme  steel', heatNo: 'h-1', grade: 'P265GH' }, { heatNo: 'H-2' }] });
+    const certAgain = await inv.saveCertificate(ctxOf(keeper), { legalEntityId: le, issuer: 'Acme Steel', number: 'MTC-77', heats: [{ maker: 'Acme Steel', heatNo: 'H-1' }] });
+    const keeperRel = await slug(inv.setUnitQuality(ctxOf(keeper), P1.id, { to: 'released' }));
+    const ownRel = await slug(inv.setUnitQuality(ctxOf(mgr), P1.id, { to: 'released' }));
+    const rel1 = await slug(inv.setUnitQuality(ctxOf(qcU), P1.id, { to: 'released' }));
+    const relNoMaker = await slug(inv.setUnitQuality(ctxOf(qcU), P2.id, { to: 'released' }));
+    const holdNoReason = await slug(inv.setUnitQuality(ctxOf(qcU), P2.id, { to: 'hold' }));
+    const cutBody = (rem: number) => ({ children: [{ serial: 'P-1A', mm: 4500, markVerified: true }, { serial: 'P-1B', mm: 3500, markVerified: false }], remnant: { serial: 'P-1R', mm: rem, markVerified: true }, kerfMm: 10, scrapMm: 0, cutOn: '2026-07-13' });
+    const cutOff = await slug(inv.cutUnit(ctxOf(keeper), P1.id, cutBody(3991)));
+    const cut = await inv.cutUnit(ctxOf(keeper), P1.id, cutBody(3990));
+    const cutReplay = await inv.cutUnit(ctxOf(keeper), P1.id, cutBody(3990));
+    const mAfter = (await inv.unitsOf(ctxOf(keeper), { warehouseId: w1, itemId: mPipe })).items;
+    const q = (sr: string) => mAfter.find((u) => u.serial === sr);
+    const parent = await inv.unit(ctxOf(keeper), P1.id);
+    const sumUnits = Math.round(mAfter.reduce((t, u) => t + u.left, 0) * 1000);
+    const bal0 = Math.round(((await inv.stock(ctxOf(keeper), w1)).items.find((x) => x.itemId === mPipe)?.qty ?? 0) * 1000);
+    const B = q('P-1B')!;
+    const keeperVerify = await slug(inv.verifyUnitMark(ctxOf(keeper), B.id));
+    const relB0 = await slug(inv.setUnitQuality(ctxOf(qcU), B.id, { to: 'released' }));
+    const verifyB = await slug(inv.verifyUnitMark(ctxOf(qcU), B.id));
+    const relB = await slug(inv.setUnitQuality(ctxOf(qcU), B.id, { to: 'released' }));
+    const scrapPost = cut.scrapDocumentId ? await slug(inv.post(ctxOf(mgr), cut.scrapDocumentId, await dv(cut.scrapDocumentId))) : 'none';
+    const bal1 = Math.round(((await inv.stock(ctxOf(keeper), w1)).items.find((x) => x.itemId === mPipe)?.qty ?? 0) * 1000);
+    const issueA = await slug(post(keeper, { warehouseId: w1, kind: 'issue', docDate: '2026-07-14', projectId: pA, lines: [{ itemId: mPipe, qty: 4.5, units: { out: [{ unitId: q('P-1A')!.id, qty: 4.5 }] } }] }));
+    const imp = await inv.certificateImpact(ctxOf(qcU), cert.id);
+    const keeperRevoke = await slug(inv.revokeCertificate(ctxOf(keeper), cert.id, { reason: 'Mill withdrew the certificate' }));
+    const rv20 = await inv.revokeCertificate(ctxOf(qcU), cert.id, { reason: 'Mill withdrew the certificate' });
+    const reuse = await slug(inv.saveCertificate(ctxOf(keeper), { legalEntityId: le, issuer: 'Acme Steel', number: 'MTC-77', heats: [{ maker: 'Acme Steel', heatNo: 'H-1' }] }));
+    const certs = (await inv.certificates(ctxOf(qcU), le)).items;
+    const aAfter = await inv.unit(ctxOf(qcU), q('P-1A')!.id);
+    record('inventory (AUD-RD #20, MAT-1): pipe kept by heat: pending until QC releases it with a certificate in force (not the storekeeper, not who received it, not without a maker); a cut keeps every mm (12001 refused), runs once, holds a piece with an unverified mark until a second person verifies it, and turns the kerf into a loss piece and a scrap document; revoking the certificate holds every released piece of the heat, issued too, and deletes nothing',
+      pu.length === 2 && P1.quality === 'pending' && P1.heat?.heatNo === 'H-1' && P1.heat?.maker === 'ACME STEEL' && P2.heat?.maker === null && issuePending === 'unit-quality' && noCert === 'release-blocked'
+        && cert.created && cert.linked === 2 && !certAgain.created && certAgain.linked === 0 && keeperRel === 'permission-denied' && ownRel === 'own-piece' && rel1 === 'ok' && relNoMaker === 'release-blocked' && holdNoReason === 'note-required'
+        && cutOff === 'cut-ledger' && !cut.replay && cut.children.length === 3 && cutReplay.replay && parent.unit.status === 'cut' && parent.unit.left === 0 && parent.children.length === 4
+        && q('P-1A')?.quality === 'released' && B.quality === 'hold' && q('P-1R')?.quality === 'released' && mAfter.some((u) => u.serial.startsWith('P-1/L-') && u.quality === 'rejected' && Math.round(u.left * 1000) === 10)
+        && sumUnits === bal0 && bal0 === 24000 && keeperVerify === 'permission-denied' && relB0 === 'release-blocked' && verifyB === 'ok' && relB === 'ok' && scrapPost === 'ok' && bal1 === 23990 && issueA === 'ok'
+        && imp.heats.length === 2 && imp.units.length >= 5 && keeperRevoke === 'permission-denied' && rv20.held.length === 3 && reuse === 'certificate-revoked'
+        && certs.find((c) => c.number === 'MTC-77')?.state === 'revoked' && aAfter.unit.quality === 'hold' && aAfter.quality.some((x) => x.cause === 'certificate-revoked'),
+      JSON.stringify({ pu: pu.map((u) => [u.serial, u.quality, u.heat]), issuePending, noCert, cert, certAgain, keeperRel, ownRel, rel1, relNoMaker, holdNoReason, cutOff, cut: [cut.replay, cut.children.length, !!cut.scrapDocumentId], cutReplay: cutReplay.replay,
+        parent: [parent.unit.status, parent.unit.left, parent.children.length], mAfter: mAfter.map((u) => [u.serial, u.quality, u.left]), sumUnits, bal0, keeperVerify, relB0, verifyB, relB, scrapPost, bal1, issueA, imp: [imp.heats.length, imp.units.length], keeperRevoke, held: rv20.held.length, reuse, a: aAfter.unit.quality, receipt: pr.number }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

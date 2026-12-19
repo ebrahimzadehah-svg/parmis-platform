@@ -9,12 +9,13 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import { createHash } from 'node:crypto';
-import { checkWeldList, hardnessVerdict, parseTrace, pwhtRequirement, reviewTrace, type PwhtReview, diameterInches, diffWelds, localDay, ndtSelect, ndtCoverage, packRelease, arcEnergy, firstPassYield, packReadiness, pressureVerdict, qualCheck, repairRate, type NdtRecord, type WelderFacts, type WeldRow } from '@pax/domain';
+import { traceCoverage, checkWeldList, hardnessVerdict, parseTrace, pwhtRequirement, reviewTrace, type PwhtReview, diameterInches, diffWelds, localDay, ndtSelect, ndtCoverage, packRelease, arcEnergy, firstPassYield, packReadiness, pressureVerdict, qualCheck, repairRate, type NdtRecord, type WelderFacts, type WeldRow } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
 import { AuthzService, CompanyService } from '../../company-core/public-api';
+import { UnitsService, type TraceEnd } from '../../inventory/public-api';
 import { FlangesService } from './flanges.service';
 import { SiteService } from './site.service';
 
@@ -39,6 +40,7 @@ export class WeldingService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(SiteService) private readonly site: SiteService,
     @Inject(FlangesService) private readonly flanges: FlangesService,
+    @Inject(UnitsService) private readonly units: UnitsService,
   ) {
     site.reportGates.push((db, projectId, reportId) => this.gate(db, projectId, reportId), (db, projectId, reportId) => this.testGate(db, projectId, reportId));
   }
@@ -234,9 +236,11 @@ export class WeldingService {
     const revs = await db.selectFrom('site_weld_revisions').selectAll().where('project_id', '=', toBin(projectId)).where('work_item_id', '=', toBin(workItemId)).orderBy('revision', 'desc').limit(50).execute() as Row[];
     const live = rows.filter((w) => w.active);
     const need = await this.needs(db, toBin(projectId), rows);
+    const tr = await this.units.traceOf(db, rows.flatMap((w) => [w.end1_unit_id, w.end2_unit_id]).filter(Boolean).map((b) => fromBin(b as Buffer)));
+    const endOf = (b: unknown) => { const t = b ? tr.get(fromBin(b as Buffer)) : undefined; return t ? { serial: t.serial, quality: t.quality, heat: t.heat, certified: t.certified } : null; };
     return {
       items: rows.map((w) => ({ id: fromBin(w.id), tag: w.tag as string, line: w.line as string, spool: (w.spool ?? null) as string | null, type: w.weld_type as string, size: n(w.size), schedule: (w.schedule ?? null) as string | null, material: w.material as string, field: Boolean(w.field), pwht: Boolean(w.pwht),
-        revision: Number(w.revision), active: Boolean(w.active), red: Boolean(w.red), state: w.state as string, weldedOn: day(w.welded_on), repairs: Number(w.repairs ?? 0), pwhtOn: day(w.pwht_on), thickness: w.thickness_mm === null || w.thickness_mm === undefined ? null : n(w.thickness_mm), pwhtNeed: need.get(fromBin(w.id))!.need, pwhtBasis: need.get(fromBin(w.id))!.basis, pwhtDecision: (w.pwht_decision ?? null) as string | null, pwhtDecisionNote: (w.pwht_decision_note ?? null) as string | null, welders: json<{ stamp: string; process: string }[]>(w.welders, []) })),
+        revision: Number(w.revision), active: Boolean(w.active), red: Boolean(w.red), state: w.state as string, weldedOn: day(w.welded_on), repairs: Number(w.repairs ?? 0), pwhtOn: day(w.pwht_on), thickness: w.thickness_mm === null || w.thickness_mm === undefined ? null : n(w.thickness_mm), pwhtNeed: need.get(fromBin(w.id))!.need, pwhtBasis: need.get(fromBin(w.id))!.basis, pwhtDecision: (w.pwht_decision ?? null) as string | null, pwhtDecisionNote: (w.pwht_decision_note ?? null) as string | null, welders: json<{ stamp: string; process: string }[]>(w.welders, []), ends: [endOf(w.end1_unit_id), endOf(w.end2_unit_id)] })),
       revisions: revs.map((r) => ({ revision: Number(r.revision), docRef: (r.doc_ref ?? null) as string | null, rows: Number(r.rows_count), diff: json(r.diff, null), warnings: json<unknown[]>(r.warnings, []) })),
       di: diameterInches(live.map((w) => ({ size: n(w.size), done: w.state !== 'planned' }))),
       settings: await this.settingsOf(db, projectId, workItemId),
@@ -706,5 +710,44 @@ export class WeldingService {
     await db.updateTable('site_test_packs').set((eb) => ({ state: 'released', updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', pk.id).where('state', '=', 'passed').execute();
     await this.audit.record(db, ctx, { action: 'site.test-pack.released', objectModule: 'site', objectType: 'test-pack', objectId: packId, projectId: p.id, changes: { code: pk.code, items: r.total } });
     return { state: 'released' };
+  }
+
+  /* ---------------------------------------------------------------- AUD-RD #20 (MAT-1): the pieces a weld joins */
+  /* the two ends of a weld by their piece numbers in the project's stock (items kept by heat); unknown or ambiguous refused */
+  async setWeldEnds(ctx: RequestContext, weldId: string, b: { ends: [string | null, string | null] }) {
+    const db = this.db(ctx);
+    const w = await this.weldFor(db, weldId);
+    const projectId = fromBin(w.project_id);
+    const { p, can } = await this.rightAt(ctx, projectId, 'view');
+    if (!(await can('report'))) throw denied('Needs site.report.create');
+    const me = this.me(ctx);
+    const names = b.ends.map((x) => x?.trim() || null);
+    const found = await this.units.bySerials(db, projectId, names.filter((x): x is string => !!x));
+    const issues: { path: string; message: string }[] = [];
+    const ids = names.map((x, i) => {
+      if (!x) return null;
+      const f = found.get(x) ?? [];
+      if (!f.length) { issues.push({ path: `ends.${i}`, message: `end-unknown:${x}` }); return null; }
+      if (f.length > 1) { issues.push({ path: `ends.${i}`, message: `end-ambiguous:${x}` }); return null; }
+      return f[0]!.id;
+    });
+    if (ids[0] && ids[0] === ids[1]) issues.push({ path: 'ends.1', message: 'end-same' });
+    if (issues.length) throw new ProblemException(409, 'weld-ends', 'A weld joins two known pieces of the project', {}, issues);
+    await db.updateTable('site_welds').set((eb) => ({ end1_unit_id: ids[0] ? toBin(ids[0]) : null, end2_unit_id: ids[1] ? toBin(ids[1]) : null, updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', w.id).execute();
+    await this.audit.record(db, ctx, { action: 'site.weld.ends', objectModule: 'site', objectType: 'weld', objectId: weldId, projectId: p.id, changes: { tag: w.tag, ends: names } });
+    return { ends: names };
+  }
+  /* traceability coverage of a project's welds made: both ends released, of a known heat and maker, with a certificate in
+     force (a revoked certificate shows at once as gaps); each gap named by weld */
+  async materialTrace(ctx: RequestContext, projectId: string) {
+    await this.rightAt(ctx, projectId, 'view');
+    const db = this.db(ctx);
+    const ws = await db.selectFrom('site_welds').select(['id', 'tag', 'line', 'end1_unit_id', 'end2_unit_id']).where('project_id', '=', toBin(projectId)).where('active', '=', true).where('state', '!=', 'planned').orderBy('tag').limit(20_000).execute() as Row[];
+    const tr = await this.units.traceOf(db, ws.flatMap((w) => [w.end1_unit_id, w.end2_unit_id]).filter(Boolean).map((x) => fromBin(x as Buffer)));
+    const end = (x: unknown): TraceEnd | null => (x ? tr.get(fromBin(x as Buffer)) ?? null : null);
+    const c = traceCoverage(ws.map((w) => ({ id: w.tag as string, ends: [end(w.end1_unit_id), end(w.end2_unit_id)] })));
+    const heats = new Map<string, string[]>();
+    for (const w of ws) for (const e of [end(w.end1_unit_id), end(w.end2_unit_id)]) if (e?.heat) heats.set(e.heat, [...new Set([...(heats.get(e.heat) ?? []), w.tag as string])]);
+    return { ...c, heats: [...heats.entries()].map(([heat, welds]) => ({ heat, welds })).sort((a, b) => a.heat.localeCompare(b.heat)) };
   }
 }

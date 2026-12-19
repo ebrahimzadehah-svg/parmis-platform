@@ -829,3 +829,36 @@ test('AUD-RD #46: a bonded GRE joint under the adopted method (synthetic: 20 min
   await expect(page.locator('[data-bond-accepted]')).toHaveAttribute('data-bond-accepted', '1');
   await request.post(api(baseURL, '/__e2e/wf/role'), { data: { role: 'planner' } });
 });
+
+test('AUD-RD #20: the two pieces a weld joins, named by their stock numbers; coverage of welds made (both ends released with a certificate in force): one of two covered, the gap named; an unknown piece refused', async ({ page, request, baseURL }) => {
+  const d = new Date(Date.now() - 60 * 86_400_000);
+  const tested = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const put = (p: string, data: unknown) => request.put(api(baseURL, p), { data });
+  const post = (p: string, data: unknown = {}) => request.post(api(baseURL, p), { data });
+  await put(`/site/projects/${P1}/piping/classes`, { code: 'A1', processes: ['GTAW'], material: 'P1' });
+  await put(`/site/projects/${P1}/piping/lines`, { rows: [{ line: 'A1-1004', classCode: 'A1' }] });
+  await put(`/site/projects/${P1}/welders`, { stamp: 'W-07', name: 'Welder seven' });
+  await post('/site/welders/wd-W-07/quals', { process: 'GTAW', material: 'P1', sizeMin: 2, sizeMax: 24, testedOn: tested });
+  await post(`/site/projects/${P1}/welds/import`, { workItemId: 'wi-3', rows: [{ tag: 'A1-1004-W01', line: 'A1-1004', type: 'BW', size: 6, material: 'P1' }, { tag: 'A1-1004-W02', line: 'A1-1004', type: 'BW', size: 6, material: 'P1' }] });
+  await post('/site/welds/wl-A1-1004-W01/record', { welders: [{ stamp: 'W-07', process: 'GTAW' }] });
+  await post('/site/welds/wl-A1-1004-W02/record', { welders: [{ stamp: 'W-07', process: 'GTAW' }] });
+  await page.goto(`/?lang=en#/piping/${P1}`);
+  await expect(page.locator('[data-trace-coverage]')).toHaveAttribute('data-trace-coverage', '0');
+  const dlg = page.getByRole('dialog');
+  await page.locator('[data-ends="A1-1004-W01"]').click();
+  await dlg.getByLabel('Piece 1').fill('SP-1');
+  await dlg.getByLabel('Piece 2').fill('SP-9');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(dlg.getByText('A weld joins two known pieces of the project (number unknown, ambiguous or twice).')).toBeVisible();
+  await dlg.getByLabel('Piece 2').fill('SP-2');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('[data-weld-ends="A1-1004-W01"] [data-end="SP-2"]')).toBeVisible();
+  await page.locator('[data-ends="A1-1004-W02"]').click();
+  await dlg.getByLabel('Piece 1').fill('SP-2');
+  await dlg.getByLabel('Piece 2').fill('SP-3');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('[data-weld-ends="A1-1004-W02"] [data-end="SP-3"]')).toHaveAttribute('data-end-quality', 'hold');
+  await expect(page.locator('[data-trace-coverage]')).toHaveAttribute('data-trace-coverage', '50');
+  await expect(page.locator('[data-trace-gap="A1-1004-W02"]')).toContainText('no certificate in force');
+  await expect(page.locator('[data-trace-gap="A1-1004-W01"]')).toHaveCount(0);
+});

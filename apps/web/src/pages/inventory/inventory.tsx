@@ -13,13 +13,14 @@ import { ConfirmDialog, FormDialog, SelectField, TextField, errorText, useToast 
 import { Shell } from '@/shell/shell';
 import { Loaded } from '../common';
 import { NewUnitsEditor, TakeUnitsEditor, UnitsPanel, unitQty, type NewUnit, type TakeUnit } from './units';
+import { CertificatesPanel } from './trace';
 
 type Kind = 'receipt' | 'issue' | 'transfer' | 'return-in' | 'return-supplier' | 'scrap';
 const KINDS: Kind[] = ['receipt', 'issue', 'transfer', 'return-in', 'return-supplier', 'scrap'];
 type WKind = 'central' | 'site' | 'transit' | 'quarantine' | 'consigned';
 interface Can { view: boolean; receive: boolean; issue: boolean; count: boolean; adjust: boolean; settings: boolean }
 interface Wh { id: string; legalEntityId: string; projectId: string | null; code: string; name: string; kind: WKind; status: string; version: number; can: Can }
-interface Item { id: string; code: string; name: string; unit: string; group: string | null; stocked: boolean; status: string; version: number; unitTracked?: boolean }
+interface Item { id: string; code: string; name: string; unit: string; group: string | null; stocked: boolean; status: string; version: number; unitTracked?: boolean; heatTraced?: boolean }
 interface Places { entities: { id: string; name: string; currency: string }[]; projects: { id: string; code: string; name: string; legalEntityId: string }[]; canItems: boolean; targets?: { id: string; code: string; name: string; legalEntityId: string }[] }
 interface StockRow { itemId: string; code: string; name: string; unit: string; qty: number; value: number; average: number | null }
 interface DocHead { id: string; kind: Kind; number: string | null; docDate: string; state: 'draft' | 'posted' | 'cancelled'; warehouseId: string; toWarehouseId: string | null; projectId: string | null; partyName: string | null; reason: string | null; reversesId: string | null; reversedById: string | null; voucherId: string | null; version: number }
@@ -119,11 +120,11 @@ function ItemsPane({ canEdit }: { canEdit: boolean }) {
 function ItemDialog({ item, onClose }: { item: Item | null; onClose: () => void }) {
   const { t } = useT();
   const I = t.inv;
-  const [code, setCode] = useState(item?.code ?? ''); const [name, setName] = useState(item?.name ?? ''); const [unit, setUnit] = useState(item?.unit ?? ''); const [group, setGroup] = useState(item?.group ?? ''); const [byUnit, setByUnit] = useState(!!item?.unitTracked);
+  const [code, setCode] = useState(item?.code ?? ''); const [name, setName] = useState(item?.name ?? ''); const [unit, setUnit] = useState(item?.unit ?? ''); const [group, setGroup] = useState(item?.group ?? ''); const [byUnit, setByUnit] = useState(!!item?.unitTracked); const [byHeat, setByHeat] = useState(!!item?.heatTraced);
   return (
     <FormDialog open onOpenChange={(o) => { if (!o) onClose(); }} title={item ? I.editItem : I.newItem} submitLabel={item ? t.common.save : I.create} canSubmit={!!code.trim() && !!name.trim() && !!unit.trim()}
       onSubmit={async () => {
-        const body = { code: code.trim(), name: name.trim(), unit: unit.trim(), group: group.trim() || null, unitTracked: byUnit };
+        const body = { code: code.trim(), name: name.trim(), unit: unit.trim(), group: group.trim() || null, unitTracked: byUnit || byHeat, heatTraced: byHeat };
         if (item) await api('PUT', `/inventory/items/${item.id}`, { body: { ...body, expectedVersion: item.version } }); else await api('POST', '/inventory/items', { body });
         invalidate('inventory'); onClose();
       }}>
@@ -132,6 +133,7 @@ function ItemDialog({ item, onClose }: { item: Item | null; onClose: () => void 
       <TextField label={I.unit} value={unit} onChange={setUnit} maxLength={20} hint={I.unitHint} />
       <TextField label={I.group} value={group} onChange={setGroup} maxLength={60} optional />
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={byUnit} onChange={(e) => setByUnit(e.target.checked)} data-unit-tracked /><span>{I.unitTracked}<span className="block text-2xs text-fg-2">{I.unitTrackedHint}</span></span></label>
+      <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={byHeat} onChange={(e) => { setByHeat(e.target.checked); if (e.target.checked) setByUnit(true); }} data-heat-traced /><span>{I.tr.heatTraced}<span className="block text-2xs text-fg-2">{I.tr.heatTracedHint}</span></span></label>
     </FormDialog>
   );
 }
@@ -170,6 +172,7 @@ export function WarehousePage({ id }: { id: string }) {
             )}
           </Panel>
           <UnitsPanel warehouseId={id} items={s.items} />
+          <CertificatesPanel legalEntityId={s.warehouse.legalEntityId} />
         </>)}</Loaded>
         <Panel flush title={I.documents} className="mt-4">
           <Loaded r={docs}>{(d) => d.items.length === 0 ? <EmptyState icon={<Boxes className="size-5" />} title={I.noDocument} /> : (
@@ -232,7 +235,7 @@ function DocumentDialog({ warehouse, kind: k0, onClose }: { warehouse: Wh; kind:
             ? { warehouseId: warehouse.id, kind, docDate, orderId: order!.id, partyName: order!.supplierName, lines: orderLines.map((l) => ({ itemId: l.itemId, qty: Number(clean(oqty[l.id]!)), orderLineId: l.id })) }
             : { warehouseId: warehouse.id, kind, docDate, projectId: projectId || null, toWarehouseId: kind === 'transfer' ? toWh : null, partyName: party.trim() || null,
               reason: reason.trim() || null, lines: lines.map((l) => ({ itemId: l.itemId, qty: lineQty(l), unitCost: kind === 'receipt' ? Number(clean(l.unitCost)) : null,
-                units: !tracked(l.itemId) ? null : kind === 'receipt' ? { in: l.newUnits.map((u) => ({ serial: u.serial.trim(), qty: unitQty(u.qty), marksStart: u.marksStart.trim() ? unitQty(u.marksStart) : null, countsDown: true })) } : { out: l.take.filter((u) => unitQty(u.qty) > 0).map((u) => ({ unitId: u.unitId, qty: unitQty(u.qty) })) } })) };
+                units: !tracked(l.itemId) ? null : kind === 'receipt' ? { in: l.newUnits.map((u) => ({ serial: u.serial.trim(), qty: unitQty(u.qty), marksStart: u.marksStart.trim() ? unitQty(u.marksStart) : null, countsDown: true, maker: u.maker?.trim() || null, heat: u.heat?.trim() || null })) } : { out: l.take.filter((u) => unitQty(u.qty) > 0).map((u) => ({ unitId: u.unitId, qty: unitQty(u.qty) })) } })) };
           const res = await api<{ id: string }>('POST', '/inventory/documents', { body });
           invalidate('inventory'); onClose(); navigate(`/inventory/d/${res.id}`);
         } catch (e) { setErr(errorText(t, e)); throw e; }
@@ -260,7 +263,7 @@ function DocumentDialog({ warehouse, kind: k0, onClose }: { warehouse: Wh; kind:
             {kind === 'receipt' && <TextField label={I.unitCost} value={l.unitCost} onChange={(v) => upd(i, 'unitCost', v)} inputMode="numeric" dir="ltr" />}
             <Button size="sm" variant="ghost" aria-label={I.removeLine} disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}><Trash2 className="size-3.5" /></Button>
             {tracked(l.itemId) && (kind === 'receipt'
-              ? <NewUnitsEditor units={l.newUnits} onChange={(u) => updUnits(i, { newUnits: u })} unit={(items.data?.items ?? []).find((x) => x.id === l.itemId)?.unit ?? ''} />
+              ? <NewUnitsEditor units={l.newUnits} onChange={(u) => updUnits(i, { newUnits: u })} unit={(items.data?.items ?? []).find((x) => x.id === l.itemId)?.unit ?? ''} heat={!!(items.data?.items ?? []).find((x) => x.id === l.itemId)?.heatTraced} />
               : kind !== 'return-in' && <TakeUnitsEditor warehouseId={warehouse.id} itemId={l.itemId} units={l.take} onChange={(u) => updUnits(i, { take: u })} unit={(items.data?.items ?? []).find((x) => x.id === l.itemId)?.unit ?? ''} />)}
           </div>
         ))}

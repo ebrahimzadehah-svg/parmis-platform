@@ -122,6 +122,11 @@ export class WorkFrontsController {
   reviewPwht(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ accept: z.boolean(), note: z.string().trim().max(300).nullable().optional(), hardness: z.array(z.number().positive().max(2000)).max(50).nullable().optional() }))) b: { accept: boolean; note?: string | null; hardness?: number[] | null }) { return this.weld.reviewPwht(ctx, id, b); }
   @Post('welds/:id/pwht-decision') @Authenticated() @HttpCode(200)
   decidePwht(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ decision: z.enum(['required', 'exempt']), note: z.string().trim().min(3).max(300) }))) b: { decision: 'required' | 'exempt'; note: string }) { return this.weld.decidePwht(ctx, id, b); }
+  /* AUD-RD #20 (MAT-1): the two pieces a weld joins, and the project's traceability coverage */
+  @Post('welds/:id/ends') @Authenticated() @HttpCode(200)
+  weldEnds(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Body(new ZodPipe(z.strictObject({ ends: z.tuple([z.string().trim().max(60).nullable(), z.string().trim().max(60).nullable()]) }))) b: { ends: [string | null, string | null] }) { return this.weld.setWeldEnds(ctx, id, b); }
+  @Get('projects/:id/material-trace') @Authenticated()
+  materialTrace(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.weld.materialTrace(ctx, id); }
   /* WF-4d: plates and profiles: the cut list, the stock settings, the plan (prepared by one, approved by another) */
   @Get('projects/:id/steel') @Authenticated()
   steelView(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Query(new ZodPipe(z.strictObject({ workItemId: uuid }))) q: { workItemId: string }) { return this.steel.view(ctx, id, q.workItemId); }

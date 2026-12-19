@@ -19,7 +19,8 @@ import { NumberingService } from '../../numbering/public-api';
 import { PlatformService } from '../../platform/public-api';
 import { FinanceService } from '../../finance/public-api';
 import { ProcurementService } from '../../procurement/public-api';
-import { UnitsService, type LineUnits } from './units.service';
+import { UnitsService, type CutBody, type LineUnits } from './units.service';
+import type { QualityState } from '@pax/domain';
 
 type Row = Record<string, any>;
 const P = { view: 'inventory.stock.view', receive: 'inventory.stock.receive', issue: 'inventory.stock.issue', count: 'inventory.stock.count', adjust: 'inventory.stock.adjust', settings: 'inventory.settings.manage' } as const;
@@ -41,7 +42,7 @@ export type DocKind = 'receipt' | 'issue' | 'transfer' | 'return-in' | 'return-s
 export const DOC_KINDS: readonly DocKind[] = ['receipt', 'issue', 'transfer', 'return-in', 'return-supplier', 'scrap'];
 const NEEDS: Record<DocKind, keyof typeof P> = { receipt: 'receive', issue: 'issue', transfer: 'issue', 'return-in': 'receive', 'return-supplier': 'issue', scrap: 'adjust' };
 export type WarehouseKind = 'central' | 'site' | 'transit' | 'quarantine' | 'consigned';
-export interface ItemBody { code: string; name: string; unit: string; group?: string | null; stocked?: boolean; taxCode?: string | null; reorder?: { dailyUse: number; leadDays: number; safetyDays: number } | null; unitTracked?: boolean }
+export interface ItemBody { code: string; name: string; unit: string; group?: string | null; stocked?: boolean; taxCode?: string | null; reorder?: { dailyUse: number; leadDays: number; safetyDays: number } | null; unitTracked?: boolean; heatTraced?: boolean }
 export interface WarehouseBody { legalEntityId: string; projectId?: string | null; code: string; name: string; kind: WarehouseKind; keepers?: string[] }
 export interface DocLine { itemId: string; qty: number; unitCost?: number | null; orderLineId?: string | null; sourceLineId?: string | null; note?: string | null; units?: LineUnits | null }
 export interface DocBody { warehouseId: string; kind: DocKind; docDate: string; toWarehouseId?: string | null; projectId?: string | null; activityId?: string | null; partyCode?: string | null; partyName?: string | null; deliveryRef?: string | null; reason?: string | null; note?: string | null; orderId?: string | null; lines: DocLine[] }
@@ -78,6 +79,8 @@ export class InventoryService {
     const got = await Promise.all(keys.map(async (k) => (await this.authz.check(ctx, P[k], scope)).allowed));
     const can = Object.fromEntries(keys.map((k, i) => [k, got[i]!])) as Record<keyof typeof P, boolean>;
     can.view = can.view || can.receive || can.issue || can.count || can.adjust || can.settings;
+    /* AUD-RD #20: quality control sees the pieces of a place it decides on (their heat, certificates and state), nothing more */
+    if (!can.view && need.every((k) => k === 'view')) can.view = (await this.authz.check(ctx, 'quality.record.manage', scope)).allowed;
     for (const k of need) if (!can[k]) throw denied(k === 'view' ? 'Not on the stock of this place' : `Needs ${P[k]}`);
     return { db, me, can };
   }
@@ -127,7 +130,7 @@ export class InventoryService {
   }
   private itemView(r: Row) {
     return { id: fromBin(r.id), code: r.code as string, name: r.name as string, unit: r.unit as string, group: (r.item_group ?? null) as string | null, stocked: Boolean(r.stocked), taxCode: (r.tax_code ?? null) as string | null,
-      reorder: r.reorder_daily_use === null ? null : { dailyUse: n(r.reorder_daily_use), leadDays: n(r.reorder_lead_days), safetyDays: n(r.reorder_safety_days) }, status: r.status as string, unitTracked: Boolean(r.unit_tracked), version: Number(r.version) };
+      reorder: r.reorder_daily_use === null ? null : { dailyUse: n(r.reorder_daily_use), leadDays: n(r.reorder_lead_days), safetyDays: n(r.reorder_safety_days) }, status: r.status as string, unitTracked: Boolean(r.unit_tracked), heatTraced: Boolean(r.heat_traced), version: Number(r.version) };
   }
   /* items are the company's: whoever manages the settings of any place may keep them */
   private async settingsAnywhere(ctx: RequestContext) {
@@ -139,10 +142,11 @@ export class InventoryService {
     const me = await this.settingsAnywhere(ctx);
     const db = this.database.tenant(ctx);
     const cols = { code: b.code.trim().toUpperCase(), name: b.name.trim(), unit: b.unit.trim(), item_group: b.group?.trim() || null, stocked: b.stocked ?? true, tax_code: b.taxCode?.trim() || null,
-      reorder_daily_use: b.reorder ? String(b.reorder.dailyUse) : null, reorder_lead_days: b.reorder?.leadDays ?? null, reorder_safety_days: b.reorder?.safetyDays ?? null, unit_tracked: !!b.unitTracked };
+      reorder_daily_use: b.reorder ? String(b.reorder.dailyUse) : null, reorder_lead_days: b.reorder?.leadDays ?? null, reorder_safety_days: b.reorder?.safetyDays ?? null, unit_tracked: !!b.unitTracked || !!b.heatTraced, heat_traced: !!b.heatTraced };
     /* INV-x: tracking by unit is chosen before the item first moves; afterwards its stock would not match its units */
-    if (id) { const cur = await db.selectFrom('inv_items').select('unit_tracked').where('id', '=', toBin(id)).executeTakeFirst() as Row | undefined;
-      if (cur && Boolean(cur.unit_tracked) !== cols.unit_tracked && await db.selectFrom('inv_moves').select('id').where('item_id', '=', toBin(id)).limit(1).executeTakeFirst()) throw conflict('has-moves', 'Tracking by unit is set before the item first moves'); }
+    /* AUD-RD #20: so is keeping it by heat (a heat is kept on each unit, so an item kept by heat is kept by unit) */
+    if (id) { const cur = await db.selectFrom('inv_items').select(['unit_tracked', 'heat_traced']).where('id', '=', toBin(id)).executeTakeFirst() as Row | undefined;
+      if (cur && (Boolean(cur.unit_tracked) !== cols.unit_tracked || Boolean(cur.heat_traced) !== cols.heat_traced) && await db.selectFrom('inv_moves').select('id').where('item_id', '=', toBin(id)).limit(1).executeTakeFirst()) throw conflict('has-moves', 'Tracking by unit is set before the item first moves'); }
     const dup = await db.selectFrom('inv_items').select('id').where('code', '=', cols.code).executeTakeFirst() as Row | undefined;
     if (dup && (!id || fromBin(dup.id) !== id)) throw conflict('duplicate-code', 'An item with this code exists');
     if (!id) {
@@ -155,6 +159,95 @@ export class InventoryService {
     if (!Number(u.numUpdatedRows)) throw conflict('version-conflict', 'Changed meanwhile; reload');
     await this.audit.record(db, ctx, { action: 'inventory.item.updated', objectModule: 'inventory', objectType: 'item', objectId: id, changes: cols });
     return { id };
+  }
+
+  /* ---------------------------------------------------------------- AUD-RD #20 (MAT-1): heats, certificates, cuts, quality */
+  private at() { return new Date().toISOString().slice(0, 23).replace('T', ' '); }
+  private async unitPlace(ctx: RequestContext, unitId: string, need: (keyof typeof P)[]) {
+    const db0 = this.database.tenant(ctx);
+    const r = await this.units.unitRow(db0, unitId);
+    if (!r) throw notFound();
+    const w = await this.warehouseRow(db0, fromBin(r.warehouse_id));
+    const p = await this.place(ctx, fromBin(w.legal_entity_id), w.project_id ? fromBin(w.project_id) : null, need);
+    return { r, w, p };
+  }
+  /* the quality right at the unit's place: quality decisions are QA's, not the storekeeper's */
+  private async qualityRight(ctx: RequestContext, w: Row) {
+    const scope = { projectId: w.project_id ? fromBin(w.project_id) : null, legalEntityId: fromBin(w.legal_entity_id), orgUnitId: null } as never;
+    if (!(await this.authz.check(ctx, 'quality.record.manage', scope)).allowed) throw denied('Needs quality.record.manage');
+  }
+  /* a cut (by whoever issues stock at the place); its kerf and scrap become a loss piece and a scrap document drafted for it,
+     posted by the inventory manager (a stock loss is not booked by who cut) */
+  async cutUnit(ctx: RequestContext, unitId: string, b: CutBody) {
+    const { r, w, p } = await this.unitPlace(ctx, unitId, ['issue']);
+    if (w.status !== 'active') throw conflict('invalid-state', 'The warehouse is closed');
+    if (b.cutOn > latestDay()) throw conflict('future-date', 'A cut is not dated in the future', ['future-date']);
+    const item = await p.db.selectFrom('inv_items').select(['id', 'unit', 'code']).where('id', '=', r.item_id).executeTakeFirstOrThrow() as Row;
+    return p.db.transaction().setIsolationLevel('read committed').execute(async (trx) => {
+      const at = this.at();
+      const res = await this.units.cut(trx, unitId, b, String(item.unit), p.me, at);
+      if (res.replay) return { cutId: res.cutId, replay: true, children: [], scrapDocumentId: null };
+      let scrapDocumentId: string | null = null;
+      if (res.loss) {
+        scrapDocumentId = uuidv7();
+        await trx.insertInto('inv_documents').values({ id: toBin(scrapDocumentId), legal_entity_id: w.legal_entity_id, warehouse_id: w.id, to_warehouse_id: null, kind: 'scrap', number: null, doc_date: b.cutOn, project_id: null, activity_id: null, party_code: null, party_name: null, order_id: null,
+          delivery_ref: null, reason: `Cut ${r.serial}: kerf ${b.kerfMm} mm, scrap ${b.scrapMm} mm`.slice(0, 1000), note: null, state: 'draft', created_by: toBin(p.me), updated_by: toBin(p.me) }).execute();
+        await this.insertLines(trx, scrapDocumentId, [{ itemId: fromBin(item.id), qty: res.loss.qty, units: { out: [{ unitId: res.loss.unitId, qty: res.loss.qty }] } }], p.me);
+      }
+      await this.audit.record(trx, ctx, { action: 'inventory.unit.cut', objectModule: 'inventory', objectType: 'unit', objectId: unitId, changes: { cut: res.cutId, children: res.children.map((c) => c.serial), kerfMm: b.kerfMm, scrapMm: b.scrapMm, scrapDocumentId } });
+      return { cutId: res.cutId, replay: false, children: res.children, scrapDocumentId };
+    });
+  }
+  async setUnitQuality(ctx: RequestContext, unitId: string, b: { to: QualityState; reason?: string | null }) {
+    const { w, p } = await this.unitPlace(ctx, unitId, ['view']);
+    await this.qualityRight(ctx, w);
+    return p.db.transaction().execute(async (trx) => {
+      const res = await this.units.setQuality(trx, unitId, b.to, b.reason ?? null, p.me, this.at());
+      await this.audit.record(trx, ctx, { action: 'inventory.unit.quality', objectModule: 'inventory', objectType: 'unit', objectId: unitId, changes: { from: res.from, to: res.to, reason: b.reason ?? null } });
+      return res;
+    });
+  }
+  async verifyUnitMark(ctx: RequestContext, unitId: string) {
+    const { w, p } = await this.unitPlace(ctx, unitId, ['view']);
+    await this.qualityRight(ctx, w);
+    await p.db.transaction().execute(async (trx) => {
+      await this.units.verifyMark(trx, unitId, p.me, this.at());
+      await this.audit.record(trx, ctx, { action: 'inventory.unit.mark-verified', objectModule: 'inventory', objectType: 'unit', objectId: unitId, changes: {} });
+    });
+  }
+  /* the certificates of a legal entity, with the heats each covers */
+  async certificates(ctx: RequestContext, le: string) {
+    const p = await this.place(ctx, le, null, ['view']);
+    const scope = { projectId: null, legalEntityId: le, orgUnitId: null } as never;
+    return { items: await this.units.certificates(p.db, le), can: { save: p.can.receive, revoke: (await this.authz.check(ctx, 'quality.record.manage', scope)).allowed } };
+  }
+  async saveCertificate(ctx: RequestContext, b: { legalEntityId: string; issuer: string; number: string; revision?: string | null; type?: string | null; issuedOn?: string | null; sha256?: string | null; heats: { maker?: string | null; heatNo: string; grade?: string | null }[] }) {
+    const p = await this.place(ctx, b.legalEntityId, null, ['receive']);
+    return p.db.transaction().execute(async (trx) => {
+      const res = await this.units.saveCertificate(trx, toBin(b.legalEntityId), b, p.me, this.at());
+      await this.audit.record(trx, ctx, { action: res.created ? 'inventory.certificate.created' : 'inventory.certificate.linked', objectModule: 'inventory', objectType: 'certificate', objectId: res.id, changes: { issuer: b.issuer, number: b.number, revision: b.revision ?? '0', heats: b.heats.map((h) => `${h.maker ?? '?'}|${h.heatNo}`) } });
+      return res;
+    });
+  }
+  private async certificatePlace(ctx: RequestContext, id: string) {
+    const db0 = this.database.tenant(ctx);
+    const c = await db0.selectFrom('inv_certificates').select(['legal_entity_id']).where('id', '=', toBin(id)).executeTakeFirst() as Row | undefined;
+    if (!c) throw notFound();
+    const le = fromBin(c.legal_entity_id);
+    return { le, p: await this.place(ctx, le, null, ['view']) };
+  }
+  async certificateImpact(ctx: RequestContext, id: string) {
+    const { p } = await this.certificatePlace(ctx, id);
+    return this.units.impact(p.db, id);
+  }
+  async revokeCertificate(ctx: RequestContext, id: string, b: { reason: string }) {
+    const { le, p } = await this.certificatePlace(ctx, id);
+    if (!(await this.authz.check(ctx, 'quality.record.manage', { projectId: null, legalEntityId: le, orgUnitId: null } as never)).allowed) throw denied('Needs quality.record.manage');
+    return p.db.transaction().execute(async (trx) => {
+      const res = await this.units.revoke(trx, id, b.reason, p.me, this.at());
+      await this.audit.record(trx, ctx, { action: 'inventory.certificate.revoked', objectModule: 'inventory', objectType: 'certificate', objectId: id, changes: { reason: b.reason, heats: res.heats.filter((h) => h.others === 0).map((h) => h.heatNo), units: res.units.length, held: res.held.length } });
+      return res;
+    });
   }
 
   /* ---------------------------------------------------------------- INV-x: units and reservations */
@@ -171,7 +264,9 @@ export class InventoryService {
     const w = await this.warehouseRow(db0, fromBin(r.warehouse_id));
     const p = await this.place(ctx, fromBin(w.legal_entity_id), w.project_id ? fromBin(w.project_id) : null, ['view']);
     const item = await p.db.selectFrom('inv_items').selectAll().where('id', '=', r.item_id).executeTakeFirstOrThrow() as Row;
-    return { ...(await this.units.detail(p.db, id))!, item: this.itemView(item), warehouse: { id: fromBin(w.id), code: w.code as string, name: w.name as string }, can: { reserve: p.can.issue } };
+    const qScope = { projectId: w.project_id ? fromBin(w.project_id) : null, legalEntityId: fromBin(w.legal_entity_id), orgUnitId: null } as never;
+    const quality = (await this.authz.check(ctx, 'quality.record.manage', qScope)).allowed;
+    return { ...(await this.units.detail(p.db, id))!, item: this.itemView(item), warehouse: { id: fromBin(w.id), code: w.code as string, name: w.name as string, legalEntityId: fromBin(w.legal_entity_id) }, can: { reserve: p.can.issue, cut: p.can.issue, quality, adjust: p.can.adjust } };
   }
   async reserve(ctx: RequestContext, unitId: string, b: { qty: number; owner: { module: string; type: string; id: string; ref?: string | null }; note?: string | null }) {
     const db0 = this.database.tenant(ctx);
