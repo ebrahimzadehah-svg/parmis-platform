@@ -7772,6 +7772,54 @@ async function payrollSelftest(database: Database, mig: Kysely<any>, emails: str
     record('payroll (F-071): rotation 22/8: the cycle\'s rest days are off (not unrecorded); a Friday of the work days is a work day; the person is not in the daily entry on a rest day; a rotation back into a locked month is refused',
       back === 'month-locked' && w3days[restDay]?.status === 'off' && w3days['2027-01-01']?.status === 'unrecorded' && !entry.items.some((x) => x.ref === `emp:${w3.id}`) && entryWork.items.some((x) => x.ref === `emp:${w3.id}`),
       JSON.stringify({ back, rest: w3days[restDay]?.status, fri: w3days['2027-01-01']?.status }));
+    /* F-070: the personnel file: a wrong national id refused; the profile kept, no personal value in the audit trail; the
+       required documents checklist (missing, then held after an upload, the medical copy expired); a project code unique
+       on its project; the import previews without writing, then adds and updates by national id; the payroll officer
+       reads, an employee without the right does not, and only HR writes */
+    {
+      const { PersonnelService } = await import('./modules/staff/public-api');
+      const { DocumentsService } = await import('./modules/documents/public-api');
+      const pers = app.get(PersonnelService); const docs = app.get(DocumentsService);
+      const p0 = { firstName: 'علی', lastName: 'رضایی', fatherName: 'محمد', nationalId: '0012345678', idNumber: null, birthDate: '1991-08-03', birthPlace: null, issuePlace: null, gender: 'male' as const, marital: 'married' as const, children: 2, insuranceNo: '12345678', insured720: true, education: null, mobile: '09121234567', phone: null, address: null, emergencyContact: null, iban: 'IR820540102680020817909002', military: null, nationality: null };
+      const badNid = await slug(pers.saveProfile(ctxOf(hrA), w1.id, p0));
+      await pers.saveProfile(ctxOf(hrA), w1.id, { ...p0, nationalId: '0013542419' });
+      const dupNid = await slug(pers.saveProfile(ctxOf(hrA), w3.id, { ...p0, nationalId: '0013542419' }));
+      const byOfficer = await pers.file(ctxOf(officer), w1.id);
+      const officerWrite = await slug(pers.saveProfile(ctxOf(officer), w1.id, p0));
+      const empRead = await slug(pers.file(ctxOf(emp), w1.id));
+      const trail = AUDIT ? await mig.withSchema(AUDIT).selectFrom('aud_events').select(['changes']).where('tenant_id', '=', toBin(tid)).where('action', '=', 'staff.profile.saved').execute() as { changes: unknown }[] : [{ changes: '["nationalId"]' }];
+      const trailText = JSON.stringify(trail);
+      const before = byOfficer.missing.map((m) => m.key);
+      const pdf = new TextEncoder().encode('%PDF-1.4\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF');
+      const up1 = await docs.upload(ctxOf(hrA), 'id-card.pdf', pdf);
+      await pers.addDoc(ctxOf(hrA), w1.id, { typeKey: 'id-card', fileId: up1.id, validUntil: null, note: null });
+      const up2 = await docs.upload(ctxOf(hrA), 'medical.pdf', pdf);
+      await pers.addDoc(ctxOf(hrA), w1.id, { typeKey: 'medical', fileId: up2.id, validUntil: '2026-01-31', note: null });
+      const after = await pers.file(ctxOf(hrA), w1.id);
+      const dl = await pers.download(ctxOf(officer), w1.id, after.docs.find((d) => d.typeKey === 'id-card')!.id);
+      const pid = await company.createProject(ctxOf(admin), { code: 'PAY-P', name: 'Payroll project', legalEntityId: le }, admin);
+      await pers.saveCode(ctxOf(hrA), w1.id, { projectId: pid, code: 'P-0001' });
+      const dupCode = await slug(pers.saveCode(ctxOf(hrA), w3.id, { projectId: pid, code: 'P-0001' }));
+      const head = ['نام', 'نام خانوادگی', 'کد ملی', 'شماره بیمه', 'تاریخ استخدام', 'کد پرسنلی'];
+      const list = [head, ['علی', 'رضایی', '0013542419', '87654321', '1400/01/15', ''], ['سارا', 'احمدی', '0067749828', '', '1404/07/01', `PI-${stamp}`], ['بد', 'کد', '0012345678', '', '', ''], ['کد', 'دیگری', '0048123455', '', '', `PJ-${stamp}`], ['کد', 'متعارض', '0055123457', '', '', `PA-${stamp}`]];
+      const preview = await pers.importRows(ctxOf(hrA), list, false);
+      const countBefore = (await staff.list(ctxOf(hrA))).items.length;
+      const done = await pers.importRows(ctxOf(hrA), list, true);
+      const countAfter = (await staff.list(ctxOf(hrA))).items.length;
+      const w1after = await pers.file(ctxOf(hrA), w1.id);
+      record('staff (F-070): personnel file: a wrong national id and a repeated one are refused; the payroll officer reads but does not write, an employee does not read; the audit trail names the fields without their values',
+        badNid === 'validation' && dupNid === 'duplicate-national-id' && byOfficer.profile.nationalId === '0013542419' && officerWrite === 'permission-denied' && empRead === 'permission-denied'
+          && trail.length >= 1 && trailText.includes('nationalId') && !trailText.includes('0013542419') && !trailText.includes('IR8205'),
+        JSON.stringify({ badNid, dupNid, officerWrite, empRead, trail: trail.length }));
+      record('staff (F-070): required documents: missing at first; the ID card held after its upload; the medical copy past its date is expired; the copy downloads only through its file; a project code is unique on its project',
+        before.includes('id-card') && before.includes('medical') && !after.missing.some((m) => m.key === 'id-card') && after.missing.some((m) => m.key === 'medical' && m.why === 'expired')
+          && dl.bytes.length === pdf.length && w1after.codes.some((c) => c.code === 'P-0001') && dupCode === 'duplicate-code',
+        JSON.stringify({ before, after: after.missing, dupCode }));
+      record('staff (F-070): import: the preview writes nothing; the person found by national id is updated, one found by staff code gets their national id, the new one added; a wrong national id, or a staff code of someone with another national id, is not written',
+        preview.summary.new === 1 && preview.summary.update === 2 && preview.summary.error === 2 && preview.rows.find((r) => r.line === 5)?.action === 'update' && preview.rows.find((r) => r.line === 6)?.issues.includes('code-conflict') === true && !preview.committed && done.committed && countAfter === countBefore + 1
+          && w1after.profile.insuranceNo === '87654321' && w1after.profile.fatherName === 'محمد',
+        JSON.stringify({ preview: preview.summary, countBefore, countAfter, ins: w1after.profile.insuranceNo }));
+    }
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

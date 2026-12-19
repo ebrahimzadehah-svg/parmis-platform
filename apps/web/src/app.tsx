@@ -23,6 +23,7 @@ import { MembersPage } from '@/pages/company/members';
 import { MyTasksPage } from '@/pages/workflow/procedure';
 import { LeavePage } from '@/pages/staff/leave';
 import { EmployeesPage } from '@/pages/staff/employees';
+import { PersonnelPage } from '@/pages/staff/personnel';
 import { HrHomePage } from './pages/hr/home';
 import { AttendancePage } from '@/pages/hr/attendance';
 import { PayrollPage } from '@/pages/hr/payroll';
@@ -126,7 +127,7 @@ function Router() {
           case 'inbox': return <InboxPage />;
           case 'tasks': return <MyTasksPage />;
           case 'leave': return <LeavePage />;
-          case 'employees': return <EmployeesPage />;
+          case 'employees': return second ? <PersonnelPage key={second} id={second} /> : <EmployeesPage />;
           case 'attendance': return <AttendancePage />;
           case 'hr': return <HrHomePage />;
           /* ADR-097: Iranian payroll */

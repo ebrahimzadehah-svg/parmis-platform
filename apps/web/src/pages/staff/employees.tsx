@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { UserRoundPlus } from 'lucide-react';
+import { FileSpreadsheet, UserRoundPlus } from 'lucide-react';
 import { Badge, Button, Panel } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
@@ -9,6 +9,7 @@ import { Shell } from '@/shell/shell';
 import { useHrNav } from '@/lib/hr-nav';
 import { Loaded, PageHeader } from '../common';
 import { usePeopleList } from '../forms/fields';
+import { ImportDialog, openPersonnel } from './personnel';
 
 interface Employee {
   id: string; ref: string; userId: string | null; fullName: string; staffCode: string | null; hireDate: string | null; endDate: string | null; position: string | null;
@@ -26,12 +27,17 @@ export function EmployeesPage() {
   const people = usePeopleList();
   const [editing, setEditing] = useState<Employee | 'new' | null>(null);
   const [ending, setEnding] = useState<Employee | null>(null);
+  const [importing, setImporting] = useState(false);
+  /* F-070: who lacks a required document (or whose copy expired) */
+  const check = useResource((signal) => api<{ items: { employeeId: string; missing: { key: string }[] }[] }>('GET', '/staff/personnel/checklist', { signal }), [], ['employees']);
+  const lacks = new Map((check.data?.items ?? []).map((x) => [x.employeeId, x.missing.length]));
   const nameOf = (u: string | null) => (u ? people.data?.items.find((p) => p.userId === u)?.displayName ?? '—' : '—');
   return (
     <Shell crumbs={moduleNav ? [{ label: t.hr.title, path: '/hr' }, { label: E.title }] : [{ label: E.title }]} moduleNav={moduleNav}>
       <Loaded r={r}>{(d) => (
         <>
           <PageHeader title={E.title} sub={E.sub}>
+            {d.canManage && <Button variant="secondary" onClick={() => setImporting(true)} data-import-employees><FileSpreadsheet className="size-4" />{t.personnel.import}</Button>}
             {d.canManage && <Button variant="primary" onClick={() => setEditing('new')} data-add-employee><UserRoundPlus className="size-4" />{E.add}</Button>}
           </PageHeader>
           <Panel title={E.title} flush>
@@ -43,15 +49,17 @@ export function EmployeesPage() {
                 <tbody className="divide-y divide-line">
                   {d.items.map((e) => (
                     <tr key={e.id} className="[&>td]:px-3 [&>td]:py-2" data-employee={e.fullName}>
-                      <td className="font-medium">{e.fullName}</td><td className="num" dir="ltr">{e.staffCode ?? '—'}</td><td>{e.position ?? '—'}</td>
+                      <td className="font-medium"><button type="button" className="text-start hover:underline" onClick={() => openPersonnel(e.id)} data-open-file>{e.fullName}</button>{(lacks.get(e.id) ?? 0) > 0 && <span className="ms-2" data-docs-missing><Badge tone="warning">{t.personnel.docsMissing}</Badge></span>}</td><td className="num" dir="ltr">{e.staffCode ?? '—'}</td><td>{e.position ?? '—'}</td>
                       <td className="num">{e.hireDate ? fmt.date(e.hireDate) : '—'}</td>
                       <td>{e.userId ? <Badge tone="info">{E.hasAccount}</Badge> : <Badge tone="neutral">{E.noAccount}</Badge>}</td>
                       <td>{nameOf(e.managerUserId)}</td>
                       <td><Badge tone={e.status === 'active' ? 'success' : 'neutral'}>{E.statuses[e.status]}{e.endDate ? `${fmt.sep}${fmt.date(e.endDate)}` : ''}</Badge></td>
-                      <td className="text-end">{d.canManage && e.status === 'active' && <span className="inline-flex gap-1">
+                      <td className="text-end"><span className="inline-flex gap-1">
+                        <Button size="sm" variant="ghost" onClick={() => openPersonnel(e.id)}>{t.personnel.open}</Button>
+                        {d.canManage && e.status === 'active' && <>
                         <Button size="sm" variant="ghost" onClick={() => setEditing(e)}>{E.edit}</Button>
                         {!e.userId && <Button size="sm" variant="ghost" onClick={() => setEnding(e)}>{E.end}</Button>}
-                      </span>}</td>
+                      </>}</span></td>
                     </tr>
                   ))}
                 </tbody>
@@ -60,6 +68,7 @@ export function EmployeesPage() {
           </Panel>
           {editing && <EmployeeDialog e={editing === 'new' ? null : editing} people={(people.data?.items ?? []).filter((p) => !p.userId.startsWith('emp:'))} onClose={() => setEditing(null)} />}
           {ending && <EndDialog e={ending} onClose={() => setEnding(null)} />}
+          {importing && <ImportDialog onClose={() => setImporting(false)} />}
         </>
       )}</Loaded>
     </Shell>

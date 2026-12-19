@@ -10,7 +10,8 @@ export const manifest = defineManifest({
   kind: 'shared-service',
   tablePrefix: 'stf_',
   entitlement: null,
-  dependsOn: { required: ['company-core', 'identity', 'forms', 'audit'] },
+  /* F-070: the personnel file's document copies are files of the documents service */
+  dependsOn: { required: ['company-core', 'identity', 'forms', 'audit', 'documents'] },
   permissions: [
     /* the whole leave register of the scope (HR, administration); one's own and one's team's are always visible */
     'staff.leave.view',
