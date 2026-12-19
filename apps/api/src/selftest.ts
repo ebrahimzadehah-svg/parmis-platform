@@ -7813,9 +7813,9 @@ async function payrollSelftest(database: Database, mig: Kysely<any>, emails: str
       await db.updateTable('frm_submissions').set({ status: 'approved', decided_at: `${decided} 10:00:00.000` }).where('id', '=', toBin(f.id)).execute();
       return f.id;
     };
-    await mkForm('advance', { p: emp, amt: '30000000', cur: 'IRR', how: 'three', why: 'Selftest advance' }, '2026-10-01');
+    await mkForm('advance', { p: emp, amt: 30000000, cur: 'IRR', how: 'three', why: 'Selftest advance' }, '2026-10-01');
     await mkForm('overtime', { p: emp, date: '2026-10-05', hrs: 10, why: 'Selftest overtime' }, '2026-10-06');
-    await mkForm('penalty', { p: emp, type: 'late', date: '2026-10-07', amt: '1000000', cur: 'IRR', why: 'Selftest penalty' }, '2026-10-08');
+    await mkForm('penalty', { p: emp, type: 'late', date: '2026-10-07', amt: 1000000, cur: 'IRR', why: 'Selftest penalty' }, '2026-10-08');
     /* the run waits for the HR month to be locked */
     const early = await slug(runs.calculate(ctxOf(officer), { legalEntityId: le, period: M, kind: 'monthly' }));
     const ml = await months.list(ctxOf(hrA), M, 'all');
