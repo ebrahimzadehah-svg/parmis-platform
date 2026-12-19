@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { subjectLabel, convertToKg, convertUnit, unitKind, kgPerMetre, kgPerSquareMetre, normalizeDesignation, paintNeed, paintPerMetre, parseDesignation, quantityText, sectionArea, sectionDims, sectionsOf, SECTION_FAMILIES, weighbridgeCheck, type SectionFamily } from '../src/quantities';
+import { subjectLabel, convertToKg, convertUnit, unitKind, idealGasMgPerM3, kgPerMetre, kgPerSquareMetre, normalizeDesignation, paintNeed, paintPerMetre, parseDesignation, quantityText, sectionArea, sectionDims, sectionsOf, SECTION_FAMILIES, weighbridgeCheck, type SectionFamily } from '../src/quantities';
 import { STEEL_SECTIONS_VERSION } from '../src/steel-sections';
 import { BOOK } from './steel-book';
 
@@ -107,6 +107,21 @@ describe('units and paint', () => {
     expect(convertUnit('Infinity', 'm', 'mm')).toBe('number');
     expect(unitKind('BARG')).toBe('pressure-gauge');
     expect(unitKind('furlong')).toBeNull();
+  });
+  it('AUD #23/#28: conductivity, resistivity and cell constant are kinds; mg/m³ only through the declared ideal-gas function', () => {
+    expect(convertUnit('1413', 'us/cm', 's/m')).toBe('0.1413');
+    expect(convertUnit('1.413', 'ms/cm', 'us/cm')).toBe('1413');
+    expect(convertUnit('7.07714', 'ohm.m', 'ohm.cm')).toBe('707.714');
+    expect(convertUnit('1', '1/cm', '1/m')).toBe('100');
+    expect(convertUnit('1', 's/m', 'ohm.m')).toBe('kind');
+    expect(convertUnit('1', '1/cm', 'us/cm')).toBe('kind');
+    expect(convertUnit('100', 'ppmv', 'pctwt')).toBe('kind');
+    const co2 = idealGasMgPerM3({ ppmv: '100', molarMass: '44.01', pressurePa: '101325', temperatureK: '298.15', basis: 'dry' });
+    expect(typeof co2 === 'object' && co2.mgPerM3).toBe('179.88667');
+    expect(typeof co2 === 'object' && co2.basis).toBe('dry');
+    expect(idealGasMgPerM3({ ppmv: '100', molarMass: '44.01', pressurePa: '101325', temperatureK: '0', basis: 'wet' })).toBe('range');
+    expect(idealGasMgPerM3({ ppmv: '-1', molarMass: '44.01', pressurePa: '101325', temperatureK: '298.15', basis: 'dry' })).toBe('range');
+    expect(idealGasMgPerM3({ ppmv: 'x', molarMass: '44.01', pressurePa: '101325', temperatureK: '298.15', basis: 'dry' })).toBe('number');
   });
   it('scenario H: 55 % solids at 75 µm with 30 % loss over 65 m²', () => {
     expect(paintNeed('55', '75', '30', '65')).toEqual({ theoretical: '7.33', litres: '12.7' });

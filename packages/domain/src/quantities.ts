@@ -156,7 +156,7 @@ export function weighbridgeCheck(theoreticalKg: string, measuredKg: string, tole
    - a temperature (with its offset) and a temperature difference (Δ, no offset);
    - a plain ratio (%, fraction), a volume (mole) fraction (ppmv, %vol) and a mass fraction (ppmw, %wt).
    A text that is not a number is an issue ('number'), never an exception. */
-export type UnitKind = 'length' | 'mass' | 'volume' | 'area' | 'pressure' | 'pressure-gauge' | 'pressure-absolute' | 'temperature' | 'temperature-difference' | 'ratio' | 'volume-fraction' | 'mass-fraction';
+export type UnitKind = 'length' | 'mass' | 'volume' | 'area' | 'pressure' | 'pressure-gauge' | 'pressure-absolute' | 'temperature' | 'temperature-difference' | 'ratio' | 'volume-fraction' | 'mass-fraction' | 'conductivity' | 'resistivity' | 'cell-constant';
 const UNITS: Record<string, { kind: UnitKind; f: number; o?: number }> = {
   mm: { kind: 'length', f: 0.001 }, cm: { kind: 'length', f: 0.01 }, m: { kind: 'length', f: 1 }, km: { kind: 'length', f: 1000 }, in: { kind: 'length', f: 0.0254 }, ft: { kind: 'length', f: 0.3048 },
   g: { kind: 'mass', f: 0.001 }, kg: { kind: 'mass', f: 1 }, t: { kind: 'mass', f: 1000 }, lb: { kind: 'mass', f: 0.45359237 },
@@ -170,11 +170,16 @@ const UNITS: Record<string, { kind: UnitKind; f: number; o?: number }> = {
   pct: { kind: 'ratio', f: 0.01 }, frac: { kind: 'ratio', f: 1 },
   ppmv: { kind: 'volume-fraction', f: 1e-6 }, pctvol: { kind: 'volume-fraction', f: 0.01 },
   ppmw: { kind: 'mass-fraction', f: 1e-6 }, pctwt: { kind: 'mass-fraction', f: 0.01 },
+  /* AUD #23: conductivity, its reciprocal resistivity, and a cell's constant are three kinds (κ = K·G, ρ = 1/κ) */
+  's/m': { kind: 'conductivity', f: 1 }, 'ms/cm': { kind: 'conductivity', f: 0.1 }, 'us/cm': { kind: 'conductivity', f: 1e-4 },
+  'ohm.m': { kind: 'resistivity', f: 1 }, 'ohm.cm': { kind: 'resistivity', f: 0.01 }, 'mohm.cm': { kind: 'resistivity', f: 1e4 },
+  '1/m': { kind: 'cell-constant', f: 1 }, '1/cm': { kind: 'cell-constant', f: 100 },
 };
 const PRESSURES: readonly UnitKind[] = ['pressure', 'pressure-gauge', 'pressure-absolute'];
 export const UNIT_CODES = Object.keys(UNITS);
 /* the symbol shown for each code (language-neutral) */
 const SYMBOLS: Record<string, string> = { m3: 'm³', m2: 'm²', cm2: 'cm²', ft2: 'ft²', pa: 'Pa', kpa: 'kPa', mpa: 'MPa', kpag: 'kPa(g)', barg: 'bar(g)', psig: 'psi(g)', kpaa: 'kPa(a)', bara: 'bar(a)', psia: 'psi(a)',
+  's/m': 'S/m', 'ms/cm': 'mS/cm', 'us/cm': 'µS/cm', 'ohm.m': 'Ω·m', 'ohm.cm': 'Ω·cm', 'mohm.cm': 'MΩ·cm', '1/m': 'm⁻¹', '1/cm': 'cm⁻¹',
   c: '°C', k: 'K', f: '°F', dc: 'Δ°C', dk: 'ΔK', df: 'Δ°F', pct: '%', frac: '—', ppmv: 'ppm(v)', pctvol: '%vol', ppmw: 'ppm(w)', pctwt: '%wt' };
 export const unitSymbol = (code: string): string => SYMBOLS[code.toLowerCase()] ?? code;
 export const unitKind = (code: string): UnitKind | null => UNITS[code.toLowerCase()]?.kind ?? null;
@@ -188,6 +193,21 @@ export function convertUnit(qty: string, from: string, to: string): string | Uni
   if (!x.isFinite()) return 'number';
   const si = x.mul(a.f).plus(a.o ?? 0);
   return si.minus(b.o ?? 0).div(b.f).toSignificantDigits(12).toString();
+}
+
+/* AUD #28: a gas's mass concentration from its mole (volume) fraction, only through this explicit ideal-gas function with
+   every assumption declared: molar mass M (g/mol), absolute pressure P (Pa), temperature T (K) and the basis (dry or wet,
+   carried, never converted here). mg/m³ = x(ppmv) × M × P ÷ (R × T) × 0.001, R = 8.314462618 J/(mol·K). No default
+   reference conditions; a non-positive input is an issue. */
+export const GAS_CONSTANT = '8.314462618';
+export function idealGasMgPerM3(x: { ppmv: string; molarMass: string; pressurePa: string; temperatureK: string; basis: 'dry' | 'wet' }): { mgPerM3: string; basis: 'dry' | 'wet'; formula: string } | 'number' | 'range' {
+  let v: Decimal[];
+  try { v = [x.ppmv, x.molarMass, x.pressurePa, x.temperatureK].map((s) => new Decimal(String(s).trim())); } catch { return 'number'; }
+  if (v.some((d) => !d.isFinite())) return 'number';
+  const [ppm, M, P, T] = v as [Decimal, Decimal, Decimal, Decimal];
+  if (ppm.isNegative() || !M.gt(0) || !P.gt(0) || !T.gt(0)) return 'range';
+  const mg = ppm.mul(M).mul(P).div(new Decimal(GAS_CONSTANT).mul(T)).mul('0.001');
+  return { mgPerM3: mg.toSignificantDigits(8).toString(), basis: x.basis, formula: 'ppmv × M × P / (R × T) × 0.001' };
 }
 
 /* R-09, scenario H: theoretical coverage m²/l = volume solids % × 10 ÷ dry film µm; practical with the loss */
