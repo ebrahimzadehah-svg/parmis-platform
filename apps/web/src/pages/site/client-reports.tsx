@@ -5,7 +5,7 @@
    own it (GET /site/projects/:id/client-report/week and /period, GET /hse/overview); nothing is typed here. */
 import { useMemo, useState } from 'react';
 import { CalendarRange, Camera, ChevronLeft, ChevronRight, Printer } from 'lucide-react';
-import { Badge, Button, KpiTile, Panel, Segmented, cn } from '@pax/ui';
+import { Badge, Button, KpiTile, Segmented, cn } from '@pax/ui';
 import { api } from '@/lib/api';
 import { useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';

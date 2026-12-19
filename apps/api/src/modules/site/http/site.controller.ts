@@ -152,7 +152,7 @@ export class SiteController {
 
   /* F-020: what the other modules did on the report's day, by its nature (read only) */
   @Get('reports/:id/day') @Authenticated()
-  day(@Ctx() ctx: RequestContext, @Param('id', id) rid: string) { return this.dayFeed.feed(ctx, rid); }
+  dayFeedOf(@Ctx() ctx: RequestContext, @Param('id', id) rid: string) { return this.dayFeed.feed(ctx, rid); }
 
   @Get('reports/:id/extras') @Authenticated()
   extras(@Ctx() ctx: RequestContext, @Param('id', id) rid: string) { return this.x.addenda(ctx, rid); }
