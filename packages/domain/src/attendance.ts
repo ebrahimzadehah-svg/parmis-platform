@@ -69,7 +69,9 @@ export function attendanceDay(date: string, cal: WorkCalendar | null, facts: rea
   const conflict: DayConflict | null = conflicts[0] ?? null;
   let status: DayStatus;
   if (present.length && !(absent && !reported && !clocked)) status = 'present';
-  else if (absent) status = absent.kind;
+  /* F-071: an absence on a day that is not worked (a rotation's rest day, a weekly rest) is a day off, never an absence;
+     sick leave stays sick leave (social security pays it) */
+  else if (absent) status = absent.kind === 'absent' && !workday ? 'off' : absent.kind;
   else if (onLeave) status = 'leave';
   else if (onMission) status = 'mission';
   else status = workday ? 'unrecorded' : 'off';

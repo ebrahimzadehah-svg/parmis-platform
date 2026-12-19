@@ -5,7 +5,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { allocateMonth, isWorkday, monthDates, validShift, type ShiftAssignment } from '@pax/domain';
+import { allocateMonth, isWorkday, monthDates, payPeriodOf, rotationOn, validRotation, validShift, type Rotation, type ShiftAssignment } from '@pax/domain';
+import { lockedPeriods } from './periods';
+const addDayIso = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -102,6 +104,32 @@ export class ShiftService {
       await trx.deleteFrom('hr_assignments').where('person_ref', '=', input.ref).where('from_date', '=', input.from).execute();
       await trx.insertInto('hr_assignments').values({ id: toBin(uuidv7()), person_ref: input.ref, from_date: input.from, shift_id: input.shiftId ? toBin(input.shiftId) : null, project_id: input.projectId ? toBin(input.projectId) : null, cost_center: input.costCenter, created_by: toBin(me), updated_by: toBin(me) }).execute();
       await this.audit.record(trx, ctx, { action: 'hr.assignment.set', objectModule: 'hr', objectType: 'assignment', objectId: uuidv7(), changes: input });
+    });
+  }
+
+  /* F-071: the rotations (کار اقماری) of everyone, the one in force on a day first */
+  async rotations(ctx: RequestContext, on: string): Promise<{ people: { ref: string; name: string; current: Rotation | null; history: Rotation[] }[] }> {
+    await this.authz.assert(ctx, 'hr.attendance.manage', COMPANY);
+    const db = this.db(ctx);
+    const people = await this.attendance.activeOf(ctx);
+    const all = await this.attendance.rotationsOf(db, people.map((p) => p.ref));
+    return { people: people.map((p) => { const h = (all.get(p.ref) ?? []).sort((a, b) => b.from.localeCompare(a.from)); return { ref: p.ref, name: p.name, current: rotationOn(h, on), history: h }; }) };
+  }
+
+  /* F-071: a rotation from a day (work and rest days), or none from a day (workDays 0); the one before ends the day before.
+     Never from a day of a locked month: the month's certified days would change */
+  async setRotation(ctx: RequestContext, b: { ref: string; from: string; workDays: number; restDays: number }): Promise<void> {
+    await this.authz.assert(ctx, 'hr.attendance.manage', COMPANY);
+    const db = this.db(ctx); const me = this.me(ctx);
+    if (!(await this.attendance.activeOf(ctx)).some((p) => p.ref === b.ref)) throw new ProblemException(400, 'validation', 'Only active employees', {}, [{ path: 'ref', message: b.ref }]);
+    if (b.workDays !== 0 && !validRotation(b)) throw new ProblemException(400, 'validation', 'Work and rest days of at least one each, ninety days at most', {}, [{ path: 'workDays', message: 'rotation' }]);
+    const locks = await lockedPeriods(db);
+    if (locks.some((k) => { const p = payPeriodOf(k); return !!p && p.to >= b.from; })) throw new ProblemException(409, 'month-locked', 'A month from this day on is locked');
+    await db.transaction().execute(async (trx) => {
+      await trx.updateTable('hr_rotations').set({ valid_to: addDayIso(b.from, -1), updated_by: toBin(me) }).where('person_ref', '=', b.ref).where('valid_from', '<', b.from).where((eb) => eb.or([eb('valid_to', 'is', null), eb('valid_to', '>=', b.from)])).execute();
+      await trx.deleteFrom('hr_rotations').where('person_ref', '=', b.ref).where('valid_from', '>=', b.from).execute();
+      if (b.workDays > 0) await trx.insertInto('hr_rotations').values({ id: toBin(uuidv7()), person_ref: b.ref, valid_from: b.from, valid_to: null, work_days: b.workDays, rest_days: b.restDays, created_by: toBin(me), updated_by: toBin(me) }).execute();
+      await this.audit.record(trx, ctx, { action: 'hr.rotation.set', objectModule: 'hr', objectType: 'rotation', objectId: uuidv7(), changes: b });
     });
   }
 

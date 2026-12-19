@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { Clock3, PieChart, Plus, UserCog } from 'lucide-react';
+import { Clock3, PieChart, Plus, Repeat, UserCog } from 'lucide-react';
 import { Badge, Button, Panel, cn } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { useT } from '@/lib/i18n';
 import { PeriodPicker } from '@/lib/period';
-import { FormDialog, TextField, useToast } from '@/lib/ui';
+import { FormDialog, SelectField, TextField, useToast } from '@/lib/ui';
 import { Loaded } from '../common';
 
 interface Shift { id: string; code: string; name: string; start: string; end: string; breakMinutes: number; active: boolean; version: number }
@@ -65,6 +65,7 @@ export function ShiftsPanel() {
       </Panel>
       {editShift && <ShiftDialog s={editShift === 'new' ? null : editShift} onClose={() => setEditShift(null)} />}
       {editAsg && shifts.data && people.data && <AssignDialog p={editAsg} shifts={shifts.data.items.filter((s) => s.active)} projects={people.data.projects} onClose={() => setEditAsg(null)} />}
+      <RotationPanel on={on} />
     </div>
   );
 }
@@ -140,6 +141,45 @@ export function AllocationPanel({ month, onMonth }: { month: string; onMonth: (m
           })}</tbody>
         </table>
       )}</Loaded>
+    </Panel>
+  );
+}
+
+/* F-071: rotation work (کار اقماری): each person's cycle of work and rest days from a day; their own cycle replaces the
+   company calendar, so the cycle's rest days are paid days off and an absence counts only on a work day */
+interface Rot { from: string; to: string | null; workDays: number; restDays: number }
+function RotationPanel({ on }: { on: string }) {
+  const { t, fmt } = useT();
+  const R = t.attendance.rotation;
+  const r = useResource((signal) => api<{ people: { ref: string; name: string; current: Rot | null; history: Rot[] }[] }>('GET', `/hr/rotations?on=${on}`, { signal }), [on], ['attendance']);
+  const [edit, setEdit] = useState<{ ref: string; name: string } | null>(null);
+  const [f, setF] = useState({ from: on, preset: '22/8', work: '22', rest: '8' });
+  return (
+    <Panel title={R.title} icon={<Repeat className="size-4" />} kind="time" flush>
+      <p className="border-b border-line bg-info-soft px-4 py-1.5 text-xs text-info">{R.hint}</p>
+      <Loaded r={r}>{(d) => (
+        <table className="w-full text-sm" data-rotations>
+          <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>{t.attendance.person}</th><th>{R.cycle}</th><th>{R.from}</th><th /></tr></thead>
+          <tbody className="divide-y divide-line">{(d?.people ?? []).map((p) => (
+            <tr key={p.ref} data-rotation-row={p.name}>
+              <td className="px-3 py-2">{p.name}</td>
+              <td className="num px-3 py-2" data-cycle={p.current ? `${p.current.workDays}/${p.current.restDays}` : ''}>{p.current ? `${fmt.num(p.current.workDays)}/${fmt.num(p.current.restDays)}` : R.none}</td>
+              <td className="px-3 py-2">{p.current ? fmt.date(p.current.from) : ''}</td>
+              <td className="px-3 py-2 text-end"><Button size="sm" variant="ghost" onClick={() => { setF({ from: on, preset: '22/8', work: '22', rest: '8' }); setEdit({ ref: p.ref, name: p.name }); }} data-set-rotation={p.name}>{R.set}</Button></td>
+            </tr>))}</tbody>
+        </table>
+      )}</Loaded>
+      <FormDialog open={!!edit} onOpenChange={(o) => { if (!o) setEdit(null); }} title={`${R.title}: ${edit?.name ?? ''}`} description={R.dialogHint} submitLabel={t.common.save}
+        canSubmit={/^\d{4}-\d{2}-\d{2}$/.test(f.from) && (f.preset === 'none' || (Number(f.work) >= 1 && Number(f.rest) >= 1))}
+        onSubmit={async () => { await api('PUT', '/hr/rotations', { body: { ref: edit!.ref, from: f.from, workDays: f.preset === 'none' ? 0 : Number(f.work), restDays: f.preset === 'none' ? 0 : Number(f.rest) } }); invalidate('attendance'); }}>
+        <TextField label={R.from} value={f.from} onChange={(v) => setF({ ...f, from: v })} type="date" required />
+        <SelectField label={R.cycle} value={f.preset} onChange={(v) => { const [w, x] = v.split('/'); setF({ ...f, preset: v, ...(v.includes('/') ? { work: w!, rest: x! } : {}) }); }}
+          options={[{ value: '22/8', label: '22/8' }, { value: '26/4', label: '26/4' }, { value: '14/14', label: '14/14' }, { value: '28/14', label: '28/14' }, { value: 'custom', label: R.custom }, { value: 'none', label: R.none }]} />
+        {f.preset === 'custom' && <div className="grid grid-cols-2 gap-3">
+          <TextField label={R.work} value={f.work} onChange={(v) => setF({ ...f, work: v })} inputMode="numeric" dir="ltr" />
+          <TextField label={R.rest} value={f.rest} onChange={(v) => setF({ ...f, rest: v })} inputMode="numeric" dir="ltr" />
+        </div>}
+      </FormDialog>
     </Panel>
   );
 }

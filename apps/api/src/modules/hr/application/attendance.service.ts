@@ -6,7 +6,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { assignmentOn, attendanceDay, dayBeyond, employedOn, monthDates, normalHours, NOT_EMPLOYED, type AttendanceFact, type DayResolution, type DayView, type ShiftAssignment } from '@pax/domain';
+import { assignmentOn, attendanceDay, dayBeyond, employedOn, monthDates, normalHours, NOT_EMPLOYED, rotationCalendar, rotationOn, rotationWorks, type Rotation, type AttendanceFact, type DayResolution, type DayView, type ShiftAssignment } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { isLockedOn, lockedOn, lockedPeriods } from './periods';
@@ -107,7 +107,9 @@ export class AttendanceService {
     await this.authz.assert(ctx, 'hr.attendance.manage', COMPANY);
     const db = this.db(ctx);
     /* DEF-223 (HR-3): everyone employed that day, an employee whose end is recorded later included, up to their end */
-    const people = await this.employees.employedPeople(ctx, db, date, date);
+    const rots = await this.rotationsOf(db, (await this.employees.employedPeople(ctx, db, date, date)).map((p) => p.ref));
+    /* F-071: a person whose rotation rests that day is not in the day's entry (nobody marks them present by default) */
+    const people = (await this.employees.employedPeople(ctx, db, date, date)).filter((p) => { const r = rotationOn(rots.get(p.ref) ?? [], date); return !r || rotationWorks(r, date); });
     const facts = await db.selectFrom('hr_attendance_facts').selectAll().where('on_date', '=', date).execute();
     return {
       date,
@@ -158,6 +160,18 @@ export class AttendanceService {
     };
   }
 
+  /* F-071: the rotations of these people (their own cycle replaces the company calendar on the days it covers) */
+  async rotationsOf(db: Kysely<any>, refs: string[]): Promise<Map<string, Rotation[]>> {
+    const out = new Map<string, Rotation[]>();
+    if (!refs.length) return out;
+    const rows = await db.selectFrom('hr_rotations').select(['person_ref', 'valid_from', 'valid_to', 'work_days', 'rest_days']).where('person_ref', 'in', refs).execute() as Row[];
+    for (const r of rows) out.set(String(r.person_ref), [...(out.get(String(r.person_ref)) ?? []), { from: day(r.valid_from), to: r.valid_to ? day(r.valid_to) : null, workDays: Number(r.work_days), restDays: Number(r.rest_days) }]);
+    return out;
+  }
+  private personCal<C extends Parameters<typeof rotationCalendar>[0]>(cal: C | null, rot: readonly Rotation[] | undefined, dates: readonly string[]): C | null {
+    return cal && rot?.length ? rotationCalendar(cal, rot, dates) : cal;
+  }
+
   /* F-073 (HR-2): the shift assignments of these people (ADR-063), to know each day's normal hours and night hours */
   private async shiftPlans(db: Kysely<any>, refs: string[]): Promise<Map<string, ShiftAssignment[]>> {
     const out = new Map<string, ShiftAssignment[]>();
@@ -195,7 +209,8 @@ export class AttendanceService {
     const cal = await this.calendars.company(db);
     const i = await this.inputs(db, [ref], from, to);
     const plan = (await this.shiftPlans(db, [ref])).get(ref);
-    return dates.map((d) => (employedOn(d, p.hireDate, p.endDate) ? this.beyond(attendanceDay(d, cal, i.factsOf(ref, d), i.onLeave(ref, d), i.onMission(ref, d), i.resolution(ref, d)), d, cal as never, plan) : NOT_EMPLOYED));
+    const pcal = this.personCal(cal as never, (await this.rotationsOf(db, [ref])).get(ref), dates) as unknown as typeof cal;
+    return dates.map((d) => (employedOn(d, p.hireDate, p.endDate) ? this.beyond(attendanceDay(d, pcal, i.factsOf(ref, d), i.onLeave(ref, d), i.onMission(ref, d), i.resolution(ref, d)), d, pcal as never, plan) : NOT_EMPLOYED));
   }
 
   /* a month of days: mine, my team's, or everyone's (hr.attendance.view) */
@@ -215,13 +230,15 @@ export class AttendanceService {
     const refs = people.map((p) => p.ref);
     const i = await this.inputs(db, refs, from, to);
     const plans = await this.shiftPlans(db, refs);
+    const rots = await this.rotationsOf(db, refs);
     return {
       month, dates, canAll, hasTeam,
       people: people.map((p) => {
         const days: Record<string, DayView> = {};
         let conflicts = 0;
+        const pcal = this.personCal(cal as never, rots.get(p.ref), dates) as unknown as typeof cal;
         for (const d of dates) {
-          const v = employedOn(d, p.hireDate, p.endDate) ? this.beyond(attendanceDay(d, cal, i.factsOf(p.ref, d), i.onLeave(p.ref, d), i.onMission(p.ref, d), i.resolution(p.ref, d)), d, cal as never, plans.get(p.ref)) : NOT_EMPLOYED;
+          const v = employedOn(d, p.hireDate, p.endDate) ? this.beyond(attendanceDay(d, pcal, i.factsOf(p.ref, d), i.onLeave(p.ref, d), i.onMission(p.ref, d), i.resolution(p.ref, d)), d, pcal as never, plans.get(p.ref)) : NOT_EMPLOYED;
           if (v.conflict) conflicts++;
           days[d] = v;
         }

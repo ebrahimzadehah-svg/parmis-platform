@@ -203,3 +203,18 @@ test('F-077: an advance part and a loan instalment are deducted with their why; 
   await page.getByTestId('payroll-recalculate').click();
   await expect(page.locator('[data-slip-row="کارگر نمونه الف"] [data-slip-net]')).toHaveText('223,878,715');
 });
+
+test('F-071: a rotation 22/8 is set from a day; one reaching into a locked month is refused', async ({ page }) => {
+  await role(page, 'officer');
+  await page.goto('/?lang=en#/attendance?view=shifts');
+  const row = page.locator('[data-rotation-row="کارگر نمونه الف"]');
+  await expect(row.locator('[data-cycle=""]')).toBeVisible();
+  await row.locator('[data-set-rotation]').click();
+  await page.getByRole('dialog').getByLabel('From').fill('2026-12-01');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('dialog')).toContainText('locked');
+  await page.getByRole('dialog').getByLabel('From').fill('2026-12-22');
+  await page.getByRole('dialog').getByLabel('Cycle (work/rest)').selectOption('26/4');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect(row.locator('[data-cycle="26/4"]')).toBeVisible();
+});

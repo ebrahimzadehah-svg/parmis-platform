@@ -30,6 +30,12 @@ export class ShiftController {
   @Put('assignments') @Authenticated() @HttpCode(204)
   async assign(@Ctx() ctx: RequestContext, @Body(new ZodPipe(assignBody)) b: z.infer<typeof assignBody>) { await this.shifts.assign(ctx, b); }
 
+  /* F-071: rotation work (22/8, 26/4…) */
+  @Get('rotations') @Authenticated()
+  rotations(@Ctx() ctx: RequestContext, @Query(new ZodPipe(z.strictObject({ on: date }))) q: { on: string }) { return this.shifts.rotations(ctx, q.on); }
+  @Put('rotations') @Authenticated() @HttpCode(204)
+  async setRotation(@Ctx() ctx: RequestContext, @Body(new ZodPipe(z.strictObject({ ref, from: date, workDays: z.number().int().min(0).max(89), restDays: z.number().int().min(0).max(89) }))) b: { ref: string; from: string; workDays: number; restDays: number }) { await this.shifts.setRotation(ctx, b); }
+
   @Get('allocation') @Authenticated()
   allocation(@Ctx() ctx: RequestContext, @Query(new ZodPipe(z.strictObject({ month: z.string().regex(/^(P\d{4}|\d{4})-\d{2}$/) }))) q: { month: string }) { return this.shifts.allocation(ctx, q.month); }
 }

@@ -7757,6 +7757,21 @@ async function payrollSelftest(database: Database, mig: Kysely<any>, emails: str
     record('payroll (P-10, scenario F): the settlement gives severance 30 days × last base wage × years and the unused leave; the bonus is not paid twice; prepared by one, approved by another, posted',
       pv.result.lines.some((l) => l.code === 'severance' && Number(l.amount) === Math.round(5541850 * 30 * years)) && pv.result.lines.some((l) => l.code === 'leave-buyout' && l.amount === String(5541850 * 5)) && !pv.result.lines.some((l) => l.code === 'eidi')
         && selfAppr === 'permission-denied' && okAppr === 'ok' && stPost === 'ok', JSON.stringify({ lines: pv.result.lines.map((l) => [l.code, l.amount]), years, selfAppr, okAppr, stPost }));
+    /* F-071: rotation 22/8 from 1 Dey (2026-12-22): Dey's days 23-30 of the cycle are off, never unrecorded; the person is
+       not in the daily entry on a rest day; a rotation reaching back into the locked Mehr is refused */
+    const { ShiftService } = await import('./modules/hr/public-api');
+    const shiftsSvc = app.get(ShiftService);
+    const w3 = await staff.create(ctxOf(hrA), { fullName: 'Selftest Rotation Worker', staffCode: `PR-${stamp}`, hireDate: '2026-01-01' });
+    const back = await slug(shiftsSvc.setRotation(ctxOf(hrA), { ref: `emp:${w3.id}`, from: '2026-10-01', workDays: 22, restDays: 8 }));
+    await shiftsSvc.setRotation(ctxOf(hrA), { ref: `emp:${w3.id}`, from: '2026-12-22', workDays: 22, restDays: 8 });
+    const dey = await att.month(ctxOf(hrA), 'P1405-10', 'all');
+    const w3days = dey.people.find((x) => x.ref === `emp:${w3.id}`)!.days;
+    const restDay = '2027-01-13'; /* day 23 of the cycle */
+    const entry = await att.sheet(ctxOf(hrA), restDay);
+    const entryWork = await att.sheet(ctxOf(hrA), '2027-01-01'); /* a Friday inside the work days */
+    record('payroll (F-071): rotation 22/8: the cycle\'s rest days are off (not unrecorded); a Friday of the work days is a work day; the person is not in the daily entry on a rest day; a rotation back into a locked month is refused',
+      back === 'month-locked' && w3days[restDay]?.status === 'off' && w3days['2027-01-01']?.status === 'unrecorded' && !entry.items.some((x) => x.ref === `emp:${w3.id}`) && entryWork.items.some((x) => x.ref === `emp:${w3.id}`),
+      JSON.stringify({ back, rest: w3days[restDay]?.status, fri: w3days['2027-01-01']?.status }));
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

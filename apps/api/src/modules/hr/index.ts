@@ -18,6 +18,7 @@ import { PaySettlementService } from './application/pay-settlement.service';
 import { PayrollController } from './http/payroll.controller';
 import { hrPayroll } from './migrations/0196_hr_payroll';
 import { hrPaySettings } from './migrations/0207_hr_pay_settings';
+import { hrRotations } from './migrations/0208_hr_rotations';
 import { hrAttendance } from './migrations/0073_hr_attendance';
 import { hrMonths } from './migrations/0074_hr_months';
 import { hrClock } from './migrations/0075_hr_clock';
@@ -27,7 +28,7 @@ import { hrShifts } from './migrations/0078_hr_shifts';
 
 export const hrModule: PaxModule = {
   manifest, controllers: [AttendanceController, MonthController, ClockController, ExceptionController, ShiftController, PayrollController], providers: [AttendanceService, MonthService, ClockService, ExceptionService, ShiftService, PayCommon, PayDecreeService, PayRunService, PaySettlementService],
-  migrations: { '0073_hr_attendance': hrAttendance, '0074_hr_months': hrMonths, '0075_hr_clock': hrClock, '0076_hr_exceptions': hrExceptions, '0077_hr_payroll_close': hrPayrollClose, '0078_hr_shifts': hrShifts, '0196_hr_payroll': hrPayroll, '0207_hr_pay_settings': hrPaySettings },
+  migrations: { '0073_hr_attendance': hrAttendance, '0074_hr_months': hrMonths, '0075_hr_clock': hrClock, '0076_hr_exceptions': hrExceptions, '0077_hr_payroll_close': hrPayrollClose, '0078_hr_shifts': hrShifts, '0196_hr_payroll': hrPayroll, '0207_hr_pay_settings': hrPaySettings, '0208_hr_rotations': hrRotations },
   eventHandlers: {
     /* ADR-058, ADR-091 and internal audit SD2-05: every site event that can change what a report gives runs one state-based
        sync (idempotent, order-independent; a locked month gets day notes instead of a change) */

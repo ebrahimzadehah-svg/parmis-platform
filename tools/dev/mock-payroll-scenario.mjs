@@ -31,7 +31,7 @@ function fresh() {
     ],
     /* the HR month certified for payroll: Azar 1405, 30 days */
     sheets: { 'e-a': { worked: 25, hours: 200, restDayHours: 0, absent: 0, sick: 0, leave: 0, mission: 0, off: 5, unrecorded: 0, conflicts: 0 }, 'e-j': { worked: 12, hours: 96, restDayHours: 0, absent: 0, sick: 0, leave: 0, mission: 0, off: 3, unrecorded: 0, conflicts: 0, notEmployed: 15 }, 'e-t': { worked: 25, hours: 200, restDayHours: 0, absent: 0, sick: 0, leave: 0, mission: 0, off: 5, unrecorded: 0, conflicts: 0 } },
-    locks: [M], runs: [], slips: [], checks: [], inputs: [], settlements: [], access: [],
+    rotations: {}, locks: [M], runs: [], slips: [], checks: [], inputs: [], settlements: [], access: [],
   };
 }
 fresh();
@@ -176,6 +176,9 @@ export function payrollRoutes() {
     /* F-077: what the server gathers from loans and approved forms, given directly to the mock */
     ['POST', /^\/__e2e\/pay\/extras$/, (_u, raw) => { S.extras = body(raw).items ?? []; return [204, null]; }],
     ['POST', /^\/hr\/payroll\/settings$/, (_u, raw) => { S.settings = { penaltyDeduct: !!body(raw).penaltyDeduct }; return [204, null]; }],
+    /* F-071: rotations (the attendance side is checked by the server selftest) */
+    ['GET', /^\/hr\/rotations\?/, () => [200, { people: S.employees.filter((e) => e.status === 'active').map((e) => ({ ref: e.ref, name: e.name, current: S.rotations[e.ref] ?? null, history: S.rotations[e.ref] ? [S.rotations[e.ref]] : [] })) }]],
+    ['PUT', /^\/hr\/rotations$/, (_u, raw) => { const b = body(raw); if (S.locks.some((k) => dom.payPeriodOf(k).to >= b.from)) return problem(409, 'month-locked', 'A month from this day on is locked'); S.rotations[b.ref] = b.workDays ? { from: b.from, to: null, workDays: b.workDays, restDays: b.restDays } : null; return [204, null]; }],
     ['GET', /^\/hr\/months\/calendar$/, () => [200, { calendar: 'persian', current: M }]],
     ['GET', /^\/hr\/payroll\/entities$/, () => [200, { items: S.role === 'employee' ? [] : [{ id: LE, name: 'شرکت نمونه ایران', country: 'IR', can: can() }], rules: { versionNo: 1, validity: 'source-read' }, hasOther: false }]],
     ['GET', /^\/hr\/payroll\/rules$/, () => [200, { key: 'legal.ir-payroll', versionNo: 1, validity: 'source-read', hash: 'a'.repeat(64), rules: PACK.rules, elements: elements(), overrides: S.overrides, canRules: can().rules, settings: S.settings }]],
