@@ -14,10 +14,11 @@ import { QrCode } from '@/lib/qr';
 import { TextField, useToast, errorText } from '@/lib/ui';
 import { Shell } from '@/shell/shell';
 import { Loaded } from '../common';
-import { QualityBadge, UnitTrace, type TraceDetail, type TraceFields } from './trace';
+import { CutCard, QualityBadge, UnitTrace, type CutInfo, type TraceDetail, type TraceFields } from './trace';
+import { useState } from 'react';
 
 export interface UnitRow { id: string; itemId: string; warehouseId: string; serial: string; nominal: number; left: number; reserved: number; free: number; marksStart: number | null; countsDown: boolean; maker: string | null; batch: string | null; status: string; quality?: TraceFields['quality']; heat?: TraceFields['heat']; heatId?: string | null }
-interface UnitDetail extends Omit<TraceDetail, 'unit' | 'item' | 'can'> { unit: UnitRow & TraceFields; item: { id: string; code: string; name: string; unit: string; heatTraced?: boolean }; warehouse: { id: string; code: string; name: string }; reservations: { id: string; qty: number; owner: { module: string; type: string; id: string; ref: string | null }; note: string | null }[]; moves: { qty: number; left: number; on: string; kind: string; number: string | null; documentId: string | null }[]; can: { reserve: boolean; cut: boolean; quality: boolean } }
+interface UnitDetail extends Omit<TraceDetail, 'unit' | 'item' | 'can'> { unit: UnitRow & TraceFields; item: { id: string; code: string; name: string; unit: string; heatTraced?: boolean }; warehouse: { id: string; code: string; name: string }; reservations: { id: string; qty: number; owner: { module: string; type: string; id: string; ref: string | null }; note: string | null }[]; moves: { qty: number; left: number; on: string; kind: string; number: string | null; documentId: string | null }[]; can: { reserve: boolean; cut: boolean; quality: boolean }; cut?: CutInfo | null }
 export interface NewUnit { serial: string; qty: string; marksStart: string; maker?: string; heat?: string }
 export interface TakeUnit { unitId: string; qty: string }
 
@@ -58,6 +59,9 @@ export function InventoryUnitPage({ id }: { id: string }) {
   const toast = useToast();
   const r = useResource((signal) => api<UnitDetail>('GET', `/inventory/units/${id}`, { signal }), [id], ['inventory']);
   const url = `${window.location.origin}${window.location.pathname}#/inventory/u/${id}`;
+  /* AUD-RD #20: one printed document at a time: the unit's label or, for a cut piece, its cut card */
+  const [printing, setPrinting] = useState<'label' | 'card'>('label');
+  const print = (m: 'label' | 'card') => { setPrinting(m); window.setTimeout(() => window.print(), 50); };
   return (
     <Shell crumbs={[{ label: I.title, path: '/inventory' }, { label: r.data ? `${r.data.warehouse.code} · ${r.data.warehouse.name}` : '…', path: r.data ? `/inventory/w/${r.data.warehouse.id}` : undefined }, { label: r.data?.unit.serial ?? '…' }]}>
       <section className="mx-auto w-full max-w-5xl px-4 pb-10">
@@ -65,7 +69,10 @@ export function InventoryUnitPage({ id }: { id: string }) {
           <CaseHero reference={<bdi dir="ltr">{d.unit.serial}</bdi>} kicker={`${d.item.code} · ${d.item.name}`} title={fill(I.unitTitle, { s: d.unit.serial })}
             chips={<><Badge tone={d.unit.status === 'active' ? 'success' : 'neutral'}>{(I.unitStates as Record<string, string>)[d.unit.status] ?? (I.tr.physical as Record<string, string>)[d.unit.status] ?? d.unit.status}</Badge>{(d.item.heatTraced || d.unit.heatId) && <QualityBadge q={d.unit.quality} />}</>}
             facts={<><HeroFact label={I.left}><span data-unit-left={d.unit.left}>{fmt.qty(d.unit.left)} {d.item.unit}</span></HeroFact><HeroFact label={I.reserved}>{fmt.qty(d.unit.reserved)}</HeroFact><HeroFact label={I.free}>{fmt.qty(d.unit.free)}</HeroFact><HeroFact label={I.nominal}>{fmt.qty(d.unit.nominal)}</HeroFact></>}
-            actions={<Button size="sm" variant="ghost" onClick={() => window.print()} data-print-label><Printer className="size-3.5" />{I.printLabel}</Button>} />
+            actions={<div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="ghost" onClick={() => print('label')} data-print-label><Printer className="size-3.5" />{I.printLabel}</Button>
+              {d.cut && <Button size="sm" variant="ghost" onClick={() => print('card')} data-print-cut-card><Printer className="size-3.5" />{I.tr.printCutCard}</Button>}
+            </div>} />
           <p className="mt-2 text-xs text-fg-2">{I.leftFromMoves}{d.unit.marksStart !== null ? ` · ${fill(I.marksStartIs, { m: fmt.qty(d.unit.marksStart), d: d.unit.countsDown ? I.countsDown : I.countsUp })}` : ''}</p>
           <div className="mt-4 grid gap-4 lg:grid-cols-2">
             <Panel flush title={I.unitMoves}>
@@ -85,9 +92,10 @@ export function InventoryUnitPage({ id }: { id: string }) {
             </Panel>
           </div>
           <UnitTrace d={d as unknown as TraceDetail} />
-          <PrintDocument title={I.labelTitle} subtitle={`${d.item.code} · ${d.item.name}`} reference={d.unit.serial} meta={[{ label: I.serial, value: d.unit.serial, ltr: true }, { label: I.nominal, value: `${fmt.qty(d.unit.nominal)} ${d.item.unit}` }, { label: I.maker, value: d.unit.maker }, { label: I.batch, value: d.unit.batch, ltr: true }, ...(d.unit.heat ? [{ label: I.tr.heat, value: d.unit.heat.heatNo, ltr: true }] : [])]}>
+          {printing === 'card' && d.cut && <CutCard d={d as unknown as TraceDetail} cut={d.cut} item={d.item} warehouse={`${d.warehouse.code} · ${d.warehouse.name}`} />}
+          {printing === 'label' && <PrintDocument title={I.labelTitle} subtitle={`${d.item.code} · ${d.item.name}`} reference={d.unit.serial} meta={[{ label: I.serial, value: d.unit.serial, ltr: true }, { label: I.nominal, value: `${fmt.qty(d.unit.nominal)} ${d.item.unit}` }, { label: I.maker, value: d.unit.maker }, { label: I.batch, value: d.unit.batch, ltr: true }, ...(d.unit.heat ? [{ label: I.tr.heat, value: d.unit.heat.heatNo, ltr: true }] : [])]}>
             <div className="flex items-center gap-6" data-label><QrCode value={url} size={160} label={I.scanUnit} /><div className="text-[22px] font-bold" dir="ltr">{d.unit.serial}</div></div>
-          </PrintDocument>
+          </PrintDocument>}
         </>)}</Loaded>
       </section>
     </Shell>

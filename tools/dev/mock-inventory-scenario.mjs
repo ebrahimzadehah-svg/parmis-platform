@@ -89,7 +89,7 @@ export function inventoryRoutes() {
       return [200, { unit: { ...unit, ...traceView(x), reserved, free: x.left - reserved }, item: it, warehouse: { id: w.id, code: w.code, name: w.name, legalEntityId: w.legalEntityId }, reservations: rs.map((r) => ({ id: r.id, qty: r.qty, owner: r.owner, note: null })), moves,
         parent: parent ? { id: parent.id, serial: parent.serial } : null, children: S.units.filter((y) => y.parentId === x.id).map((y) => ({ id: y.id, serial: y.serial, nominal: y.nominal, left: y.left, status: y.status, quality: y.quality, markVerified: y.markVerified ?? null })),
         quality: qhist ?? [], certificates: S.certs.filter((c) => c.heats.some((h) => h.key === x.heatKey)).map((c) => ({ id: c.id, issuer: c.issuer, number: c.number, revision: c.revision, type: c.type, state: c.state, revokedReason: c.revokedReason ?? null })),
-        can: { reserve: true, cut: S.role !== 'qc', quality: S.role === 'qc' } }]; }],
+        cut: x.cut ?? null, can: { reserve: true, cut: S.role !== 'qc', quality: S.role === 'qc' } }]; }],
     /* AUD-RD #20: a cut keeps every mm (the real ledger); the kerf and scrap become a loss piece and a drafted scrap document */
     ['POST', /^\/inventory\/units\/[^/]+\/cut$/, (u, raw) => { const x = S.units.find((y) => y.id === u.split('/')[3]); const b = body(raw); if (S.role === 'qc') return problem(403, 'permission-denied', 'Needs inventory.stock.issue');
       const k = JSON.stringify([x.id, b]); if (S.cuts.has(k)) return [201, { cutId: S.cuts.get(k), replay: true, children: [], scrapDocumentId: null }];
@@ -103,6 +103,7 @@ export function inventoryRoutes() {
       let scrapDocumentId = null; const loss = b.kerfMm + b.scrapMm;
       if (loss > 0) { const l = make(`${x.serial}/L-${cutId.slice(-4)}`, loss, 'rejected', null); const d = { id: nid('d'), legalEntityId: LE, warehouseId: x.warehouseId, toWarehouseId: null, kind: 'scrap', number: null, docDate: b.cutOn, projectId: null, partyName: null, reason: `Cut ${x.serial}`, state: 'draft', version: 1, orderId: null, voucherId: null, reversesId: null, reversedById: null };
         S.docs.push(d); S.lines.push({ id: nid('l'), documentId: d.id, itemId: x.itemId, qty: l.left, units: { out: [{ unitId: l.id, qty: l.left }] }, orderLineId: null, unitCost: null, value: null, note: null, sourceLineId: null, returnedQty: 0 }); scrapDocumentId = d.id; }
+      x.cut = { parentMm: mm, kerfMm: b.kerfMm, scrapMm: b.scrapMm, cutOn: b.cutOn, note: null, remnantId: b.remnant ? `u-${b.remnant.serial.toLowerCase()}` : null };
       S.cuts.set(k, cutId); return [201, { cutId, replay: false, children: kids.map((c) => ({ id: c.id, serial: c.serial })), scrapDocumentId }]; }],
     ['POST', /^\/inventory\/units\/[^/]+\/quality$/, (u, raw) => { const x = S.units.find((y) => y.id === u.split('/')[3]); const b = body(raw); if (S.role !== 'qc') return problem(403, 'permission-denied', 'Needs quality.record.manage');
       if (!dom.qualityMove(x.quality, b.to)) return problem(409, 'quality-move', 'Not possible'); if (b.to !== 'released' && (b.reason ?? '').trim().length < 3) return problem(409, 'note-required', 'Reason');
@@ -116,6 +117,7 @@ export function inventoryRoutes() {
       if (c && c.state !== 'active') return problem(409, 'certificate-revoked', 'Revoked');
       if (!c) { c = { id: nid('c'), issuer: b.issuer, number: b.number, revision: b.revision || '0', type: b.type ?? null, issuedOn: b.issuedOn ?? null, sha256: null, state: 'active', revokedReason: null, heats: [] }; S.certs.push(c); created = true; }
       let linked = 0; for (const h of b.heats) { const k2 = dom.heatKey(h.maker, h.heatNo); if (!k2.key || c.heats.some((y) => y.key === k2.key)) continue; c.heats.push({ key: k2.key, maker: k2.maker, heatNo: k2.heat, grade: h.grade ?? null }); linked++; }
+      if (b.fileId) c.files = [{ id: b.fileId, name: 'رسید.pdf', size: 1024 }];
       return [201, { id: c.id, created, linked }]; }],
     ['GET', /^\/inventory\/certificates\/[^/]+\/impact$/, (u) => { const c = S.certs.find((y) => y.id === u.split('/')[3]); return [200, impactOf(c)]; }],
     ['POST', /^\/inventory\/certificates\/[^/]+\/revoke$/, (u, raw) => { const c = S.certs.find((y) => y.id === u.split('/')[3]); const b = body(raw); if (S.role !== 'qc') return problem(403, 'permission-denied', 'Needs quality.record.manage');

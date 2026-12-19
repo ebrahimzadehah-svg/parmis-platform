@@ -11,7 +11,7 @@ export const manifest = defineManifest({
   kind: 'business',
   tablePrefix: 'inv_',
   entitlement: 'inventory',
-  dependsOn: { required: ['company-core', 'identity', 'audit', 'numbering', 'platform'], optional: ['finance', 'project-controls', 'procurement'] },
+  dependsOn: { required: ['company-core', 'identity', 'audit', 'numbering', 'platform', 'documents'], optional: ['finance', 'project-controls', 'procurement'] },
   permissions: [
     /* see the warehouses, the stock and the stock card of a place */
     'inventory.stock.view',

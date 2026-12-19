@@ -38,8 +38,11 @@ test('AUD-RD #20: pipe received pending with its heat, certificate, QC release, 
   await dlg.getByLabel('Issuer').fill('Acme Steel');
   await dlg.getByLabel('Number', { exact: true }).fill('MTC-77');
   await dlg.locator('[data-cert-heats]').fill(' acme  steel; h-1; P265GH');
+  await dlg.locator('[data-cert-file-input]').setInputFiles({ name: 'MTC-77.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 synthetic') });
+  await expect(dlg.locator('[data-cert-file-name]')).not.toHaveAttribute('data-cert-file-name', '');
   await dlg.getByRole('button', { name: 'Save' }).click();
   await expect(page.locator('[data-certificate="MTC-77"]')).toContainText('H-1');
+  await expect(page.locator('[data-certificate="MTC-77"] [data-cert-file]')).toHaveAttribute('href', /\/inventory\/certificates\/.+\/files\//);
 
   /* the storekeeper/manager sees no release; QC releases */
   await page.goto('/?lang=en#/inventory/u/u-p-1');
@@ -75,6 +78,11 @@ test('AUD-RD #20: pipe received pending with its heat, certificate, QC release, 
   await expect(page.locator('[data-unit-children] [data-child]')).toHaveCount(4);
   await expect(page.locator('[data-child="P-1-A"] [data-quality]')).toHaveAttribute('data-quality', 'released');
   await expect(page.locator('[data-child="P-1-B"] [data-quality]')).toHaveAttribute('data-quality', 'hold');
+  /* the A4 cut card: the pieces and the millimetre ledger, printed with the boxes signed by hand */
+  await page.evaluate(() => { window.print = () => {}; });
+  await page.locator('[data-print-cut-card]').click();
+  await expect(page.locator('[data-cut-card-ledger]')).toHaveText('12,000 = 4,500 + 3,500 + 3,990 + 10 (Kerf (mm))');
+  await expect(page.locator('[data-cut-card-pieces] tbody tr')).toHaveCount(3);
 
   /* the piece with an unverified mark: release blocked until QC verifies it */
   await role('qc');

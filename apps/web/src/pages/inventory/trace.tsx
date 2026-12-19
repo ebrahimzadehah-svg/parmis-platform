@@ -6,7 +6,9 @@
 import { useMemo, useState } from 'react';
 import { Ban, CheckCircle2, FileBadge2, Scissors, ShieldAlert, ShieldCheck, ShieldX } from 'lucide-react';
 import { Badge, Button, EmptyState, Panel, type Tone } from '@pax/ui';
-import { api } from '@/lib/api';
+import { API_BASE, api } from '@/lib/api';
+import { ACCEPT, uploadFile } from '@/lib/files';
+import { PrintDocument, PrintSection, PrintSignatures } from '@/lib/print';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
 import { navigate } from '@/lib/router';
@@ -181,7 +183,7 @@ function CutDialog({ unitId, serial, leftMm, unit, traced, onClose }: { unitId: 
 }
 
 /* ---------------------------------------------------------------- the certificates of a legal entity */
-interface Cert { id: string; issuer: string; number: string; revision: string; type: string | null; issuedOn: string | null; sha256: string | null; state: string; revokedReason: string | null; heats: { id: string; maker: string | null; heatNo: string; grade: string | null }[] }
+interface Cert { id: string; issuer: string; number: string; revision: string; type: string | null; issuedOn: string | null; sha256: string | null; state: string; revokedReason: string | null; heats: { id: string; maker: string | null; heatNo: string; grade: string | null }[]; files?: { id: string; name: string; size: number }[] }
 interface Impact { certificate: { number: string; revision: string; state: string }; heats: { id: string; maker: string | null; heatNo: string; others: number }[]; units: { id: string; serial: string; item: string; status: string; quality: QualityState; left: number }[]; held?: string[] }
 
 export function CertificatesPanel({ legalEntityId }: { legalEntityId: string }) {
@@ -199,7 +201,8 @@ export function CertificatesPanel({ legalEntityId }: { legalEntityId: string }) 
           <thead className="text-2xs text-fg-2"><tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium"><th>{T.number}</th><th>{T.issuer}</th><th>{T.heats}</th><th>{T.state}</th><th /></tr></thead>
           <tbody>{r.data.items.map((c) => (
             <tr key={c.id} className="border-t border-line [&>td]:px-3 [&>td]:py-2" data-certificate={c.number}>
-              <td className="num whitespace-nowrap font-medium" dir="ltr">{c.number} <span className="text-2xs text-fg-2">rev {c.revision}</span></td>
+              <td className="num whitespace-nowrap font-medium" dir="ltr">{c.number} <span className="text-2xs text-fg-2">rev {c.revision}</span>
+                {(c.files ?? []).map((f) => <a key={f.id} className="block text-2xs font-normal text-accent hover:underline" href={`${API_BASE}/inventory/certificates/${c.id}/files/${f.id}`} data-cert-file={f.name}>{f.name}</a>)}</td>
               <td>{c.issuer}{c.type ? <span className="block text-2xs text-fg-2">{c.type}</span> : null}</td>
               <td className="text-xs">{c.heats.map((h) => <span key={h.id} className="me-2 inline-block"><bdi dir="ltr">{h.heatNo}</bdi>{h.maker ? <span className="text-fg-2"> · {h.maker}</span> : <span className="text-danger"> · ?</span>}</span>)}</td>
               <td><Badge tone={c.state === 'active' ? 'success' : 'danger'}>{(T.certStates as Record<string, string>)[c.state] ?? c.state}</Badge>{c.revokedReason ? <span className="block text-2xs text-fg-2">{c.revokedReason}</span> : null}</td>
@@ -219,12 +222,13 @@ function CertificateDialog({ legalEntityId, onClose }: { legalEntityId: string; 
   const T = t.inv.tr;
   const toast = useToast();
   const [issuer, setIssuer] = useState(''); const [number, setNumber] = useState(''); const [rev, setRev] = useState('0'); const [type, setType] = useState(''); const [issued, setIssued] = useState(''); const [text, setText] = useState('');
+  const [file, setFile] = useState<{ id: string; name: string } | null>(null); const [busy, setBusy] = useState(false);
   const heats = useMemo(() => text.split('\n').map((l) => l.split(/[;\t]/).map((x) => x.trim())).filter((p) => p.some(Boolean)).map(([maker, heatNo, grade]) => ({ maker: maker || null, heatNo: heatNo ?? '', grade: grade || null })), [text]);
-  const ok = !!issuer.trim() && !!number.trim() && heats.length > 0 && heats.every((h) => h.heatNo);
+  const ok = !!issuer.trim() && !!number.trim() && heats.length > 0 && heats.every((h) => h.heatNo) && !busy;
   return (
     <FormDialog wide open onOpenChange={(o) => { if (!o) onClose(); }} title={T.newCertificate} submitLabel={T.save} canSubmit={ok}
       onSubmit={async () => {
-        const res = await api<{ created: boolean; linked: number }>('POST', '/inventory/certificates', { body: { legalEntityId, issuer: issuer.trim(), number: number.trim(), revision: rev.trim() || null, type: type.trim() || null, issuedOn: issued || null, heats } });
+        const res = await api<{ created: boolean; linked: number }>('POST', '/inventory/certificates', { body: { legalEntityId, issuer: issuer.trim(), number: number.trim(), revision: rev.trim() || null, type: type.trim() || null, issuedOn: issued || null, fileId: file?.id ?? null, heats } });
         invalidate('inventory'); toast(fill(res.created ? T.certSaved : T.certLinked, { n: res.linked }));
       }}>
       <div className="grid grid-cols-2 gap-2">
@@ -237,6 +241,15 @@ function CertificateDialog({ legalEntityId, onClose }: { legalEntityId: string; 
       <label className="grid gap-1 text-sm font-medium">{T.heatsCovered}
         <textarea className="min-h-24 w-full rounded-lg border border-line-input bg-surface p-2 font-mono text-xs" dir="ltr" value={text} onChange={(e) => setText(e.target.value)} placeholder="Acme Steel; H-123; P265GH" data-cert-heats />
         <span className="text-2xs font-normal text-fg-2">{fill(T.heatsHelp, { n: heats.length })}</span>
+      </label>
+      {/* the certificate's file: the documents service keeps its fingerprint (SHA-256) and checks it at every read */}
+      <label className="grid gap-1 text-sm font-medium">{T.certFile}
+        <input type="file" accept={ACCEPT} className="text-xs" data-cert-file-input onChange={async (e) => {
+          const f = e.target.files?.[0]; if (!f) return;
+          setBusy(true);
+          try { const m = await uploadFile(f); setFile({ id: m.id, name: m.name }); } catch (err) { toast(errorText(t, err), 'danger'); setFile(null); } finally { setBusy(false); }
+        }} />
+        <span className="text-2xs font-normal text-fg-2" data-cert-file-name={file?.name ?? ''}>{busy ? T.uploading : file ? file.name : T.certFileHelp}</span>
       </label>
     </FormDialog>
   );
@@ -271,5 +284,32 @@ function RevokeDialog({ cert, onClose }: { cert: Cert; onClose: () => void }) {
       )}
       <TextField label={T.reason} value={reason} onChange={setReason} maxLength={500} />
     </FormDialog>
+  );
+}
+
+/* the A4 cut card of a cut piece: the parent and its heat, the pieces with their lengths and marks, the millimetre ledger,
+   and the boxes signed by hand (who cut, who witnessed the mark transfer, quality control) */
+export interface CutInfo { parentMm: number; kerfMm: number; scrapMm: number; cutOn: string | null; note: string | null; remnantId: string | null }
+export function CutCard({ d, cut, item, warehouse }: { d: TraceDetail; cut: CutInfo; item: { code: string; name: string; unit: string }; warehouse: string }) {
+  const { t, fmt } = useT();
+  const T = t.inv.tr;
+  const kids = d.children.filter((c) => !c.serial.includes('/L-'));
+  const toMmOf = (q: number) => toMm(q, item.unit) ?? q;
+  return (
+    <PrintDocument id="pax-cut-card" title={T.cutCard} subtitle={`${item.code} · ${item.name}`} reference={d.unit.serial}
+      meta={[{ label: T.cutFrom, value: d.unit.serial, ltr: true }, { label: T.heat, value: d.unit.heat ? `${d.unit.heat.heatNo}` : '—', ltr: true }, { label: T.maker, value: d.unit.heat?.maker ?? '—' }, { label: T.cutOn, value: cut.cutOn ? fmt.date(cut.cutOn) : '—' }, { label: T.warehouse, value: warehouse }]}>
+      <PrintSection title={T.pieces}>
+        <table className="w-full border-collapse text-[11px]" data-cut-card-pieces>
+          <thead><tr className="[&>th]:border [&>th]:border-black [&>th]:px-2 [&>th]:py-1 [&>th]:text-start"><th>{T.piece}</th><th>{T.mm}</th><th>{T.mark}</th><th>{T.markTransferred}</th><th>{T.quality}</th></tr></thead>
+          <tbody>{kids.map((c) => (
+            <tr key={c.id} className="[&>td]:border [&>td]:border-black [&>td]:px-2 [&>td]:py-1"><td dir="ltr">{c.serial}{c.id === cut.remnantId ? ` (${T.remnant})` : ''}</td><td dir="ltr">{fmt.num(toMmOf(c.nominal))}</td><td dir="ltr">{d.unit.mark ?? '—'}</td><td>{c.markVerified === false ? T.markUnverified : T.markVerified}</td><td>{T.states[c.quality]}</td></tr>))}</tbody>
+        </table>
+      </PrintSection>
+      <PrintSection title={T.ledger}>
+        <p className="text-[11px]" dir="ltr" data-cut-card-ledger>{`${fmt.num(cut.parentMm)} = ${kids.map((c) => fmt.num(toMmOf(c.nominal))).join(' + ')}${cut.kerfMm ? ` + ${fmt.num(cut.kerfMm)} (${T.kerf})` : ''}${cut.scrapMm ? ` + ${fmt.num(cut.scrapMm)} (${T.scrap})` : ''}`}</p>
+        {cut.note && <p className="text-[11px]">{cut.note}</p>}
+      </PrintSection>
+      <PrintSignatures boxes={[{ key: 'cut', title: T.signCut, name: '', date: '' }, { key: 'mark', title: T.signMark, name: '', date: '' }, { key: 'qc', title: T.signQc, name: '', date: '' }]} />
+    </PrintDocument>
   );
 }

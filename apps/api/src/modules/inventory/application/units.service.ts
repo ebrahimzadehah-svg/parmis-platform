@@ -199,12 +199,15 @@ export class UnitsService {
     const parent = r.parent_unit_id ? await db.selectFrom('inv_units').select(['id', 'serial']).where('id', '=', r.parent_unit_id).executeTakeFirst() as Row | undefined : undefined;
     const ql = await db.selectFrom('inv_unit_quality').selectAll().where('unit_id', '=', r.id).orderBy('id').execute() as Row[];
     const certs = r.heat_id ? await this.certificatesOfHeat(db, r.heat_id as Buffer) : [];
+    /* the cut this unit was cut by (for its cut card): the ledger in mm, the day, who cut */
+    const ct = r.status === 'cut' ? await db.selectFrom('inv_unit_cuts').selectAll().where('parent_unit_id', '=', r.id).executeTakeFirst() as Row | undefined : undefined;
     return {
       unit: unit!,
       parent: parent ? { id: fromBin(parent.id), serial: parent.serial as string } : null,
       children: kids.map((k) => ({ id: fromBin(k.id), serial: k.serial as string, nominal: n(k.nominal), left: n(k.left_qty), status: k.status as string, quality: k.quality_state as QualityState, markVerified: k.mark_verified === null || k.mark_verified === undefined ? null : Boolean(k.mark_verified) })),
       quality: ql.map((q) => ({ from: (q.from_state ?? null) as string | null, to: q.to_state as string, cause: q.cause as string, reason: (q.reason ?? null) as string | null, at: String(q.created_at instanceof Date ? q.created_at.toISOString() : q.created_at), by: q.created_by ? fromBin(q.created_by) : null })),
       certificates: certs,
+      cut: ct ? { parentMm: Number(ct.parent_mm), kerfMm: Number(ct.kerf_mm), scrapMm: Number(ct.scrap_mm), cutOn: day(ct.cut_on), note: (ct.note ?? null) as string | null, remnantId: ct.remnant_unit_id ? fromBin(ct.remnant_unit_id) : null, by: ct.created_by ? fromBin(ct.created_by) : null } : null,
       reservations: res.map((x) => ({ id: fromBin(x.id), qty: n(x.qty), owner: { module: x.owner_module as string, type: x.owner_type as string, id: fromBin(x.owner_id), ref: (x.owner_ref ?? null) as string | null }, note: (x.note ?? null) as string | null, version: Number(x.version) })),
       moves: ms.map((m) => ({ qty: n(m.qty), left: n(m.left_after), on: day(m.moved_on), kind: (m.kind ?? 'cut') as string, number: (m.number ?? null) as string | null, documentId: m.kind ? fromBin(m.document_id) : null })),
     };

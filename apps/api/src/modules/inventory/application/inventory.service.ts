@@ -19,6 +19,7 @@ import { NumberingService } from '../../numbering/public-api';
 import { PlatformService } from '../../platform/public-api';
 import { FinanceService } from '../../finance/public-api';
 import { ProcurementService } from '../../procurement/public-api';
+import { DocumentsService } from '../../documents/public-api';
 import { UnitsService, type CutBody, type LineUnits } from './units.service';
 import type { QualityState } from '@pax/domain';
 
@@ -60,6 +61,7 @@ export class InventoryService {
     @Inject(FinanceService) private readonly finance: FinanceService,
     @Inject(ProcurementService) private readonly procurement: ProcurementService,
     @Inject(UnitsService) private readonly units: UnitsService,
+    @Inject(DocumentsService) private readonly docs: DocumentsService,
   ) {}
 
   private me(ctx: RequestContext) { if (ctx.actor.kind !== 'user') throw denied('Stock is kept by people'); return ctx.actor.userId; }
@@ -237,12 +239,17 @@ export class InventoryService {
   /* the certificates of a legal entity, with the heats each covers */
   async certificates(ctx: RequestContext, le: string) {
     const p = await this.place(ctx, le, null, ['view']);
-    return { items: await this.units.certificates(p.db, le), can: { save: p.can.receive, revoke: await this.canQuality(ctx, le, null) } };
+    /* AUD-RD #20: each certificate's file (the documents service keeps its SHA-256 and checks it at every read) */
+    const items = await this.units.certificates(p.db, le);
+    const withFiles = await Promise.all(items.map(async (c) => ({ ...c, files: (await this.docs.list(p.db, { module: 'inventory', type: 'certificate', id: c.id }, 'attachment')).map((f) => ({ id: f.id, name: f.name, size: f.size })) })));
+    return { items: withFiles, can: { save: p.can.receive, revoke: await this.canQuality(ctx, le, null) } };
   }
-  async saveCertificate(ctx: RequestContext, b: { legalEntityId: string; issuer: string; number: string; revision?: string | null; type?: string | null; issuedOn?: string | null; sha256?: string | null; heats: { maker?: string | null; heatNo: string; grade?: string | null }[] }) {
+  async saveCertificate(ctx: RequestContext, b: { legalEntityId: string; issuer: string; number: string; revision?: string | null; type?: string | null; issuedOn?: string | null; sha256?: string | null; fileId?: string | null; heats: { maker?: string | null; heatNo: string; grade?: string | null }[] }) {
     const p = await this.place(ctx, b.legalEntityId, null, ['receive']);
     return p.db.transaction().execute(async (trx) => {
       const res = await this.units.saveCertificate(trx, toBin(b.legalEntityId), b, p.me, this.at());
+      /* the certificate's file, uploaded by the person (a pending file), linked to the certificate; a second file replaces it */
+      if (b.fileId) await this.docs.sync(trx, ctx, { module: 'inventory', type: 'certificate', id: res.id }, 'attachment', [b.fileId]);
       await this.audit.record(trx, ctx, { action: res.created ? 'inventory.certificate.created' : 'inventory.certificate.linked', objectModule: 'inventory', objectType: 'certificate', objectId: res.id, changes: { issuer: b.issuer, number: b.number, revision: b.revision ?? '0', heats: b.heats.map((h) => `${h.maker ?? '?'}|${h.heatNo}`) } });
       return res;
     });
@@ -253,6 +260,10 @@ export class InventoryService {
     if (!c) throw notFound();
     const le = fromBin(c.legal_entity_id);
     return { le, p: await this.place(ctx, le, null, ['view']) };
+  }
+  async certificateFile(ctx: RequestContext, id: string, fileId: string) {
+    await this.certificatePlace(ctx, id);
+    return this.docs.read(ctx, fileId, { module: 'inventory', type: 'certificate', id });
   }
   async certificateImpact(ctx: RequestContext, id: string) {
     const { p } = await this.certificatePlace(ctx, id);

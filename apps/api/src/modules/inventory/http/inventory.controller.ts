@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Query, Res } from '@nestjs/common';
 import { z } from 'zod';
 import type { RequestContext } from '@pax/shared';
 import { Authenticated } from '../../../kernel/access';
@@ -32,7 +32,7 @@ const mm = z.number().int().min(0).max(1e9);
 const piece = z.strictObject({ serial: z.string().trim().min(1).max(60), mm: mm.min(1), mark: z.string().trim().max(80).nullable().optional(), markVerified: z.boolean() });
 const cutBody = z.strictObject({ children: z.array(piece).min(1).max(50), remnant: piece.nullable().optional(), kerfMm: mm, scrapMm: mm, cutOn: date, note: z.string().trim().max(300).nullable().optional() });
 const qualityBody = z.strictObject({ to: z.enum(['released', 'hold', 'rejected']), reason: z.string().trim().max(500).nullable().optional() });
-const certBody = z.strictObject({ legalEntityId: uuid, issuer: z.string().trim().min(1).max(120), number: z.string().trim().min(1).max(80), revision: z.string().trim().max(20).nullable().optional(), type: z.string().trim().max(40).nullable().optional(), issuedOn: date.nullable().optional(),
+const certBody = z.strictObject({ legalEntityId: uuid, fileId: uuid.nullable().optional(), issuer: z.string().trim().min(1).max(120), number: z.string().trim().min(1).max(80), revision: z.string().trim().max(20).nullable().optional(), type: z.string().trim().max(40).nullable().optional(), issuedOn: date.nullable().optional(),
   sha256: z.string().regex(/^[0-9a-fA-F]{64}$/).nullable().optional(), heats: z.array(z.strictObject({ maker: z.string().trim().max(120).nullable().optional(), heatNo: z.string().trim().min(1).max(60), grade: z.string().trim().max(60).nullable().optional() })).min(1).max(200) });
 
 /* Inventory (INVENTORY-PURCHASING.md): the service checks the rights at the warehouse's place */
@@ -60,6 +60,15 @@ export class InventoryController {
   certificates(@Ctx() ctx: RequestContext, @Query(new ZodPipe(z.strictObject({ legalEntityId: uuid }))) q: { legalEntityId: string }) { return this.inv.certificates(ctx, q.legalEntityId); }
   @Post('certificates') @Authenticated() @HttpCode(201)
   saveCertificate(@Ctx() ctx: RequestContext, @Body(new ZodPipe(certBody)) b: z.infer<typeof certBody>) { return this.inv.saveCertificate(ctx, b); }
+  @Get('certificates/:id/files/:fileId') @Authenticated()
+  async certificateFile(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string, @Param('fileId', new ZodPipe(uuid)) fileId: string, @Res() reply: { header: (k: string, v: string) => unknown; send: (b: unknown) => unknown }) {
+    const f = await this.inv.certificateFile(ctx, id, fileId);
+    reply.header('content-type', f.mime);
+    reply.header('content-disposition', `attachment; filename="${f.name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.name)}`);
+    reply.header('cache-control', 'private, max-age=300');
+    reply.header('content-security-policy', "default-src 'none'; sandbox");
+    return reply.send(Buffer.from(f.bytes));
+  }
   @Get('certificates/:id/impact') @Authenticated()
   impact(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { return this.inv.certificateImpact(ctx, id); }
   @Post('certificates/:id/revoke') @Authenticated()
