@@ -141,7 +141,7 @@ describe('calendars in exchange (F-014)', () => {
     activities: sample.activities.map((a) => (a.key === 'a3' ? { ...a, calendarKey: 'c247' } : a)) };
   it('P6 XER keeps the project week, its holidays, the named calendars and which activity uses which', () => {
     const xer = writeXer({ schedule: withCals, projectCode: 'RF', projectName: 'R' });
-    /* DEF-231: holidays are written as P6 writes them, (0||n(d|serial)()), with the serial from 1899-12-30 */
+    /* DEF-237: holidays are written as P6 writes them, (0||n(d|serial)()), with the serial from 1899-12-30 */
     expect(xer).toContain(`(0||0(d|${Math.round((Date.parse('2026-03-21T00:00:00Z') - Date.parse('1899-12-30T00:00:00Z')) / 86_400_000)})())`);
     const back = readXer(xer);
     expect(back.workdays).toEqual([1, 2, 3, 6, 7]);
