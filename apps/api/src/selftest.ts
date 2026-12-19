@@ -6417,30 +6417,6 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
       woProject, JSON.stringify({ woProject }));
     record('equipment (internal audit EQP-R2, EQP-R3): a valid certificate of another kind keeps the safety permission; hours before the permission was granted are refused',
       permitKept && beforePermit === 'certificate-expired', JSON.stringify({ permitKept, beforePermit }));
-    /* AUD #32: a gas detector's calibration is a kind no safety permission covers; only a renewed certificate restores it;
-       only the one who grants permissions sets the list, and taking a kind off needs a reason */
-    {
-      const st0 = await eq.settings(ctxOf(mgr), le);
-      await eq.saveSettings(ctxOf(mgr), le, { certKinds: [...st0.certKinds, 'Gas calibration'], expectedVersion: st0.version });
-      const st1 = await eq.settings(ctxOf(hse), le);
-      const mgrSets = await slug(eq.saveSettings(ctxOf(mgr), le, { noPermitKinds: ['Gas calibration'], expectedVersion: st1.version }));
-      const notListed = await slug(eq.saveSettings(ctxOf(hse), le, { noPermitKinds: ['Unknown kind'], expectedVersion: st1.version }));
-      await eq.saveSettings(ctxOf(hse), le, { noPermitKinds: ['gas calibration'], expectedVersion: st1.version });
-      const st2 = await eq.settings(ctxOf(hse), le);
-      const { id: gd } = await eq.saveMachine(ctxOf(mgr), null, { legalEntityId: le, code: 'gd-01', name: 'Gas detector', machineClass: 'gas-detector', ownership: 'own' });
-      await eq.saveCertificate(ctxOf(mgr), gd, { kind: 'Gas calibration', validUntil: '2026-01-15' });
-      const gdPermit = await slug(eq.permit(ctxOf(hse), gd, { reason: 'Calibration booked, detector under supervision', until: in20 }));
-      const gdAssign = await slug(eq.assign(ctxOf(mgr), gd, { projectId: pB, from: '2026-02-01' }));
-      const dropNoReason = await slug(eq.saveSettings(ctxOf(hse), le, { noPermitKinds: [], expectedVersion: st2.version }));
-      await eq.saveCertificate(ctxOf(mgr), gd, { kind: 'Gas calibration', validUntil: '2027-12-31' });
-      const gdRenewed = await eq.assign(ctxOf(mgr), gd, { projectId: pB, from: '2026-02-01' });
-      record('equipment (AUD #32): an expired gas-detector calibration listed as never covered refuses a safety permission and the assignment; only HSE sets the list, of listed kinds; taking a kind off needs a reason; a renewed certificate restores the machine',
-        st2.noPermitKinds.join() === 'Gas calibration' && mgrSets === 'permission-denied' && notListed === 'validation' && gdPermit === 'certificate-no-permit' && gdAssign === 'certificate-no-permit' && dropNoReason === 'validation' && !!gdRenewed.id,
-        JSON.stringify({ never: st2.noPermitKinds, mgrSets, notListed, gdPermit, gdAssign, dropNoReason }));
-      /* the company's list back as it was (empty: any kind), so the scenarios after this one record their own kinds (DEF-227) */
-      await eq.saveSettings(ctxOf(hse), le, { noPermitKinds: [], reason: 'Selftest: list restored after the scenario', expectedVersion: (await eq.settings(ctxOf(hse), le)).version });
-      await eq.saveSettings(ctxOf(mgr), le, { certKinds: st0.certKinds, expectedVersion: (await eq.settings(ctxOf(mgr), le)).version });
-    }
     /* EQP-01: a renewed certificate of the same kind lifts the block, and ends the permission */
     const { id: cr3 } = await eq.saveMachine(ctxOf(mgr), null, { legalEntityId: le, code: 'cr-03', name: 'Crane 3', machineClass: 'crane', ownership: 'own' });
     await eq.saveCertificate(ctxOf(mgr), cr3, { kind: 'Lifting inspection', validUntil: '2026-01-15' });
@@ -6653,6 +6629,30 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
     await eq.saveSettings(ctxOf(mgr), le, { requireCheck: false, expectedVersion: (await eq.settings(ctxOf(mgr), le)).version });
     record('equipment (internal audit E07-04): where the company requires the daily check, work hours wait for a check that day that did not stop the machine (a minor defect is enough)',
       noCheck === 'no-check' && afterCheck === 'ok', JSON.stringify({ noCheck, afterCheck }));
+    /* AUD #32: a gas detector's calibration is a kind no safety permission covers; only a renewed certificate restores it;
+       only the one who grants permissions sets the list, and taking a kind off needs a reason */
+    {
+      const st0 = await eq.settings(ctxOf(mgr), le);
+      await eq.saveSettings(ctxOf(mgr), le, { certKinds: [...st0.certKinds, 'Gas calibration'], expectedVersion: st0.version });
+      const st1 = await eq.settings(ctxOf(hse), le);
+      const mgrSets = await slug(eq.saveSettings(ctxOf(mgr), le, { noPermitKinds: ['Gas calibration'], expectedVersion: st1.version }));
+      const notListed = await slug(eq.saveSettings(ctxOf(hse), le, { noPermitKinds: ['Unknown kind'], expectedVersion: st1.version }));
+      await eq.saveSettings(ctxOf(hse), le, { noPermitKinds: ['gas calibration'], expectedVersion: st1.version });
+      const st2 = await eq.settings(ctxOf(hse), le);
+      const { id: gd } = await eq.saveMachine(ctxOf(mgr), null, { legalEntityId: le, code: 'gd-01', name: 'Gas detector', machineClass: 'gas-detector', ownership: 'own' });
+      await eq.saveCertificate(ctxOf(mgr), gd, { kind: 'Gas calibration', validUntil: '2026-01-15' });
+      const gdPermit = await slug(eq.permit(ctxOf(hse), gd, { reason: 'Calibration booked, detector under supervision', until: in20 }));
+      const gdAssign = await slug(eq.assign(ctxOf(mgr), gd, { projectId: pB, from: '2026-02-01' }));
+      const dropNoReason = await slug(eq.saveSettings(ctxOf(hse), le, { noPermitKinds: [], expectedVersion: st2.version }));
+      await eq.saveCertificate(ctxOf(mgr), gd, { kind: 'Gas calibration', validUntil: '2027-12-31' });
+      const gdRenewed = await eq.assign(ctxOf(mgr), gd, { projectId: pB, from: '2026-02-01' });
+      record('equipment (AUD #32): an expired gas-detector calibration listed as never covered refuses a safety permission and the assignment; only HSE sets the list, of listed kinds; taking a kind off needs a reason; a renewed certificate restores the machine',
+        st2.noPermitKinds.join() === 'Gas calibration' && mgrSets === 'permission-denied' && notListed === 'validation' && gdPermit === 'certificate-no-permit' && gdAssign === 'certificate-no-permit' && dropNoReason === 'validation' && !!gdRenewed.id,
+        JSON.stringify({ never: st2.noPermitKinds, mgrSets, notListed, gdPermit, gdAssign, dropNoReason }));
+      /* the company's list back as it was (empty: any kind), so the scenarios after this one record their own kinds; placed after the scenarios that count the settings' versions from 0 (DEF-227) */
+      await eq.saveSettings(ctxOf(hse), le, { noPermitKinds: [], reason: 'Selftest: list restored after the scenario', expectedVersion: (await eq.settings(ctxOf(hse), le)).version });
+      await eq.saveSettings(ctxOf(mgr), le, { certKinds: st0.certKinds, expectedVersion: (await eq.settings(ctxOf(mgr), le)).version });
+    }
     /* E-10: fuel fill to fill against the norm (18 l/h): 160 l over 10 h is 16; 300 l over 10 h is 30, flagged; a meter
        below the last fill is refused */
     const { id: exF } = await eq.saveMachine(ctxOf(mgr), null, { legalEntityId: le, code: 'ex-f1', name: 'Fuel excavator', machineClass: 'excavator', ownership: 'own', fuelNorm: 18 });
