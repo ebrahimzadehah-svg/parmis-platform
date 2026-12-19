@@ -182,6 +182,8 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
 
     /* 16. Contracts and progress certificates (ADR-090, F-11a) */
     await contractsSelftest(app, mig, selftestEmails, selftestTenants);
+    /* F-12 (ADR-098) right after the finance and contracts scenarios: its evidence does not wait on later modules */
+    await irTaxSelftest(app, mig, selftestEmails, selftestTenants);
 
     /* 17. Inventory P0 (INVENTORY-PURCHASING.md) */
     await inventorySelftest(app, mig, selftestEmails, selftestTenants);
@@ -190,7 +192,6 @@ async function expectFailure(check: string, fn: () => Promise<unknown>, codes: s
     await equipmentSelftest(app, mig, selftestEmails, selftestTenants);
     /* work fronts WF-1a (WORK-FRONTS.md, WORK-FRONTS-WF1-UI.md) */
     await workFrontsSelftest(app, mig, selftestEmails, selftestTenants);
-    await irTaxSelftest(app, mig, selftestEmails, selftestTenants);
     /* 18. Correspondence and secretariat (ADR-094, COR-1) */
     await correspondenceSelftest(app, mig, selftestEmails, selftestTenants);
     /* 19. Iranian payroll (ADR-097, F-13) */
