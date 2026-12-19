@@ -8,7 +8,7 @@ export const IR_TAX_EN = {
   states: { all: 'All', ready: 'Ready', incomplete: 'Incomplete', sent: 'Sent, awaiting receipt', accepted: 'Accepted', rejected: 'Rejected', withdrawn: 'Withdrawn' },
   subjects: { original: 'Original', correction: 'Correction', cancellation: 'Cancellation', return: 'Return of sale' },
   patterns: { sales: 'sales', contracting: 'contracting' },
-  dueStates: { open: 'open', near: 'deadline near', overdue: 'deadline passed', none: '', done: 'done' },
+  dueStates: { open: 'open', near: 'deadline near', overdue: 'deadline passed', none: 'no deadline', done: 'done' },
   batchStates: { sent: 'sent', cancelled: 'taken back' },
   filingStates: { draft: 'Draft', final: 'Final' },
   quarters: ['Spring', 'Summer', 'Autumn', 'Winter'],

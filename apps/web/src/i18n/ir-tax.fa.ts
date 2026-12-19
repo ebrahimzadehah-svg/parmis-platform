@@ -11,7 +11,7 @@ export const IR_TAX_FA: Widen<typeof IR_TAX_EN> = {
   states: { all: 'همه', ready: 'آماده', incomplete: 'ناقص', sent: 'فرستاده، منتظر رسید', accepted: 'پذیرفته', rejected: 'رد شده', withdrawn: 'کنار گذاشته' },
   subjects: { original: 'اصلی', correction: 'اصلاحی', cancellation: 'ابطالی', return: 'برگشت از فروش' },
   patterns: { sales: 'فروش', contracting: 'پیمانکاری' },
-  dueStates: { open: 'باز', near: 'مهلت نزدیک', overdue: 'مهلت گذشته', none: '', done: 'انجام شد' },
+  dueStates: { open: 'باز', near: 'مهلت نزدیک', overdue: 'مهلت گذشته', none: 'بی‌مهلت', done: 'انجام شد' },
   batchStates: { sent: 'فرستاده', cancelled: 'پس گرفته' },
   filingStates: { draft: 'پیش‌نویس', final: 'قطعی' },
   quarters: ['بهار', 'تابستان', 'پاییز', 'زمستان'],

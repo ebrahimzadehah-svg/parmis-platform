@@ -21,9 +21,12 @@ test('a sales invoice becomes an accepted tax-system record through the centre p
   const acc = await signedIn(browser, ACC);
   const api = await apiOf(acc);
   await api.put(`/finance/entities/${le}/parties`, { code: 'E2E-TAX', name: 'E2E tax buyer', role: 'customer', nationalId: '0012345679', buyerType: 'natural', postalCode: '1234567890', paymentDays: 30 });
+  /* the company's tax codes are written on their first reading (as the invoice page does); the active VAT code is used */
+  const codes = (await api.get(`/finance/entities/${le}/tax-codes`)) as { items: { code: string; kind: string; active: boolean }[] };
+  const vat = codes.items.find((c) => c.kind === 'tax' && c.active && c.code === 'VAT') ?? codes.items.find((c) => c.kind === 'tax' && c.active)!;
   const today = new Date().toISOString().slice(0, 10);
   const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
-  const inv = await api.post(`/finance/entities/${le}/invoices`, { kind: 'sales', partyCode: 'E2E-TAX', partyAccount: '111201', date: today, description: `E2E-TAX ${stamp}`, deductions: [], lines: [{ description: 'E2E works', quantity: '1', unitPrice: '1000000', account: '411003', taxes: ['VAT'], itemId: '2330000000017' }] }) as { id: string };
+  const inv = await api.post(`/finance/entities/${le}/invoices`, { kind: 'sales', partyCode: 'E2E-TAX', partyAccount: '111201', date: today, description: `E2E-TAX ${stamp}`, deductions: [], lines: [{ description: 'E2E works', quantity: '1', unitPrice: '1000000', account: '411003', taxes: [vat.code], itemId: '2330000000017' }] }) as { id: string };
   const v = await capi.get(`/finance/invoices/${inv.id}`) as { version: number };
   await capi.post(`/finance/invoices/${inv.id}/issue`, { expectedVersion: v.version });
   const doc = ((await api.get(`/finance/entities/${le}/tax/documents`)) as { items: { id: string; invoiceId: string; taxNumber: string | null; state: string; content: { invoiceLabel: string; totals: { vat: string } } }[] }).items.find((d) => d.invoiceId === inv.id)!;

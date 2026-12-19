@@ -11,7 +11,7 @@ export const IR_TAX_FR: Widen<typeof IR_TAX_EN> = {
   states: { all: 'Toutes', ready: 'Prête', incomplete: 'Incomplète', sent: 'Envoyée, accusé attendu', accepted: 'Acceptée', rejected: 'Rejetée', withdrawn: 'Retirée' },
   subjects: { original: 'Originale', correction: 'Rectificative', cancellation: 'Annulation', return: 'Retour de vente' },
   patterns: { sales: 'vente', contracting: 'marché de travaux' },
-  dueStates: { open: 'ouvert', near: 'échéance proche', overdue: 'échéance dépassée', none: '', done: 'fait' },
+  dueStates: { open: 'ouvert', near: 'échéance proche', overdue: 'échéance dépassée', none: 'sans échéance', done: 'fait' },
   batchStates: { sent: 'envoyé', cancelled: 'repris' },
   filingStates: { draft: 'Projet', final: 'Définitif' },
   quarters: ['Printemps', 'Été', 'Automne', 'Hiver'],

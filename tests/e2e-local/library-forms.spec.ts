@@ -672,7 +672,7 @@ test('budget: against actual, approval, lines, revision', async ({ page }) => {
    sent; the draft is made final; the Excel file downloads; a final declaration only reopens */
 test('tax return: tables, warnings, adjustment, mapping, final, Excel', async ({ page }) => {
   await page.goto('/?lang=en#/finance');
-  await financeView(page, 'Statutory reports', 'Tax return (Iran)');
+  await financeView(page, 'Tax and statutory', 'Tax return (Iran)');
   await expect(page.locator('[data-form-line="t14.revenue"] [data-value="movement"]')).toHaveText('4,000,000');
   await expect(page.locator('[data-form-line="t14.revenue"]')).toContainText('411001');
   await expect(page.locator('[data-form-line="t14.tax"]')).toContainText('adjusted');
