@@ -5205,8 +5205,9 @@ async function irTaxSelftest(database: Database, mig: Kysely<any>, emails: strin
 
     /* ---------- I: the statutory journal and the electronic books, Mehr 1405 ---------- */
     const j = await tax.journal(ctxOf(acc), le, { from: '2026-09-23', to: '2026-10-22', perPage: 2 });
-    const trial = await fin.trial(ctxOf(acc), le, { from: '2026-09-23', to: '2026-10-22', level: 3 } as never) as unknown as { rows: { debit: string; credit: string }[] };
-    const tDebit = (trial.rows ?? []).reduce((a, r) => a + Number(r.debit), 0);
+    const trial = await fin.trial(ctxOf(acc), le, { from: '2026-09-23', to: '2026-10-22', level: 3 } as never) as unknown as { rows: { debit: string; credit: string; level: number }[] };
+    /* DEF-230: the trial balance lists every level up to the one asked; the month's turnover is the sum of its last level */
+    const tDebit = (trial.rows ?? []).filter((r) => r.level === 3).reduce((a, r) => a + Number(r.debit), 0);
     const e1 = await tax.ebooks(ctxOf(acc), le, { from: '2026-09-23', to: '2026-10-22' });
     const e2 = await tax.ebooks(ctxOf(acc), le, { from: '2026-09-23', to: '2026-10-22' });
     const y1405 = (await fin.years(ctxOf(chief), le)).items.find((x) => x.year === 1405)!;
