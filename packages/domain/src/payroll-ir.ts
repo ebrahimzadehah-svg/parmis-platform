@@ -142,7 +142,7 @@ export interface PayLine {
   /* F-077: the person's detail code on a deduction owed to the company (a loan or an advance), for the voucher */
   party?: string | null;
 }
-export type CheckCode = 'below-minimum' | 'below-statutory' | 'net-not-positive' | 'overtime-hard-work' | 'overtime-cap' | 'variance' | 'unrecorded' | 'draft-rule' | 'no-insurance-no' | 'no-wage-days' | 'negative-tax' | 'loan-interest';
+export type CheckCode = 'below-minimum' | 'below-statutory' | 'net-not-positive' | 'overtime-hard-work' | 'overtime-cap' | 'variance' | 'unrecorded' | 'draft-rule' | 'no-insurance-no' | 'no-wage-days' | 'negative-tax' | 'loan-interest' | 'overtime-unseen';
 export interface PayCheck { code: CheckCode; severity: 'blocking' | 'warning'; params: Record<string, string> }
 export interface PayTotals {
   gross: string; insurable: string; insuranceBase: string; ssEmployee: string; ssEmployer: string; unemployment: string; hardWork: string;

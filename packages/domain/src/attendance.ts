@@ -17,7 +17,9 @@ export const HOURS_TOLERANCE = 0.25;
 /* conflict: the first reason (kept for the grid); conflicts: every reason of the day at once (ADR-061). resolved: a
    decision with a reason settled the day; stale: a decision exists but a source changed after it, so it no longer
    applies and the day is an exception again */
-export interface DayView { status: DayStatus; hours: number | null; conflict: DayConflict | null; conflicts: DayConflict[]; restDay: boolean; sources: AttendanceSource[]; resolved: boolean; stale: boolean }
+export interface DayView { status: DayStatus; hours: number | null; conflict: DayConflict | null; conflicts: DayConflict[]; restDay: boolean; sources: AttendanceSource[]; resolved: boolean; stale: boolean;
+  /* F-073 (HR-2): what the day holds beyond its normal hours (work-hours.ts), set by the attendance service when known */
+  overtime?: number; night?: number }
 /* ADR-061: the decision of a line manager or HR on a day, bound to the sources it was taken on */
 export type ResolvedStatus = 'present' | 'absent' | 'sick' | 'leave' | 'mission' | 'off';
 export interface DayResolution { status: ResolvedStatus; hours: number | null; signature: string }
@@ -83,13 +85,18 @@ export const NOT_EMPLOYED: DayView = { status: 'not-employed', hours: null, conf
 export const employedOn = (d: string, hire: string | null, end: string | null): boolean => (!hire || hire <= d) && (!end || d <= end);
 
 /* ADR-059 (H-3): the summary of a person's month, from their days */
-/* notEmployed (HR-3) is present only when above zero, so the summaries approved before it keep comparing equal */
-export interface MonthSummary { worked: number; hours: number; restDayHours: number; absent: number; sick: number; leave: number; mission: number; off: number; unrecorded: number; conflicts: number; notEmployed?: number }
+/* notEmployed (HR-3), overtimeHours and nightHours (F-073) are present only when above zero, so the summaries approved
+   before them keep comparing equal */
+export interface MonthSummary { worked: number; hours: number; restDayHours: number; absent: number; sick: number; leave: number; mission: number; off: number; unrecorded: number; conflicts: number; notEmployed?: number; overtimeHours?: number; nightHours?: number }
 export function monthSummary(days: readonly DayView[]): MonthSummary {
   const s: MonthSummary = { worked: 0, hours: 0, restDayHours: 0, absent: 0, sick: 0, leave: 0, mission: 0, off: 0, unrecorded: 0, conflicts: 0 };
   for (const d of days) {
     if (d.conflict) s.conflicts++;
-    if (d.status === 'present') { s.worked++; s.hours += d.hours ?? 0; if (d.restDay) s.restDayHours += d.hours ?? 0; }
+    if (d.status === 'present') {
+      s.worked++; s.hours += d.hours ?? 0; if (d.restDay) s.restDayHours += d.hours ?? 0;
+      if (d.overtime) s.overtimeHours = (s.overtimeHours ?? 0) + d.overtime;
+      if (d.night) s.nightHours = (s.nightHours ?? 0) + d.night;
+    }
     else if (d.status === 'absent') s.absent++;
     else if (d.status === 'sick') s.sick++;
     else if (d.status === 'leave') s.leave++;
@@ -99,5 +106,7 @@ export function monthSummary(days: readonly DayView[]): MonthSummary {
     else s.unrecorded++;
   }
   s.hours = Math.round(s.hours * 10) / 10; s.restDayHours = Math.round(s.restDayHours * 10) / 10;
+  if (s.overtimeHours) s.overtimeHours = Math.round(s.overtimeHours * 10) / 10;
+  if (s.nightHours) s.nightHours = Math.round(s.nightHours * 10) / 10;
   return s;
 }

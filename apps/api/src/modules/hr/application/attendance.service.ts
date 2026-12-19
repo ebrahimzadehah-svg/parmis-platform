@@ -6,7 +6,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { attendanceDay, employedOn, monthDates, NOT_EMPLOYED, type AttendanceFact, type DayResolution, type DayView } from '@pax/domain';
+import { assignmentOn, attendanceDay, dayBeyond, employedOn, monthDates, normalHours, NOT_EMPLOYED, type AttendanceFact, type DayResolution, type DayView, type ShiftAssignment } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { isLockedOn, lockedOn, lockedPeriods } from './periods';
@@ -158,6 +158,26 @@ export class AttendanceService {
     };
   }
 
+  /* F-073 (HR-2): the shift assignments of these people (ADR-063), to know each day's normal hours and night hours */
+  private async shiftPlans(db: Kysely<any>, refs: string[]): Promise<Map<string, ShiftAssignment[]>> {
+    const out = new Map<string, ShiftAssignment[]>();
+    if (!refs.length) return out;
+    const rows = await db.selectFrom('hr_assignments as a').leftJoin('hr_shifts as s', 's.id', 'a.shift_id').select(['a.person_ref', 'a.from_date', 'a.project_id', 'a.cost_center', 's.code', 's.start_time', 's.end_time', 's.break_minutes']).where('a.person_ref', 'in', refs).execute() as Row[];
+    for (const r of rows) {
+      const v: ShiftAssignment = { from: day(r.from_date), shift: r.code ? { code: String(r.code), start: String(r.start_time).slice(0, 5), end: String(r.end_time).slice(0, 5), breakMinutes: Number(r.break_minutes ?? 0) } : null, projectId: r.project_id ? fromBin(r.project_id) : null, costCenter: r.cost_center ?? null };
+      out.set(String(r.person_ref), [...(out.get(String(r.person_ref)) ?? []), v]);
+    }
+    return out;
+  }
+  /* F-073: a present day with what it holds beyond its normal hours (only when there is something, so a day's view is
+     unchanged otherwise) */
+  private beyond(v: DayView, d: string, cal: Parameters<typeof normalHours>[1], plan: readonly ShiftAssignment[] | undefined): DayView {
+    if (v.status !== 'present') return v;
+    const shift = plan ? assignmentOn(plan, d)?.shift ?? null : null;
+    const b = dayBeyond(v.hours, normalHours(d, cal, shift), v.restDay, shift);
+    return b.overtime || b.night ? { ...v, ...(b.overtime ? { overtime: b.overtime } : {}), ...(b.night ? { night: b.night } : {}) } : v;
+  }
+
   /* ADR-059, ADR-097 (HR-3): the people employed in a month, and the days of one person's month (for the month's approval,
      whoever approves); a day outside the employment is "not employed" */
   async activeOf(ctx: RequestContext): Promise<{ ref: string; name: string }[]> { return this.employees.activePeople(ctx, this.db(ctx)); }
@@ -174,7 +194,8 @@ export class AttendanceService {
     if (!p) return null;
     const cal = await this.calendars.company(db);
     const i = await this.inputs(db, [ref], from, to);
-    return dates.map((d) => (employedOn(d, p.hireDate, p.endDate) ? attendanceDay(d, cal, i.factsOf(ref, d), i.onLeave(ref, d), i.onMission(ref, d), i.resolution(ref, d)) : NOT_EMPLOYED));
+    const plan = (await this.shiftPlans(db, [ref])).get(ref);
+    return dates.map((d) => (employedOn(d, p.hireDate, p.endDate) ? this.beyond(attendanceDay(d, cal, i.factsOf(ref, d), i.onLeave(ref, d), i.onMission(ref, d), i.resolution(ref, d)), d, cal as never, plan) : NOT_EMPLOYED));
   }
 
   /* a month of days: mine, my team's, or everyone's (hr.attendance.view) */
@@ -193,13 +214,14 @@ export class AttendanceService {
     const cal = await this.calendars.company(db);
     const refs = people.map((p) => p.ref);
     const i = await this.inputs(db, refs, from, to);
+    const plans = await this.shiftPlans(db, refs);
     return {
       month, dates, canAll, hasTeam,
       people: people.map((p) => {
         const days: Record<string, DayView> = {};
         let conflicts = 0;
         for (const d of dates) {
-          const v = employedOn(d, p.hireDate, p.endDate) ? attendanceDay(d, cal, i.factsOf(p.ref, d), i.onLeave(p.ref, d), i.onMission(p.ref, d), i.resolution(p.ref, d)) : NOT_EMPLOYED;
+          const v = employedOn(d, p.hireDate, p.endDate) ? this.beyond(attendanceDay(d, cal, i.factsOf(p.ref, d), i.onLeave(p.ref, d), i.onMission(p.ref, d), i.resolution(p.ref, d)), d, cal as never, plans.get(p.ref)) : NOT_EMPLOYED;
           if (v.conflict) conflicts++;
           days[d] = v;
         }

@@ -112,6 +112,7 @@ export { STEEL_SECTIONS_VERSION } from './steel-sections';
 export * from './flange-joints';
 export * from './pay-period';
 export * from './payroll-ir';
+export * from './work-hours';
 export * from './ir-tax';
 export * from './bonded-joints';
 export * from './material-trace';

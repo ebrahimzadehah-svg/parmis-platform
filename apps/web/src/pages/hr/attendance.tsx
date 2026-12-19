@@ -20,7 +20,7 @@ interface DayView { status: Status; hours: number | null; conflict: string | nul
 interface Month { month: string; dates: string[]; people: { ref: string; name: string; days: Record<string, DayView>; conflicts: number }[]; canAll: boolean; hasTeam: boolean }
 interface Line { ref: string; name: string; kind: 'present' | 'absent' | 'sick'; hours: number | null; fromReport: boolean }
 type View = 'mine' | 'team' | 'all' | 'entry' | 'months' | 'clock' | 'exceptions' | 'shifts' | 'allocation';
-interface Summary { worked: number; hours: number; restDayHours: number; absent: number; sick: number; leave: number; mission: number; off: number; unrecorded: number; conflicts: number }
+interface Summary { worked: number; hours: number; restDayHours: number; absent: number; sick: number; leave: number; mission: number; off: number; unrecorded: number; conflicts: number; overtimeHours?: number; nightHours?: number }
 interface MonthLine { ref: string; name: string; summary: Summary; approved: { by: string; at: string; summary: Summary } | null; changedSinceApproval: boolean; canApprove: boolean; certified: { by: string; at: string; summary: Summary } | null; canCertify: boolean }
 
 const TONE: Record<Status, string> = {
@@ -178,12 +178,12 @@ function MonthsPanel({ month, onMonth }: { month: string; onMonth: (m: string) =
         <div className="overflow-x-auto scroll-thin">
           <table className="w-full min-w-[960px] text-sm" data-months>
             <thead className="bg-surface-2 text-2xs text-fg-2"><tr className="[&>th]:px-2 [&>th]:py-2 [&>th]:text-start [&>th]:font-medium">
-              <th>{A.person}</th><th>{A.sum.worked}</th><th>{A.sum.hours}</th><th>{A.sum.restDayHours}</th><th>{A.sum.absent}</th><th>{A.sum.sick}</th><th>{A.sum.leave}</th><th>{A.sum.mission}</th><th>{A.sum.unrecorded}</th><th>{A.conflicts}</th><th>{A.status}</th><th />
+              <th>{A.person}</th><th>{A.sum.worked}</th><th>{A.sum.hours}</th><th>{A.sum.restDayHours}</th><th>{A.sum.overtimeHours}</th><th>{A.sum.nightHours}</th><th>{A.sum.absent}</th><th>{A.sum.sick}</th><th>{A.sum.leave}</th><th>{A.sum.mission}</th><th>{A.sum.unrecorded}</th><th>{A.conflicts}</th><th>{A.status}</th><th />
             </tr></thead>
             <tbody className="divide-y divide-line">
               {d.items.map((x) => (
                 <tr key={x.ref} className="[&>td]:px-2 [&>td]:py-1.5" data-month-row={x.name}>
-                  <td>{x.name}</td><td className="num">{n(x.summary.worked)}</td><td className="num">{n(x.summary.hours)}</td><td className="num">{n(x.summary.restDayHours)}</td>
+                  <td>{x.name}</td><td className="num">{n(x.summary.worked)}</td><td className="num">{n(x.summary.hours)}</td><td className="num">{n(x.summary.restDayHours)}</td><td className="num" data-overtime={x.summary.overtimeHours ?? 0}>{n(x.summary.overtimeHours ?? 0)}</td><td className="num">{n(x.summary.nightHours ?? 0)}</td>
                   <td className="num">{n(x.summary.absent)}</td><td className="num">{n(x.summary.sick)}</td><td className="num">{n(x.summary.leave)}</td><td className="num">{n(x.summary.mission)}</td>
                   <td className="num">{n(x.summary.unrecorded)}</td><td className={cn('num', x.summary.conflicts && 'font-semibold text-danger')}>{n(x.summary.conflicts)}</td>
                   <td><span className="flex flex-wrap items-center gap-1">

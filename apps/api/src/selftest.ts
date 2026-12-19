@@ -7622,9 +7622,13 @@ async function payrollSelftest(database: Database, mig: Kysely<any>, emails: str
     /* the month recorded: present 8 hours on every workday while employed */
     const db = database.tenant(sys);
     const wcal = await app.get(CalendarService).company(db);
+    /* F-073: on the first working day the employee with an account works two hours beyond the day's normal hours */
+    const { normalHours } = await import('@pax/domain');
+    const firstWork = periodDates(M).find((d) => isWorkday(d, wcal as never))!;
+    const normal1 = normalHours(firstWork, wcal as never, null);
     for (const d of periodDates(M)) {
       if (!isWorkday(d, wcal as never)) continue;
-      const lines = [{ ref: `emp:${w1.id}`, kind: 'present' as const, hours: 8 }, ...(d <= '2026-10-07' ? [{ ref: `emp:${w2.id}`, kind: 'present' as const, hours: 8 }] : []), { ref: emp, kind: 'present' as const, hours: 8 }];
+      const lines = [{ ref: `emp:${w1.id}`, kind: 'present' as const, hours: Math.min(8, normalHours(d, wcal as never, null)) }, ...(d <= '2026-10-07' ? [{ ref: `emp:${w2.id}`, kind: 'present' as const, hours: Math.min(8, normalHours(d, wcal as never, null)) }] : []), { ref: emp, kind: 'present' as const, hours: d === firstWork ? normal1 + 2 : Math.min(8, normalHours(d, wcal as never, null)) }];
       await att.saveSheet(ctxOf(hrA), d, lines);
     }
     const grid = await att.month(ctxOf(hrA), M, 'all');
@@ -7671,6 +7675,10 @@ async function payrollSelftest(database: Database, mig: Kysely<any>, emails: str
     const early = await slug(runs.calculate(ctxOf(officer), { legalEntityId: le, period: M, kind: 'monthly' }));
     const ml = await months.list(ctxOf(hrA), M, 'all');
     for (const x of ml.items) { await months.approve(ctxOf(x.ref === hrA ? hrB : hrA), M, x.ref); await months.certify(ctxOf(x.ref === hrA ? hrB : hrA), M, x.ref); }
+    const empMonth = (await months.list(ctxOf(hrA), M, 'all')).items.find((x) => x.ref === emp);
+    record('payroll (F-073, HR-2): two hours beyond the day\'s normal hours are overtime in the certified month; the workers who kept to normal hours have none',
+      empMonth?.certified?.summary.overtimeHours === 2 && !('overtimeHours' in ((await months.list(ctxOf(hrA), M, 'all')).items.find((x) => x.ref === `emp:${w1.id}`)?.summary ?? {})),
+      JSON.stringify({ emp: empMonth?.certified?.summary, normal1 }));
     const lockErr = await slug(months.lock(ctxOf(hrA), M));
     const run = await runs.calculate(ctxOf(officer), { legalEntityId: le, period: M, kind: 'monthly' });
     let r1 = await runs.get(ctxOf(officer), run.id);
@@ -7713,7 +7721,8 @@ async function payrollSelftest(database: Database, mig: Kysely<any>, emails: str
     const eLine = (c: string) => eSlip.result.lines.find((l) => l.code === c);
     record('payroll (F-077): the staff loan\'s instalment (10,000,000), part 1 of 3 of the approved advance (10,000,000) and the approved overtime form\'s 10 hours are in the payslip by themselves, each with its why; the approved penalty is not deducted while the company has not turned it on (Labour Code art. 45)',
       eLine('loan')?.amount === '10000000' && eLine('loan')?.why.inputs.loan === 'SL-PAY-1' && eLine('advance')?.amount === '10000000' && eLine('advance')?.why.inputs.part === '1/3'
-        && eLine('overtime')?.why.inputs.hours === '10' && String(eLine('overtime')?.why.inputs.source).startsWith('forms') && !eLine('penalty'),
+        && eLine('overtime')?.why.inputs.hours === '10' && String(eLine('overtime')?.why.inputs.source).startsWith('forms') && !eLine('penalty')
+        && r1.checks.some((c) => c.code === 'overtime-unseen' && c.employeeId === empRec.id && c.params.seen === '2'),
       JSON.stringify(eSlip.result.lines.filter((l) => ['loan', 'advance', 'overtime'].includes(l.code)).map((l) => [l.code, l.amount, l.why.inputs])).slice(0, 400));
     const post = await slug(runs.step(ctxOf(approver), run.id, 'post'));
     const inst1 = await db.selectFrom('fin_loan_instalments').select(['state', 'voucher_id']).where('loan_id', '=', toBin(loan.id)).where('seq', '=', 1).executeTakeFirst();

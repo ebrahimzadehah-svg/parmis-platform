@@ -144,16 +144,22 @@ export class PayRunService {
       /* overtime: the approved overtime forms of the month, unless the payroll officer entered the hours (with a reason) */
       const otForms = ofMe.filter((q) => q.form === 'overtime' && typeof q.data.date === 'string' && p.from <= q.data.date && q.data.date <= p.to && Number(q.data.hrs) > 0);
       const manualOt = mine.some((i) => i.code === 'overtime-hours');
-      const otHours = manualOt ? num('overtime-hours') : otForms.reduce((a, q) => a + Number(q.data.hrs), 0);
-      const otSource = manualOt ? 'input' : otForms.length ? `forms: ${otForms.map((q) => q.number ?? q.id.slice(0, 8)).join(', ')}` : null;
+      /* F-073: the overtime the certified month worked out from attendance; the approved forms authorise it, the payroll
+         officer's entry (with its reason) replaces both */
+      const formsOt = otForms.reduce((a, q) => a + Number(q.data.hrs), 0);
+      const attOt = Number(sum.overtimeHours ?? 0);
+      const otHours = manualOt ? num('overtime-hours') : otForms.length ? formsOt : attOt;
+      const otSource = manualOt ? 'input' : otForms.length ? `forms: ${otForms.map((q) => q.number ?? q.id.slice(0, 8)).join(', ')}` : attOt > 0 ? 'attendance' : null;
+      const nightHours = mine.some((i) => i.code === 'night-hours') ? num('night-hours') : Number(sum.nightHours ?? 0);
       const interestLoans = instalments.filter((q) => q.party === party && !new Decimal(q.interest).isZero()).map((q) => q.number);
       material.push({ auto, otHours, interestLoans });
       const res = payrollMonthIr(rules.book, {
         period: { key, from: p.from, to: p.to, days: p.days }, yearDays, employment: this.employment(x.employee), decrees: x.decrees,
         attendance: { worked: sum.worked ?? 0, absent: sum.absent ?? 0, sick: sum.sick ?? 0, unrecorded: sum.unrecorded ?? 0, restDayHours: sum.restDayHours ?? 0 },
-        variable: { overtimeHours: otHours, nightHours: num('night-hours'), overtimeSource: otSource, items: [...mine.filter((i) => i.code !== 'overtime-hours' && i.code !== 'night-hours').map((i) => ({ code: String(i.code), amount: new Decimal(String(i.amount)).toFixed(0) })), ...auto] },
+        variable: { overtimeHours: otHours, nightHours, overtimeSource: otSource, items: [...mine.filter((i) => i.code !== 'overtime-hours' && i.code !== 'night-hours').map((i) => ({ code: String(i.code), amount: new Decimal(String(i.amount)).toFixed(0) })), ...auto] },
         ytd: { taxable: y?.taxable.toFixed(0) ?? '0', tax: y?.tax.toFixed(0) ?? '0', months: y?.months ?? 0 }, previousNet: y?.lastNet?.net ?? null, insuranceNo: last.row.insurance_no ?? null,
       }, rules.elements);
+      if (!manualOt && otForms.length && formsOt > attOt) res.checks.push({ code: 'overtime-unseen', severity: 'warning', params: { approved: String(formsOt), seen: String(attOt) } });
       if (interestLoans.length) res.checks.push({ code: 'loan-interest', severity: 'warning', params: { loans: [...new Set(interestLoans)].join(', ') } });
       out.push({ person: x, certified: true, result: { ...res, alloc, decrees: x.decrees.map((d) => ({ id: d.id, no: d.no })), nationalId: last.row.national_id ?? null, insuranceNo: last.row.insurance_no ?? null, workshopCode: last.row.workshop_code ?? null, contractRef: last.row.contract_ref ?? null, dailyWage: last.dailyWage, name: String(x.employee.full_name), employeeId: eid } });
     }
