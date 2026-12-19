@@ -6129,7 +6129,7 @@ async function engineeringSelftest(database: Database, mig: Kysely<any>, emails:
    goes below zero, also for two issues posted at once; a transfer moves the value whole; a reversal puts back the same
    values (approved by the inventory manager, not the storekeeper); the balance is always the sum of its moves */
 async function inventorySelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
-  const keys = ['inventory', 'finance', 'procurement'];
+  const keys = ['inventory', 'finance', 'procurement', 'quality'];
   const prev = await mig.selectFrom('plat_modules').select(['key', 'availability']).where('key', 'in', keys).execute();
   for (const k of keys) if (!['beta', 'ga'].includes(String(prev.find((p) => p.key === k)?.availability))) await mig.updateTable('plat_modules').set({ availability: 'beta' }).where('key', '=', k).execute();
   const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });

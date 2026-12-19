@@ -80,7 +80,7 @@ export class InventoryService {
     const can = Object.fromEntries(keys.map((k, i) => [k, got[i]!])) as Record<keyof typeof P, boolean>;
     can.view = can.view || can.receive || can.issue || can.count || can.adjust || can.settings;
     /* AUD-RD #20: quality control sees the pieces of a place it decides on (their heat, certificates and state), nothing more */
-    if (!can.view && need.every((k) => k === 'view')) can.view = (await this.authz.check(ctx, 'quality.record.manage', scope)).allowed;
+    if (!can.view && need.every((k) => k === 'view')) can.view = (await this.authz.check(ctx, await this.qualityPerm(ctx), scope)).allowed;
     for (const k of need) if (!can[k]) throw denied(k === 'view' ? 'Not on the stock of this place' : `Needs ${P[k]}`);
     return { db, me, can };
   }
@@ -171,10 +171,17 @@ export class InventoryService {
     const p = await this.place(ctx, fromBin(w.legal_entity_id), w.project_id ? fromBin(w.project_id) : null, need);
     return { r, w, p };
   }
-  /* the quality right at the unit's place: quality decisions are QA's, not the storekeeper's */
+  /* the quality right at a place: quality decisions are QA's (quality.record.manage), not the storekeeper's; a company
+     without the quality module leaves them to the inventory manager (inventory.stock.adjust), never to the storekeeper */
+  private async qualityPerm(ctx: RequestContext): Promise<string> {
+    const snap = ctx.tenantId ? await this.platform.snapshot(ctx.tenantId) : null;
+    return snap && hasEntitlement(snap, 'quality') ? 'quality.record.manage' : P.adjust;
+  }
+  private async canQuality(ctx: RequestContext, le: string, projectId: string | null): Promise<boolean> {
+    return (await this.authz.check(ctx, await this.qualityPerm(ctx), { projectId, legalEntityId: le, orgUnitId: null } as never)).allowed;
+  }
   private async qualityRight(ctx: RequestContext, w: Row) {
-    const scope = { projectId: w.project_id ? fromBin(w.project_id) : null, legalEntityId: fromBin(w.legal_entity_id), orgUnitId: null } as never;
-    if (!(await this.authz.check(ctx, 'quality.record.manage', scope)).allowed) throw denied('Needs quality.record.manage');
+    if (!(await this.canQuality(ctx, fromBin(w.legal_entity_id), w.project_id ? fromBin(w.project_id) : null))) throw denied(`Needs ${await this.qualityPerm(ctx)}`);
   }
   /* a cut (by whoever issues stock at the place); its kerf and scrap become a loss piece and a scrap document drafted for it,
      posted by the inventory manager (a stock loss is not booked by who cut) */
@@ -218,8 +225,7 @@ export class InventoryService {
   /* the certificates of a legal entity, with the heats each covers */
   async certificates(ctx: RequestContext, le: string) {
     const p = await this.place(ctx, le, null, ['view']);
-    const scope = { projectId: null, legalEntityId: le, orgUnitId: null } as never;
-    return { items: await this.units.certificates(p.db, le), can: { save: p.can.receive, revoke: (await this.authz.check(ctx, 'quality.record.manage', scope)).allowed } };
+    return { items: await this.units.certificates(p.db, le), can: { save: p.can.receive, revoke: await this.canQuality(ctx, le, null) } };
   }
   async saveCertificate(ctx: RequestContext, b: { legalEntityId: string; issuer: string; number: string; revision?: string | null; type?: string | null; issuedOn?: string | null; sha256?: string | null; heats: { maker?: string | null; heatNo: string; grade?: string | null }[] }) {
     const p = await this.place(ctx, b.legalEntityId, null, ['receive']);
@@ -242,7 +248,7 @@ export class InventoryService {
   }
   async revokeCertificate(ctx: RequestContext, id: string, b: { reason: string }) {
     const { le, p } = await this.certificatePlace(ctx, id);
-    if (!(await this.authz.check(ctx, 'quality.record.manage', { projectId: null, legalEntityId: le, orgUnitId: null } as never)).allowed) throw denied('Needs quality.record.manage');
+    if (!(await this.canQuality(ctx, le, null))) throw denied(`Needs ${await this.qualityPerm(ctx)}`);
     return p.db.transaction().execute(async (trx) => {
       const res = await this.units.revoke(trx, id, b.reason, p.me, this.at());
       await this.audit.record(trx, ctx, { action: 'inventory.certificate.revoked', objectModule: 'inventory', objectType: 'certificate', objectId: id, changes: { reason: b.reason, heats: res.heats.filter((h) => h.others === 0).map((h) => h.heatNo), units: res.units.length, held: res.held.length } });
@@ -264,8 +270,7 @@ export class InventoryService {
     const w = await this.warehouseRow(db0, fromBin(r.warehouse_id));
     const p = await this.place(ctx, fromBin(w.legal_entity_id), w.project_id ? fromBin(w.project_id) : null, ['view']);
     const item = await p.db.selectFrom('inv_items').selectAll().where('id', '=', r.item_id).executeTakeFirstOrThrow() as Row;
-    const qScope = { projectId: w.project_id ? fromBin(w.project_id) : null, legalEntityId: fromBin(w.legal_entity_id), orgUnitId: null } as never;
-    const quality = (await this.authz.check(ctx, 'quality.record.manage', qScope)).allowed;
+    const quality = await this.canQuality(ctx, fromBin(w.legal_entity_id), w.project_id ? fromBin(w.project_id) : null);
     return { ...(await this.units.detail(p.db, id))!, item: this.itemView(item), warehouse: { id: fromBin(w.id), code: w.code as string, name: w.name as string, legalEntityId: fromBin(w.legal_entity_id) }, can: { reserve: p.can.issue, cut: p.can.issue, quality, adjust: p.can.adjust } };
   }
   async reserve(ctx: RequestContext, unitId: string, b: { qty: number; owner: { module: string; type: string; id: string; ref?: string | null }; note?: string | null }) {
