@@ -6778,7 +6778,7 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
    (UW-03/10), release blocked or at risk with a second person and never for an always-blocking constraint (UW-11), auto
    suspension and resumption (UW-12), the crew-week above 120% (UW-17), the split of blocked cells (9.7) */
 async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: string[], tenants: string[]) {
-  const keys = ['site', 'engineering', 'project-controls', 'quality', 'inventory'];
+  const keys = ['site', 'engineering', 'project-controls', 'quality', 'inventory', 'equipment'];
   const prev = await mig.selectFrom('plat_modules').select(['key', 'availability']).where('key', 'in', keys).execute();
   for (const k of keys) if (!['beta', 'ga'].includes(String(prev.find((p) => p.key === k)?.availability))) await mig.updateTable('plat_modules').set({ availability: 'beta' }).where('key', '=', k).execute();
   const { app } = await createApp({ modules: MODULES, database, mailer: new MemoryMailer(), logError: (id, e) => console.error('selftest app error', id, e), release: 'selftest' });
