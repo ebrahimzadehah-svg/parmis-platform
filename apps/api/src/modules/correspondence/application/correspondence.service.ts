@@ -511,6 +511,37 @@ export class CorrespondenceService {
       return { id: lid, number };
     }));
   }
+  /* F-020: the project's letters of a day (out by their number date, in by the date received), for the daily report */
+  async dayLetters(db: Kysely<any>, projectId: string, date: string): Promise<{ id: string; direction: string; number: string | null; subject: string; party: string | null; replyDue: string | null }[]> {
+    const rows = await db.selectFrom('cor_letters').select(['id', 'direction', 'number', 'subject', 'due_on', 'reply_required', 'classification']).where('project_id', '=', toBin(projectId)).where('state', '!=', 'void').where('state', '!=', 'draft')
+      .where((eb) => eb.or([eb.and([eb('direction', '=', 'out'), eb('number_on', '=', date)]), eb.and([eb('direction', '=', 'in'), eb('received_on', '=', date)])])).orderBy('number').limit(200).execute() as Row[];
+    const open = rows.filter((r) => r.classification === 'normal');
+    const parties = open.length ? await db.selectFrom('cor_parties').select(['letter_id', 'role', 'name', 'organization']).where('letter_id', 'in', open.map((r) => r.id)).execute() as Row[] : [];
+    return open.map((r) => {
+      const p = parties.find((x) => fromBin(x.letter_id) === fromBin(r.id) && x.role === (r.direction === 'out' ? 'to' : 'from'));
+      return { id: fromBin(r.id), direction: r.direction, number: r.number ?? null, subject: r.subject, party: p ? (p.organization ?? p.name) : null, replyDue: r.reply_required ? day(r.due_on) : null };
+    });
+  }
+
+  /* F-052 (legacy fmLateRows): the project's letters out that asked for an answer by a date, with the date the first
+     answer was received (an incoming letter linked as its reply); read by contracts for the late answers of the client */
+  async answersDueOf(db: Kysely<any>, le: string, projectId: string | null): Promise<{ id: string; number: string | null; subject: string; sentOn: string | null; dueOn: string; answeredOn: string | null }[]> {
+    let q = db.selectFrom('cor_letters').select(['id', 'number', 'number_on', 'subject', 'due_on']).where('legal_entity_id', '=', toBin(le)).where('direction', '=', 'out')
+      .where('reply_required', '=', true).where('due_on', 'is not', null).where('state', 'in', ['issued', 'sent', 'closed']);
+    q = projectId ? q.where('project_id', '=', toBin(projectId)) : q;
+    const rows = await q.orderBy('due_on').limit(2000).execute() as Row[];
+    if (!rows.length) return [];
+    const replies = await db.selectFrom('cor_links as k').innerJoin('cor_letters as r', 'r.id', 'k.letter_id').select(['k.target_letter_id', 'r.received_on', 'r.number_on'])
+      .where('k.kind', '=', 'reply-to').where('k.target_letter_id', 'in', rows.map((x) => x.id)).where('r.direction', '=', 'in').where('r.state', '!=', 'void').execute() as Row[];
+    const sent = await db.selectFrom('cor_dispatches').select(['letter_id', 'sent_on']).where('letter_id', 'in', rows.map((x) => x.id)).execute() as Row[];
+    return rows.map((x) => {
+      const id = fromBin(x.id);
+      const answers = replies.filter((y) => fromBin(y.target_letter_id) === id).map((y) => day(y.received_on ?? y.number_on)).filter((d): d is string => !!d).sort();
+      const s = sent.filter((y) => fromBin(y.letter_id) === id).map((y) => day(y.sent_on)!).sort();
+      return { id, number: x.number ?? null, subject: x.subject, sentOn: s[0] ?? day(x.number_on), dueOn: day(x.due_on)!, answeredOn: answers[0] ?? null };
+    });
+  }
+
   /* an incoming letter answering ours: the matching recipient is answered (by name or organization; the only one when
      one alone was asked) */
   private async markAnswered(trx: Kysely<any>, links: LinkBody[], from: PartyBody) {

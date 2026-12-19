@@ -9,15 +9,24 @@ export const WEATHER = ['clear', 'cloudy', 'rain', 'heavy-rain', 'snow', 'wind',
 export const STOPPAGE_CAUSES = ['client', 'consultant', 'supplier', 'permits', 'force-majeure', 'contractor', 'other'] as const;
 export const OFFICE_STATUS = ['P', 'A', 'L', 'M'] as const;
 /* the parts of the form; a unit shows the ones of its phase (legacy DR_FS, DR_NAT) */
-export const SITE_SECTIONS = ['work', 'completed', 'attendance', 'office', 'equipment', 'deliveries', 'conditions', 'stoppages', 'notes', 'photos'] as const;
+export const SITE_SECTIONS = ['work', 'completed', 'attendance', 'office', 'equipment', 'deliveries', 'conditions', 'stoppages', 'notes', 'photos', 'piecework', 'stages', 'quality', 'letters', 'procurement'] as const;
+/* F-020: the parts added for the nature of a unit (legacy drnat.js); a unit saved before them shows its phase's defaults for these */
+export const NATURE_SECTIONS = ['piecework', 'stages', 'quality', 'letters', 'procurement'] as const;
 export type SiteSection = (typeof SITE_SECTIONS)[number];
 export const DEFAULT_SECTIONS: Record<SitePhase, SiteSection[]> = {
-  C: ['work', 'completed', 'attendance', 'equipment', 'deliveries', 'conditions', 'stoppages', 'notes', 'photos'],
-  O: ['office', 'stoppages', 'notes', 'photos'],
-  E: ['work', 'completed', 'office', 'stoppages', 'notes', 'photos'],
-  P: ['completed', 'deliveries', 'stoppages', 'notes', 'photos'],
-  G: ['completed', 'stoppages', 'notes', 'photos'],
+  C: ['work', 'completed', 'attendance', 'piecework', 'equipment', 'deliveries', 'conditions', 'quality', 'stoppages', 'notes', 'photos'],
+  O: ['office', 'letters', 'stoppages', 'notes', 'photos'],
+  E: ['work', 'completed', 'office', 'letters', 'stoppages', 'notes', 'photos'],
+  P: ['completed', 'stages', 'procurement', 'deliveries', 'letters', 'stoppages', 'notes', 'photos'],
+  G: ['completed', 'stages', 'letters', 'stoppages', 'notes', 'photos'],
 };
+/* the sections a unit shows: its own list; the nature parts it never chose either way follow its phase */
+export function unitSections(phase: SitePhase, saved: readonly string[] | null | undefined): SiteSection[] {
+  if (!saved) return [...DEFAULT_SECTIONS[phase]];
+  const own = saved.filter((k): k is SiteSection => (SITE_SECTIONS as readonly string[]).includes(k));
+  if (own.some((k) => (NATURE_SECTIONS as readonly string[]).includes(k))) return own;
+  return [...own, ...DEFAULT_SECTIONS[phase].filter((k) => (NATURE_SECTIONS as readonly string[]).includes(k))];
+}
 
 /* a person: a member of the company (user id) or a name of someone outside it */
 export type PersonRef = string;
@@ -31,7 +40,13 @@ export interface WorkLine {
   foreman?: PersonRef | null; helpers?: PersonRef[]; subcontractor?: string | null; people?: number | null;
   /* S-3d-1 (ADR-093): the measurement keys (quantities only) */
   componentId?: string | null; locationIds?: string[]; tags?: string[]; extra?: Record<string, string | number | boolean | null>;
+  /* F-020: a subcontractor's work against a line of its signed subcontract (contracts); the quantity is the line's unit */
+  contractId?: string | null; contractItem?: string | null;
 }
+/* F-020: piecework (legacy ktr): a person who took a job by the piece today; counted a full day */
+export interface PieceworkLine { id: string; person: PersonRef; work: string; quantity?: number | null; unit?: string | null; note?: string | null }
+/* F-020: a procurement or permit stage completed today: a step of a staged activity of the schedule (legacy r.pk) */
+export interface StageLine { id: string; activityId: string; step: string; note?: string | null }
 export interface DailyReportContent {
   work: WorkLine[];
   completed: string[];
@@ -48,11 +63,13 @@ export interface DailyReportContent {
   deliveries?: { id: string; materialId?: string | null; name?: string | null; unit?: string | null; quantity: number; supplier?: string | null; waybill?: string | null; note?: string | null }[];
   notes: { summary?: string | null; problems?: string | null; problemsOwner?: string | null; tomorrow?: string | null };
   photos: string[];
+  piecework?: PieceworkLine[];
+  stages?: StageLine[];
 }
 export const emptyReport = (): DailyReportContent => ({ work: [], completed: [], attendance: [], office: [], equipment: [], deliveries: [], conditions: {}, stoppages: [], notes: {}, photos: [] });
 
 export interface SiteWorkItem { id: string; number: string; title: string; unit: string; quantity: number | null; activityId: string | null; weight: number; /* S-3d-1: 'quantity' (default), or measured by place ('location', 'tag', 'tag+location') */ trackedBy?: string }
-export interface ReportIssue { path: string; code: 'required' | 'positive' | 'over-remaining' | 'unit' | 'who' | 'cause' | 'hours' | 'unknown-work' | 'too-many' | 'range' | 'future' | 'machine-count' | 'machine-twice' | 'places' }
+export interface ReportIssue { path: string; code: 'required' | 'positive' | 'over-remaining' | 'unit' | 'who' | 'cause' | 'hours' | 'unknown-work' | 'too-many' | 'range' | 'future' | 'machine-count' | 'machine-twice' | 'places' | 'line' | 'stage-twice' }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -69,6 +86,8 @@ export function pruneReport(c: DailyReportContent): DailyReportContent {
     equipment: c.equipment.filter((e) => txt(e.name)),
     stoppages: c.stoppages.filter((s) => num(s.hours) || txt(s.note) || s.activityId),
     deliveries: (c.deliveries ?? []).filter((d) => d.materialId || txt(d.name) || num(d.quantity)),
+    piecework: (c.piecework ?? []).filter((k) => txt(k.person) || txt(k.work) || num(k.quantity)),
+    stages: (c.stages ?? []).filter((x) => x.activityId || txt(x.step) || txt(x.note)),
     completed: [...new Set(c.completed)],
     photos: [...new Set(c.photos)],
   };
@@ -83,8 +102,11 @@ export function checkReport(c: DailyReportContent, items: ReadonlyMap<string, Si
     const p = `work.${i}`;
     const item = w.workItemId ? items.get(w.workItemId) : null;
     if (w.workItemId && !item) out.push({ path: p, code: 'unknown-work' });
-    if (!item && !txt(w.free?.title)) out.push({ path: `${p}.title`, code: 'required' });
-    if (!item && txt(w.free?.title) && !txt(w.free?.unit)) out.push({ path: `${p}.unit`, code: 'unit' });
+    /* F-020: a subcontractor's line of contract names the work by itself (its description and unit) */
+    const onLine = w.kind === 'subcontract' && !!w.contractId && !!w.contractItem;
+    if (!item && !onLine && !txt(w.free?.title)) out.push({ path: `${p}.title`, code: 'required' });
+    if (!item && !onLine && txt(w.free?.title) && !txt(w.free?.unit)) out.push({ path: `${p}.unit`, code: 'unit' });
+    if (w.kind === 'subcontract' && w.contractId && !w.contractItem) out.push({ path: `${p}.line`, code: 'line' });
     /* DEF-212: a work measured by place or tag counts its places (ADR-093; PCX-01 refuses a quantity or "done" on it), so
        it needs places, not a quantity */
     const keyed = !!item?.trackedBy && item.trackedBy !== 'quantity';
@@ -93,7 +115,7 @@ export function checkReport(c: DailyReportContent, items: ReadonlyMap<string, Si
     else if (lump) { if (!w.done) out.push({ path: `${p}.quantity`, code: 'positive' }); }
     else if (!(num(w.quantity) && w.quantity > 0)) out.push({ path: `${p}.quantity`, code: 'positive' });
     if (w.kind === 'crew' && !w.foreman && !(w.helpers ?? []).length) out.push({ path: `${p}.who`, code: 'who' });
-    if (w.kind === 'subcontract' && !txt(w.subcontractor)) out.push({ path: `${p}.who`, code: 'who' });
+    if (w.kind === 'subcontract' && !txt(w.subcontractor) && !w.contractId) out.push({ path: `${p}.who`, code: 'who' });
     if (num(w.hours) && (w.hours < 0 || w.hours > 24)) out.push({ path: `${p}.hours`, code: 'hours' });
     if (item && item.quantity !== null && num(w.quantity)) used.set(item.id, (used.get(item.id) ?? 0) + w.quantity);
   });
@@ -105,6 +127,15 @@ export function checkReport(c: DailyReportContent, items: ReadonlyMap<string, Si
   (c.deliveries ?? []).forEach((d, i) => {
     if (!d.materialId && !txt(d.name)) out.push({ path: `deliveries.${i}.material`, code: 'required' });
     if (!(num(d.quantity) && d.quantity > 0)) out.push({ path: `deliveries.${i}.quantity`, code: 'positive' });
+  });
+  (c.piecework ?? []).forEach((k, i) => {
+    if (!txt(k.person)) out.push({ path: `piecework.${i}.person`, code: 'who' });
+    if (!txt(k.work)) out.push({ path: `piecework.${i}.work`, code: 'required' });
+    if (k.quantity !== null && k.quantity !== undefined && !(num(k.quantity) && k.quantity > 0)) out.push({ path: `piecework.${i}.quantity`, code: 'positive' });
+  });
+  (c.stages ?? []).forEach((x, i) => {
+    if (!x.activityId || !txt(x.step)) out.push({ path: `stages.${i}.step`, code: 'required' });
+    else if ((c.stages ?? []).findIndex((y) => y.activityId === x.activityId && txt(y.step) === txt(x.step)) !== i) out.push({ path: `stages.${i}.step`, code: 'stage-twice' });
   });
   c.attendance.forEach((a, i) => { if (num(a.hours) && (a.hours < 0 || a.hours > 24)) out.push({ path: `attendance.${i}.hours`, code: 'hours' }); });
   c.office.forEach((o, i) => { if (num(o.hours) && (o.hours < 0 || o.hours > 24)) out.push({ path: `office.${i}.hours`, code: 'hours' }); });
@@ -129,6 +160,8 @@ export function reportSummary(c: DailyReportContent, standardHours = 8): { peopl
     add(w.foreman, w.hours); for (const h of w.helpers ?? []) add(h, w.hours);
   }
   for (const a of c.attendance) add(a.person, a.hours);
+  /* F-020: piecework counts the person a full day whatever the hours (legacy ktr in the attendance) */
+  for (const k of c.piecework ?? []) add(k.person, standardHours);
   for (const o of c.office) if (o.status === 'P') add(o.person, o.hours);
   const own = [...seen.values()];
   return {
@@ -177,6 +210,25 @@ export function progressFromReports(reports: readonly ApprovedReport[], items: r
   }
   const ids = new Set([...byActivity.keys(), ...forced.keys(), ...start.keys()]);
   return [...ids].filter((aid) => start.has(aid)).map((aid) => ({ activityId: aid, percent: pct(aid), actualStart: start.get(aid) ?? null, actualFinish: finish.get(aid) ?? null }));
+}
+
+/* F-020: the status columns of a printed report (legacy dr print): for each work of the list measured by quantity, the
+   quantity today, the cumulative (approved before the day + today), the total of the work and the percent done (capped
+   display at the total, never hidden beyond it: an excess shows above 100). Works outside the list and works by place
+   have no total here (their progress is project controls'). */
+export interface WorkStatusRow { workItemId: string; today: number; cumulative: number; total: number; percent: number }
+export function workStatus(work: readonly Pick<WorkLine, 'workItemId' | 'quantity'>[], items: ReadonlyMap<string, SiteWorkItem>, approvedBefore: Readonly<Record<string, number>>): WorkStatusRow[] {
+  const today = new Map<string, number>();
+  for (const w of work) {
+    const it = w.workItemId ? items.get(w.workItemId) : null;
+    if (!it || it.quantity === null || (it.trackedBy && it.trackedBy !== 'quantity')) continue;
+    today.set(it.id, (today.get(it.id) ?? 0) + (num(w.quantity) ? w.quantity : 0));
+  }
+  const r = (n: number) => Math.round(n * 10000) / 10000;
+  return [...today].map(([id, q]) => {
+    const it = items.get(id)!; const total = it.quantity!; const cumulative = r((approvedBefore[id] ?? 0) + q);
+    return { workItemId: id, today: r(q), cumulative, total, percent: total > 0 ? Math.round((cumulative / total) * 10000) / 100 : 0 };
+  });
 }
 
 /* ---------- S-2: materials (legacy drBal) ---------- */

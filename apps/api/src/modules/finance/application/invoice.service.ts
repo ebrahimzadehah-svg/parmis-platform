@@ -276,6 +276,27 @@ export class InvoiceService {
     }, new Decimal(0));
   }
 
+  /* F-052: the dated receipts on a module's invoices, by source key (a bounced or cancelled cheque received nothing);
+     read by contracts for the finance cost of late payment */
+  async receiptsOf(db: Kysely<any>, le: string, module: string, type: string, keys: readonly string[]): Promise<Map<string, { date: string; amount: string }[]>> {
+    const out = new Map<string, { date: string; amount: string }[]>();
+    if (!keys.length) return out;
+    const inv = await db.selectFrom('fin_invoices').select(['id', 'source_key']).where('legal_entity_id', '=', toBin(le)).where('source_module', '=', module).where('source_type', '=', type).where('source_key', 'in', [...keys]).where('credit', '=', false).execute() as Row[];
+    if (!inv.length) return out;
+    const al = await db.selectFrom('fin_allocations as a').leftJoin('fin_treasury_txns as t', 't.id', 'a.txn_id').leftJoin('fin_cheques as q', 'q.id', 'a.txn_id')
+      .select(['a.invoice_id', 'a.amount', 't.date as tdate', 'q.due_date as qdate', 'q.state as qstate']).where('a.invoice_id', 'in', inv.map((i) => i.id)).execute() as Row[];
+    for (const i of inv) {
+      const k = String(i.source_key);
+      const list = al.filter((a) => fromBin(a.invoice_id) === fromBin(i.id)).flatMap((a) => {
+        const d = day(a.tdate ?? a.qdate);
+        const counts = d !== null && (a.tdate !== null && a.tdate !== undefined ? true : chequeSettles(a.qstate as ChequeState));
+        return counts ? [{ date: d!, amount: new Decimal(a.amount).toString() }] : [];
+      });
+      out.set(k, [...(out.get(k) ?? []), ...list]);
+    }
+    return out;
+  }
+
   /* a credit note of an issued invoice: some or all of its lines (quantities at most the invoice's), issued at once */
   async creditNote(ctx: RequestContext, id: string, b: { date: string; lines: { index: number; quantity: string }[]; reason: string; subject?: 'correction' | 'return' | null }): Promise<{ id: string; number: number; voucherId: string }> {
     const { inv, le } = await this.row(ctx, id);

@@ -9,7 +9,7 @@ export const manifest = defineManifest({
   kind: 'business',
   tablePrefix: 'con_',
   entitlement: 'contracts',
-  dependsOn: { required: ['company-core', 'identity', 'audit', 'platform'], optional: ['finance', 'project-controls', 'site', 'quality'] },
+  dependsOn: { required: ['company-core', 'identity', 'audit', 'platform'], optional: ['finance', 'project-controls', 'site', 'quality', 'correspondence', 'documents'] },
   permissions: [
     /* see the contracts and certificates of a place (the subcontract prices need rates.view as well) */
     'contracts.contract.view',

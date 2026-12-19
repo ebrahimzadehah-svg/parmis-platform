@@ -2154,6 +2154,23 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
     const bal = await x.balance(ctxOf(pm), pA);
     const b1 = bal.rows.find((r) => r.materialId === m1);
     record('materials: delivered from the approved reports, consumed by the works × their factor', b1?.received === 20 && b1.consumed === 30.6 && b1.stock === -10.6 && b1.left === 480, JSON.stringify(b1 ?? null));
+    /* F-020: the nature parts: piecework counts a full day, the status columns read the approved quantity before the day,
+       the day's feed answers from every module, a subcontractor's line must be a line of a signed subcontract */
+    {
+      const { SiteDayService } = await import('./modules/site/application/day.service');
+      const r5 = (await site.create(ctxOf(rep), pA, { unitId: unit, date: '2026-01-16' })).id;
+      const g5 = await site.get(ctxOf(rep), r5);
+      const u5 = await site.update(ctxOf(rep), r5, { ...content, work: [{ id: 'f1', kind: 'crew', workItemId: w1, quantity: 10, foreman: rep, hours: 4 }], piecework: [{ id: 'k1', person: 'Piece Worker', work: 'Formwork of row 3', quantity: 12, unit: 'm2' }], stoppages: [] } as never, g5.version);
+      const s5 = await site.get(ctxOf(rep), r5) as unknown as { people: number; manHours: number; approvedBefore: Record<string, number>; content: { piecework?: unknown[] } };
+      const feed = await app.get(SiteDayService).feed(ctxOf(rep), r5);
+      const u5b = await site.update(ctxOf(rep), r5, { ...content, work: [{ id: 'f1', kind: 'crew', workItemId: w1, quantity: 10, foreman: rep }, { id: 'f2', kind: 'subcontract', contractId: '0190a000-0000-7000-8000-00000000c0de', contractItem: 'B2', quantity: 5 }], stoppages: [] } as never, u5.version);
+      const badLine = await site.submit(ctxOf(rep), r5, u5b.version).then(() => 'ok', (e) => JSON.stringify((e as { errors?: unknown; slug?: string }).errors ?? (e as { slug?: string }).slug));
+      record('site F-020: piecework is kept and counts its person a full day (crew 4 h + piece worker 8 h = 2 people, 12 man-hours); the print\'s cumulative reads the 30 approved before the day; the day\'s feed answers (quality, letters, purchasing, staged activities, subcontracts); a subcontractor\'s line that is no line of a signed subcontract is refused',
+        s5.people === 2 && s5.manHours === 12 && s5.approvedBefore[w1] === 30 && (s5.content.piecework ?? []).length === 1 && feed.date === '2026-01-16' && Array.isArray(feed.quality) && Array.isArray(feed.letters) && Array.isArray(feed.subcontracts) && Array.isArray(feed.staged)
+          && badLine.includes('work.1.line'),
+        JSON.stringify({ people: s5.people, mh: s5.manHours, before: s5.approvedBefore, feed: { q: feed.quality.length, l: feed.letters.length, s: feed.subcontracts.length }, badLine }));
+      await site.remove(ctxOf(rep), r5);
+    }
     record('addenda: none on a draft; the writer adds one to the approved report without changing it', (await slug(x.addAddendum(ctxOf(rep), (await site.create(ctxOf(rep), pA, { unitId: unit, date: '2026-01-13' })).id, { note: 'x', photos: [] }))) === 'invalid-state'
       && (await slug(x.addAddendum(ctxOf(rep), r4, { note: 'The pour finished at 21:00', photos: [] }))) === 'ok' && (await x.addenda(ctxOf(sup), r4)).addenda.length === 1 && (await site.get(ctxOf(rep), r4)).status === 'approved');
     record('addenda: a member of another project cannot read them (404)', (await slug(x.addenda(ctxOf(outsider), r4))) === 'not-found');
@@ -4995,6 +5012,50 @@ async function contractsSelftest(database: Database, mig: Kysely<any>, emails: s
     record('contracts: a subcontractor\'s certificate of 600 books Dr cost 600 / Cr payable 570, insurance deposit 30; then only the 400 difference (380, 20); a correction down to 900 books the difference back (payable 95, deposit 5 debited, cost 100 credited); the rules are fixed once a certificate is approved (F-11a scenario B)',
       lineSet(vb1) === '211001:0:570,211109:0:30,511103:600:0' && lineSet(vb2) === '211001:0:380,211109:0:20,511103:400:0' && lineSet(vb3) === '211001:95:0,211109:5:0,511103:0:100' && rulesLocked === 'invalid-state',
       JSON.stringify({ b1: lineSet(vb1), b2: lineSet(vb2), b3: lineSet(vb3), rulesLocked, asAcc }));
+
+    /* ---------- F-015/F-052: the delay and loss claim of a client contract ---------- */
+    {
+      const { ClaimsService } = await import('./modules/contracts/public-api');
+      const claims = app.get(ClaimsService);
+      const { id: cl } = await con.create(ctxOf(eng), { legalEntityId: le, projectId: pA, direction: 'client', kind: 'unit-price', code: 'C-CL', title: 'Claimed contract', partyCode: 'EMP-1', currency: 'IRR', initialAmount: '3650000', startsOn: '2026-01-01', endsOn: '2026-12-31' });
+      const stopId = uuidv7();
+      await mig.insertInto('site_stoppages').values({ tenant_id: toBin(tid), id: toBin(stopId), project_id: toBin(pA), number: 'CP-STP-001', cause: 'client', title: 'Site not handed over', started_on: '2026-10-01', ended_on: '2026-10-10', status: 'confirmed', created_by: toBin(admin), updated_by: toBin(admin) }).execute();
+      await mig.insertInto('site_stoppages').values({ tenant_id: toBin(tid), id: toBin(uuidv7()), project_id: toBin(pA), number: 'CP-STP-002', cause: 'client', title: 'Open, not evidence yet', started_on: '2026-11-01', status: 'open', created_by: toBin(admin), updated_by: toBin(admin) }).execute();
+      const g0 = await claims.get(ctxOf(eng), cl, '2026-11-20');
+      const byOutsiderClaim = await slug(claims.get(ctxOf(outsider), cl));
+      const onSubcontract = await slug(claims.get(ctxOf(eng), cb));
+      const e1 = await claims.fromSource(ctxOf(eng), cl, { source: 'stoppage', key: stopId });
+      const twice = await slug(claims.fromSource(ctxOf(eng), cl, { source: 'stoppage', key: stopId }));
+      const e2 = await claims.createEvent(ctxOf(eng), cl, { title: 'Our crane broke', cause: 'contractor', from: '2026-10-05', to: '2026-10-07' });
+      const g1 = await claims.get(ctxOf(eng), cl, '2026-11-20');
+      const ev1 = g1.events.find((x) => x.id === e1.id)!; const ev2 = g1.events.find((x) => x.id === e2.id)!;
+      record('claims F-052: a confirmed stoppage (not an open one) is offered as a source and makes one event filled from it (DL-01, 10 days, client, time and cost); a second time refused; the contractor\'s own event is not claimable; not outside one\'s project; only a contract with the client',
+        g0.candidates.stoppages.length === 1 && g0.candidates.stoppages[0]!.ref === 'CP-STP-001' && ev1.code === 'DL-01' && ev1.days === 10 && ev1.cause === 'client' && ev1.entitlement === 'time-cost' && ev1.sourceRef === 'CP-STP-001'
+          && twice === 'already-used' && ev2.entitlement === 'none' && ev2.net === 0 && g1.candidates.stoppages.length === 0 && byOutsiderClaim === 'permission-denied' && onSubcontract === 'invalid-state'
+          && g1.summary.lateNotice.includes(e1.id) && g1.summary.unknownCritical.includes(e1.id),
+        JSON.stringify({ cand: g0.candidates.stoppages, ev1: { code: ev1.code, days: ev1.days, cause: ev1.cause, ent: ev1.entitlement }, twice, ev2: ev2.entitlement, byOutsiderClaim, onSubcontract, late: g1.summary.lateNotice.length }));
+      await claims.updateEvent(ctxOf(eng), e1.id, { title: ev1.title, cause: 'client', from: '2026-10-01', to: '2026-10-10', criticalManual: 'critical', notifiedOn: '2026-10-12', noticeRef: 'L-1405-77', expectedVersion: ev1.version });
+      const heads = g1.heads.map((h) => ({ kind: h.kind, on: h.kind === 'head-office' || h.kind === 'finance', mode: h.mode, value: null, note: null }));
+      await claims.save(ctxOf(eng), cl, { settings: { noticeDays: 14, payDays: 30, financeRatePct: '20', headOfficePct: '7', profitPct: '0', productivityPct: '0', siteOverheadMonthly: null, labourCost: null }, heads, deductions: [{ title: 'Penalty', amount: '1000' }], number: 'CLM-1', expectedVersion: 0 });
+      const g2 = await claims.get(ctxOf(eng), cl, '2026-11-20');
+      const ho2 = g2.heads.find((h) => h.kind === 'head-office')!;
+      const sub = await claims.submit(ctxOf(eng), cl, { submittedOn: '2026-11-15', ref: 'CLM-1', expectedVersion: g2.version });
+      const g3 = await claims.get(ctxOf(eng), cl, '2026-11-20');
+      const ev1s = g3.events.find((x) => x.id === e1.id)!;
+      const below = await slug(claims.setState(ctxOf(eng), e1.id, { state: 'accepted', eotApproved: 8, decidedOn: '2026-11-18', decisionRef: 'K-9', expectedVersion: ev1s.version }));
+      const noRef = await slug(claims.setState(ctxOf(eng), e1.id, { state: 'partial', eotApproved: 8, expectedVersion: ev1s.version }));
+      await claims.setState(ctxOf(eng), e1.id, { state: 'partial', eotApproved: 8, decidedOn: '2026-11-18', decisionRef: 'K-9', expectedVersion: ev1s.version });
+      const g4 = await claims.get(ctxOf(eng), cl, '2026-11-20');
+      const ho4 = g4.heads.find((h) => h.kind === 'head-office')!;
+      const removeDecided = await slug(claims.removeEvent(ctxOf(eng), e1.id));
+      await claims.removeEvent(ctxOf(eng), e2.id);
+      const g5 = await claims.get(ctxOf(eng), cl, '2026-11-20');
+      record('claims F-052: notified and marked critical, the event asks 10 days; head office (Hudson) 3,650,000 × 7 % × 10 ÷ 365 = 7,000, less the penalty 1,000 = 6,000 net; submitting puts the notified claimable event in the claim (not the contractor\'s); the client\'s 8 days need its letter and are "partly accepted" (accepted below the net refused); then the extension and the head office follow the client: 5,600; a decided event is kept, a recorded one removed',
+        g2.summary.netCritical === 10 && ho2.amount === '7000' && g2.totals.net === '6000' && sub.submitted === 1 && ev1s.state === 'submitted' && g3.events.find((x) => x.id === e2.id)!.state === 'draft'
+          && below === 'accepted-below-net' && noRef === 'validation' && g4.summary.extension === 8 && g4.summary.compensableDays === 8 && ho4.amount === '5600' && g4.text.submittedRef === 'CLM-1'
+          && removeDecided === 'invalid-state' && g5.events.length === 1,
+        JSON.stringify({ net: g2.summary.netCritical, ho2: ho2.amount, total: g2.totals.net, sub, st: ev1s.state, below, noRef, ext: g4.summary.extension, ho4: ho4.amount, removeDecided, left: g5.events.length }));
+    }
   } finally {
     await app.close();
     for (const k of keys) { const p = prev.find((x) => x.key === k); if (p && !['beta', 'ga'].includes(String(p.availability))) await mig.updateTable('plat_modules').set({ availability: p.availability }).where('key', '=', k).execute(); }

@@ -103,6 +103,12 @@ export class InventoryService {
   }
 
   /* the places where one may set up warehouses (legal entities and projects), and whether one keeps the items */
+  /* F-020: the receipts of a project's goods on a day (site shows them in the daily report of a procurement unit) */
+  async dayReceipts(db: Kysely<any>, projectId: string, date: string): Promise<{ ref: string | null; title: string }[]> {
+    const rows = await db.selectFrom('inv_documents').select(['number', 'party_code', 'party_name', 'delivery_ref']).where('project_id', '=', toBin(projectId)).where('kind', '=', 'receipt').where('doc_date', '=', date).where('state', '=', 'posted').orderBy('number').limit(200).execute() as Row[];
+    return rows.map((d) => ({ ref: d.number ?? null, title: [d.party_name ?? d.party_code, d.delivery_ref].filter(Boolean).join(' · ') }));
+  }
+
   async places(ctx: RequestContext) {
     this.me(ctx);
     const db = this.database.tenant(ctx);

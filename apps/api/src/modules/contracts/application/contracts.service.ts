@@ -17,7 +17,7 @@ import { AuditService } from '../../audit/public-api';
 import { AuthzService, applyScope } from '../../company-core/public-api';
 import { PlatformService } from '../../platform/public-api';
 import { FinanceService, GuaranteeService, InvoiceHoldRegistry, InvoiceService } from '../../finance/public-api';
-import { SiteService } from '../../site/public-api';
+import { SiteDayRegistry, SiteService } from '../../site/public-api';
 import { QualityService } from '../../quality/public-api';
 import { CostFeed, ProgressCellService } from '../../project-controls/public-api';
 
@@ -53,9 +53,20 @@ export class ContractsService {
     @Inject(CostFeed) private readonly costs: CostFeed,
     @Inject(InvoiceHoldRegistry) holds: InvoiceHoldRegistry,
     @Inject(GuaranteeService) private readonly guarantees: GuaranteeService,
+    @Inject(SiteDayRegistry) day: SiteDayRegistry,
   ) {
+    /* F-020: the daily report records a subcontractor's work against the lines of its signed subcontract (no prices) */
+    day.registerSubcontracts({ ofProject: (db, p) => this.subcontractsOf(db, p) });
     /* C-09: a subcontractor's final installment is held in finance until the contract's clearance is approved */
     holds.register('contracts', (db, le, items) => this.heldInvoices(db, items));
+  }
+
+  async subcontractsOf(db: Kysely<any>, projectId: string) {
+    const cs = await db.selectFrom('con_contracts').select(['id', 'code', 'title', 'party_code', 'party_name']).where('project_id', '=', toBin(projectId)).where('direction', '=', 'subcontract').where('state', '=', 'signed').orderBy('code').limit(500).execute() as Row[];
+    if (!cs.length) return [];
+    const items = await db.selectFrom('con_items').select(['contract_id', 'code', 'description', 'unit', 'quantity', 'sort']).where('contract_id', 'in', cs.map((c) => c.id)).orderBy('sort').execute() as Row[];
+    return cs.map((c) => ({ id: fromBin(c.id), code: c.code, title: c.title, party: c.party_name ?? c.party_code,
+      items: items.filter((i) => fromBin(i.contract_id) === fromBin(c.id)).map((i) => ({ code: i.code, description: i.description, unit: i.unit, quantity: new Decimal(String(i.quantity)).toString() })) }));
   }
 
   private me(ctx: RequestContext) { if (ctx.actor.kind !== 'user') throw denied('Contracts are kept by people'); return ctx.actor.userId; }

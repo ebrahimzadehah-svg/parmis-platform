@@ -19,7 +19,7 @@ import { IdentityService } from '../../identity/public-api';
 import { DocumentsService } from '../../documents/public-api';
 import { NotificationService } from '../../notification/public-api';
 import { NumberingService } from '../../numbering/public-api';
-import { SiteService } from '../../site/public-api';
+import { SiteDayRegistry, SiteService } from '../../site/public-api';
 import { CapaService } from '../../workflow/public-api';
 import { EngineeringService } from '../../engineering/public-api';
 import { OutboxService } from '../../jobs/public-api';
@@ -60,9 +60,25 @@ export class QualityService {
     @Inject(EngineeringService) private readonly engineering: EngineeringService,
     @Inject(OutboxService) private readonly outbox: OutboxService,
     @Inject(ProgressCellRegistry) cells: ProgressCellRegistry,
+    @Inject(SiteDayRegistry) day: SiteDayRegistry,
   ) {
     /* PC-x: project controls reads the accepted cells (less those under an open nonconformity) through here */
     cells.registerQuality({ acceptedCellsOf: (db, p, w) => this.acceptedCellsOf(db, p, w) });
+    /* F-020: the day's inspections and nonconformities, shown in the daily report of the project */
+    day.registerQuality({ items: (db, p, d) => this.dayItems(db, p, d) });
+  }
+  /* F-020 (legacy drQcForms): inspections requested or inspected, nonconformities raised or closed on a day (UTC day of
+     the instant); read only by site */
+  async dayItems(db: Kysely<any>, projectId: string, date: string) {
+    const from = `${date} 00:00:00`; const to = `${date} 23:59:59.999`;
+    const ins = await db.selectFrom('qc_inspections').select(['id', 'number', 'work_label', 'location', 'state', 'result', 'requested_at', 'inspected_at']).where('project_id', '=', toBin(projectId))
+      .where((eb) => eb.or([eb.and([eb('requested_at', '>=', from), eb('requested_at', '<=', to)]), eb.and([eb('inspected_at', '>=', from), eb('inspected_at', '<=', to)])])).orderBy('number').limit(200).execute() as Record<string, any>[];
+    const ncr = await db.selectFrom('qc_ncrs').select(['id', 'number', 'title', 'state', 'severity', 'raised_at', 'closed_at']).where('project_id', '=', toBin(projectId))
+      .where((eb) => eb.or([eb.and([eb('raised_at', '>=', from), eb('raised_at', '<=', to)]), eb.and([eb('closed_at', '>=', from), eb('closed_at', '<=', to)])])).orderBy('number').limit(200).execute() as Record<string, any>[];
+    return [
+      ...ins.map((x) => ({ kind: 'inspection', ref: x.number ?? null, title: [x.work_label, x.location].filter(Boolean).join(' · ') || '—', state: x.result ?? x.state, link: null })),
+      ...ncr.map((x) => ({ kind: 'ncr', ref: x.number ?? null, title: x.title, state: x.state, link: `/quality/ncr/${fromBin(x.id)}` })),
+    ];
   }
   /* ADR-089: the reference documents named by points, as engineering knows them now (current revision, usable) */
   private async references(db: Kysely<any>, ids: string[]) {

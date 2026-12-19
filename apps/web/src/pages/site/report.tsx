@@ -5,10 +5,10 @@
    approvals inbox. The print is the formal sheet with the company's logo and the signatures of the route; the day print
    gathers every report of the project's day. */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { CalendarClock, Copy, Printer, Send, Trash2, Undo2, XCircle, Plus, Minus, HardHat, Users, Truck, CloudSun, OctagonPause, NotebookPen, Camera, CheckCircle2, Briefcase, PackageCheck, Bookmark, Lock, Zap } from 'lucide-react';
+import { CalendarClock, Copy, Printer, Send, Trash2, Undo2, XCircle, Plus, Minus, HardHat, Users, Truck, CloudSun, OctagonPause, NotebookPen, Camera, CheckCircle2, Briefcase, PackageCheck, Bookmark, Lock, Zap, Hammer, ListChecks, ClipboardCheck, Mail, ShoppingCart } from 'lucide-react';
 import { ApprovalTimeline, Badge, Button, Checkbox, Panel, Segmented, cn, type TimelineStep } from '@pax/ui';
 import {
-  OFFICE_STATUS, STOPPAGE_CAUSES, WEATHER, checkReport, expandTagRange, pruneReport, repeatedQuantities, reportSummary, todaysActivities,
+  OFFICE_STATUS, STOPPAGE_CAUSES, WEATHER, checkReport, expandTagRange, pruneReport, repeatedQuantities, reportSummary, todaysActivities, unitSections, workStatus, type SitePhase,
   type DailyReportContent, type ReportIssue, type SiteWorkItem, type WorkLine,
 } from '@pax/domain';
 import { api, ApiError } from '@/lib/api';
@@ -25,11 +25,12 @@ import { usePeopleList } from '../forms/fields';
 import { FileChips, FilesInput } from '../forms/files';
 import type { FileMeta } from '@/lib/files';
 import { DeliveriesEditor, ReportExtras, useExtras } from './extras';
+import { FeedList, PieceworkSection, StagesSection, SubcontractFields, useDayFeed, type DayFeed } from './nature';
 import { REPORT_TONE, todayIso, useActivities, useSite, type Activity, type ReportStatus, type ReportSummary, type SiteOverview } from './site';
 
 interface Detail extends ReportSummary {
   unitName: string; phase: string; content: DailyReportContent; photos: (FileMeta & { uploadedAt: string | null })[]; lock: string | null; cancelReason: string | null;
-  remaining: Record<string, number>; names: Record<string, string | null>; recentQuantities?: Record<string, (number | null)[]>;
+  remaining: Record<string, number>; names: Record<string, string | null>; recentQuantities?: Record<string, (number | null)[]>; approvedBefore?: Record<string, number>;
   request: null | { id: string; status: string; round: number; currentStage: string | null; due: string | null;
     route: { key: string; name: string; skipped: boolean | string | null; groups: { label: string; members: string[]; fallback?: boolean }[] }[];
     history: { seq: number; round: number; stage: string | null; action: string; actor: string; comment: string | null; reason: string | null; at: string }[] };
@@ -65,7 +66,9 @@ function Report({ d, reload }: { d: Detail; reload: () => void }) {
   const machines = useResource((signal) => (eqpOn ? api<{ items: { id: string; code: string; name: string }[] }>('GET', `/equipment/projects/${d.projectId}/machines?day=${d.date}`, { signal, quiet: true }).catch(() => ({ items: [] })) : Promise.resolve({ items: [] })), [eqpOn, d.projectId, d.date], ['equipment']);
   const fleet = machines.data?.items ?? [];
   const unit = o?.units.find((u) => u.id === d.unitId);
-  const sections = new Set(unit?.sections ?? ['work', 'completed', 'attendance', 'office', 'equipment', 'deliveries', 'conditions', 'stoppages', 'notes', 'photos']);
+  /* F-020: the nature parts a unit never chose either way follow its phase */
+  const sections = new Set<string>(unitSections(d.phase as SitePhase, unit?.sections ?? null));
+  const feed = useDayFeed(d.id).data ?? null;
   const extras = useExtras(d.id, d.status === 'submitted' || d.status === 'approved');
   const [c, setC] = useState<DailyReportContent>(d.content);
   const [version, setVersion] = useState(d.version);
@@ -140,7 +143,7 @@ function Report({ d, reload }: { d: Detail; reload: () => void }) {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="flex min-w-0 flex-col gap-4">
           {sections.has('work') && <Section icon={<HardHat className="size-4" />} title={t.site.sec.work} count={c.work.length}>
-            <WorkSection c={c} setC={setC} edit={edit} o={o} items={items} remaining={d.remaining} acts={acts.data?.items ?? []} names={d.names} issueAt={issueAt} date={d.date} unitId={d.unitId} recent={d.recentQuantities ?? {}} />
+            <WorkSection c={c} setC={setC} edit={edit} o={o} items={items} remaining={d.remaining} acts={acts.data?.items ?? []} names={d.names} issueAt={issueAt} date={d.date} unitId={d.unitId} recent={d.recentQuantities ?? {}} feed={feed} />
           </Section>}
           {sections.has('completed') && (o?.schedule || c.completed.length > 0) && <Section icon={<CheckCircle2 className="size-4" />} title={t.site.sec.completed} count={c.completed.length}>
             <CompletedSection c={c} setC={setC} edit={edit} acts={acts.data?.items ?? []} date={d.date} />
@@ -153,6 +156,15 @@ function Report({ d, reload }: { d: Detail; reload: () => void }) {
                 <Num key="h" value={r.hours} onChange={(hours) => set({ ...r, hours })} edit={edit} max={24} />,
               ]} />
           </Section>}
+          {(sections.has('piecework') || (c.piecework ?? []).length > 0) && <Section icon={<Hammer className="size-4" />} title={t.site.sec.piecework} count={(c.piecework ?? []).length}>
+            <PieceworkSection c={c} setC={setC} edit={edit} person={(v, set) => <PersonField value={v} onChange={set} edit={edit} names={d.names} />} />
+          </Section>}
+          {(sections.has('stages') || (c.stages ?? []).length > 0) && <Section icon={<ListChecks className="size-4" />} title={t.site.sec.stages} count={(c.stages ?? []).length}>
+            <StagesSection c={c} setC={setC} edit={edit} feed={feed} />
+          </Section>}
+          {sections.has('quality') && <Section icon={<ClipboardCheck className="size-4" />} title={t.site.sec.quality} count={feed?.quality.length}><FeedList kind="quality" feed={feed} /></Section>}
+          {sections.has('letters') && <Section icon={<Mail className="size-4" />} title={t.site.sec.letters} count={feed?.letters.length}><FeedList kind="letters" feed={feed} /></Section>}
+          {sections.has('procurement') && <Section icon={<ShoppingCart className="size-4" />} title={t.site.sec.procurement} count={feed ? feed.procurement.orders.length + feed.procurement.receipts.length : undefined}><FeedList kind="procurement" feed={feed} /></Section>}
           {sections.has('office') && <Section icon={<Briefcase className="size-4" />} title={t.site.sec.office} count={c.office.length}>
             <Rows edit={edit} rows={c.office} onChange={(office) => setC({ ...c, office })} add={() => ({ person: '', status: 'P' }) as DailyReportContent['office'][number]} addLabel={t.site.addPerson}
               head={[t.site.person, t.site.presence, t.site.hours, t.site.tasks]} render={(r, set) => [
@@ -247,7 +259,7 @@ function Report({ d, reload }: { d: Detail; reload: () => void }) {
       {dlg === 'cancel' && <ReasonDialog title={t.site.cancelTitle} label={t.site.reason} onClose={() => setDlg(null)} onSubmit={(reason) => act(() => api('POST', `/site/reports/${d.id}/cancel`, { body: { reason, expectedVersion: version } }), t.site.cancelled)} />}
       {dlg === 'unapprove' && <ReasonDialog title={t.site.unapproveTitle} label={t.site.reason} onClose={() => setDlg(null)} onSubmit={(reason) => act(() => api('POST', `/site/reports/${d.id}/unapprove`, { body: { reason } }), t.site.unapproved)} />}
       {dlg === 'redate' && <RedateDialog onClose={() => setDlg(null)} onSubmit={(date) => act(async () => { const v = dirty ? await save(true) : version; await api('POST', `/site/reports/${d.id}/redate`, { body: { date, expectedVersion: v } }); }, t.site.redated)} />}
-      <PrintReport d={d} c={c} photoMeta={photoMeta} o={o} acts={acts.data?.items ?? []} />
+      <PrintReport d={d} c={c} photoMeta={photoMeta} o={o} acts={acts.data?.items ?? []}  feed={feed} />
     </>
   );
 }
@@ -434,9 +446,9 @@ function Rows<R>({ rows, onChange, add, addLabel, head, render, edit, issueAt }:
 }
 
 /* works done (legacy drWkCard): a crew of ours, a subcontractor or staff; a work of the list or one outside it */
-function WorkSection({ c, setC, edit, o, items, remaining, acts, names, issueAt, date, unitId, recent }: {
+function WorkSection({ c, setC, edit, o, items, remaining, acts, names, issueAt, date, unitId, recent, feed }: {
   c: DailyReportContent; setC: (c: DailyReportContent) => void; edit: boolean; o: SiteOverview | undefined; items: Map<string, SiteWorkItem>; remaining: Record<string, number>;
-  acts: Activity[]; names: Record<string, string | null>; issueAt: (p: string) => string[]; date: string; unitId: string; recent: Record<string, (number | null)[]>;
+  acts: Activity[]; names: Record<string, string | null>; issueAt: (p: string) => string[]; date: string; unitId: string; recent: Record<string, (number | null)[]>; feed: DayFeed | null;
 }) {
   const { t, fmt } = useT();
   const toast = useToast();
@@ -522,7 +534,8 @@ function WorkSection({ c, setC, edit, o, items, remaining, acts, names, issueAt,
               </label>}
               <label className="flex flex-col gap-1 text-xs text-fg-2">{t.site.hours}<Num value={w.hours} onChange={(hours) => set(i, { ...w, hours })} edit={edit} max={24} /></label>
               {w.kind === 'subcontract' ? <>
-                <label className="flex flex-col gap-1 text-xs text-fg-2">{t.site.subcontractor}{edit ? <input className={INPUT} value={w.subcontractor ?? ''} maxLength={200} onChange={(e) => set(i, { ...w, subcontractor: e.target.value || null })} /> : <span className="text-sm text-fg">{w.subcontractor ?? '—'}</span>}</label>
+                <SubcontractFields w={w} set={(x) => set(i, x)} edit={edit} feed={feed} />
+                {!w.contractId && <label className="flex flex-col gap-1 text-xs text-fg-2">{t.site.subcontractor}{edit ? <input className={INPUT} value={w.subcontractor ?? ''} maxLength={200} onChange={(e) => set(i, { ...w, subcontractor: e.target.value || null })} /> : <span className="text-sm text-fg">{w.subcontractor ?? '—'}</span>}</label>}
                 <label className="flex flex-col gap-1 text-xs text-fg-2">{t.site.peopleCount}<Stepper value={w.people ?? 0} onChange={(people) => set(i, { ...w, people })} edit={edit} max={5000} label={t.site.peopleCount} /></label>
               </> : <>
                 <label className="flex flex-col gap-1 text-xs text-fg-2">{w.kind === 'staff' ? t.site.doneBy : t.site.foreman}<PersonField value={w.foreman ?? null} onChange={(foreman) => set(i, { ...w, foreman })} edit={edit} names={names} /></label>
@@ -626,7 +639,7 @@ function RedateDialog({ onClose, onSubmit }: { onClose: () => void; onSubmit: (d
 
 /* ---------------------------------------------------------------- print */
 
-function PrintReport({ d, c, photoMeta, o, acts }: { d: Detail; c: DailyReportContent; photoMeta: Record<string, FileMeta>; o: SiteOverview | undefined; acts: Activity[] }) {
+function PrintReport({ d, c, photoMeta, o, acts, feed }: { d: Detail; c: DailyReportContent; photoMeta: Record<string, FileMeta>; o: SiteOverview | undefined; acts: Activity[]; feed: DayFeed | null }) {
   const { t, fmt } = useT();
   const items = new Map((o?.items ?? []).map((i) => [i.id, i]));
   const s = reportSummary(c);
@@ -635,15 +648,27 @@ function PrintReport({ d, c, photoMeta, o, acts }: { d: Detail; c: DailyReportCo
   const entityId = useProjects().data?.items.find((p) => p.id === o?.project.id)?.legalEntityId ?? null;
   const th = '[&>th]:border [&>th]:border-black [&>th]:px-1 [&>th]:py-0.5 [&>th]:text-start';
   const td = '[&>td]:border [&>td]:border-black [&>td]:px-1 [&>td]:py-0.5';
+  /* F-020: the status columns of each work of the list: today, cumulative, total, percent */
+  const status = new Map(workStatus(c.work, items as Map<string, SiteWorkItem>, d.approvedBefore ?? {}).map((x) => [x.workItemId, x]));
+  const N = t.site.nature;
+  const subLine = (w: WorkLine) => { const k = feed?.subcontracts.find((x) => x.id === w.contractId); const l = k?.items.find((i) => i.code === w.contractItem); return l ? { k, l } : null; };
   return (
     <PrintDocument title={t.site.printTitle} subtitle={<>{o?.project.code} — {o?.project.name}<br />{d.unitName}</>} entityId={entityId} reference={d.number}
       meta={[{ label: t.site.number, value: d.number, ltr: true }, { label: t.site.date, value: fmt.date(d.date) }, { label: t.site.status, value: t.site.statuses[d.status] }]}>
       <p className="py-1">{t.site.kpi.people}: {fmt.num(s.people)}{fmt.sep}{t.site.manHoursLabel}: {fmt.num(s.manHours)}{fmt.sep}{t.site.kpi.stoppage}: {fmt.num(s.stoppageHours)}{fmt.sep}{t.site.weather}: {c.conditions.weather ? t.site.weathers[c.conditions.weather] : '—'}</p>
       {c.work.length > 0 && <><h3 className="mt-2 font-bold">{t.site.sec.work}</h3>
-        <table className="w-full border-collapse"><thead><tr className={th}><th>#</th><th>{t.site.work}</th><th>{t.site.quantity}</th><th>{t.site.kind}</th><th>{t.site.foreman}</th><th>{t.site.hours}</th></tr></thead>
-          <tbody>{c.work.map((w, i) => { const it = w.workItemId ? items.get(w.workItemId) : null; return (
-            <tr key={w.id} className={td}><td>{fmt.num(i + 1)}</td><td>{it ? `${it.number} — ${it.title}` : w.free?.title}</td><td>{it?.quantity === null ? (w.done ? '✓' : '—') : `${w.quantity ?? '—'} ${it?.unit ?? w.free?.unit ?? ''}`}</td>
+        <table className="w-full border-collapse" data-print-work><thead><tr className={th}><th>#</th><th>{t.site.work}</th><th>{N.today}</th><th>{N.cumulative}</th><th>{N.total}</th><th>{N.pct}</th><th>{t.site.kind}</th><th>{t.site.foreman}</th><th>{t.site.hours}</th></tr></thead>
+          <tbody>{c.work.map((w, i) => { const it = w.workItemId ? items.get(w.workItemId) : null; const st = it ? status.get(it.id) : null; const sl = subLine(w); return (
+            <tr key={w.id} className={td} data-print-row={it?.number ?? sl?.l.code ?? i}><td>{fmt.num(i + 1)}</td><td>{it ? `${it.number} — ${it.title}` : sl ? `${sl.k!.code} / ${sl.l.code} — ${sl.l.description}` : w.free?.title}</td>
+              <td>{it?.quantity === null ? (w.done ? '✓' : '—') : `${w.quantity ?? '—'} ${it?.unit ?? sl?.l.unit ?? w.free?.unit ?? ''}`}</td>
+              <td className="num">{st ? fmt.num(st.cumulative) : sl ? fmt.num(Number(sl.l.doneBefore) + (w.quantity ?? 0)) : '—'}</td><td className="num">{st ? fmt.num(st.total) : sl ? fmt.num(Number(sl.l.quantity)) : '—'}</td>
+              <td className="num" data-print-pct={it?.number ?? sl?.l.code ?? i}>{st ? `${fmt.num(st.percent)}٪` : sl && Number(sl.l.quantity) > 0 ? `${fmt.num(Math.round(((Number(sl.l.doneBefore) + (w.quantity ?? 0)) / Number(sl.l.quantity)) * 10000) / 100)}٪` : '—'}</td>
               <td>{t.site.kinds[w.kind]}</td><td>{w.kind === 'subcontract' ? `${w.subcontractor ?? ''} (${w.people ?? 0})` : [nm(w.foreman), ...(w.helpers ?? []).map(nm)].join('، ')}</td><td>{w.hours ?? '—'}</td></tr>); })}</tbody></table></>}
+      {(c.piecework ?? []).length > 0 && <p className="mt-1" data-print-piecework><b>{t.site.sec.piecework}:</b> {(c.piecework ?? []).map((k) => `${nm(k.person)}: ${k.work}${k.quantity ? ` (${k.quantity} ${k.unit ?? ''})` : ''}`).join('؛ ')}</p>}
+      {(c.stages ?? []).length > 0 && <p className="mt-1" data-print-stages><b>{t.site.sec.stages}:</b> {(c.stages ?? []).map((x) => { const a = feed?.staged.find((y) => y.id === x.activityId); return `${a ? a.code : ''} ${x.step}${x.note ? ` (${x.note})` : ''}`; }).join('؛ ')}</p>}
+      {(feed?.quality.length ?? 0) > 0 && <p className="mt-1"><b>{t.site.sec.quality}:</b> {feed!.quality.map((x) => `${x.ref ?? ''} ${x.title}`).join('؛ ')}</p>}
+      {(feed?.letters.length ?? 0) > 0 && <p className="mt-1"><b>{t.site.sec.letters}:</b> {feed!.letters.map((x) => `${x.direction === 'out' ? N.out : N.in} ${x.number ?? ''} ${x.subject}`).join('؛ ')}</p>}
+      {feed && feed.procurement.orders.length + feed.procurement.receipts.length > 0 && <p className="mt-1"><b>{t.site.sec.procurement}:</b> {[...feed.procurement.orders.map((x) => `${x.ref ?? ''} ${x.title}`), ...feed.procurement.receipts.map((x) => `${N.received} ${x.ref ?? ''}`)].join('؛ ')}</p>}
       {c.completed.length > 0 && <p className="mt-2"><b>{t.site.sec.completed}:</b> {c.completed.map((id) => acts.find((a) => a.id === id)?.code ?? id.slice(0, 8)).join('، ')}</p>}
       {(c.attendance.length > 0 || c.office.length > 0) && <p className="mt-2"><b>{t.site.sec.attendance}:</b> {[...c.attendance.map((a) => nm(a.person)), ...c.office.map((x) => `${nm(x.person)} (${t.site.office[x.status]})`)].join('، ')}</p>}
       {c.equipment.length > 0 && <p className="mt-1"><b>{t.site.sec.equipment}:</b> {c.equipment.map((e) => `${e.name} × ${e.count}${e.hours ? ` (${e.hours} h)` : ''}`).join('، ')}</p>}

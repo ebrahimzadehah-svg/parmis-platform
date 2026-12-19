@@ -649,6 +649,57 @@ export class ScheduleService {
   }
   /* the leaf activities of a project's schedule, with their baseline dates, for linking documents to them; no
      permission check: the calling module checks its own and only lists them to someone who may see the project */
+  /* F-020: the activities measured by weighted steps (procurement and permit stages are their steps), read by site for
+     the "stages completed today" of a procurement or permits report; nothing is written here */
+  async stagedActivities(db: Kysely<any>, projectId: string): Promise<{ id: string; code: string; name: string; phase: string | null; steps: { name: string; weight: number; done: boolean }[] }[]> {
+    const s = await db.selectFrom('pc_schedules').select(['id']).where('project_id', '=', toBin(projectId)).executeTakeFirst();
+    if (!s) return [];
+    const acts = await this.load(db, s.id);
+    return acts.filter((a) => a.steps?.length).map((a) => ({ id: a.id, code: a.code, name: a.name, phase: a.phase ?? null, steps: a.steps!.map((x) => ({ name: x.name, weight: x.weight, done: x.done })) }));
+  }
+
+  /* F-015/F-052: the schedule's own results for a delay claim, read by contracts: each activity's baseline and actual
+     finish, status, critical flag and float as calculated at the last save (never recalculated here); with prices, the
+     site overhead per day (the project's overhead resources) and the labour cost of the plan */
+  async delayFacts(db: Kysely<any>, projectId: string, prices: boolean): Promise<{
+    dataDate: string | null; hasBaseline: boolean; currency: string | null;
+    activities: { id: string; code: string; name: string; milestone: boolean; responsible: string | null; status: string; baselineFinish: string | null; actualFinish: string | null; forecastFinish: string | null; critical: boolean; totalFloat: number | null }[];
+    overheadPerDay: string | null; labourCost: string | null;
+  }> {
+    const s = await db.selectFrom('pc_schedules').selectAll().where('project_id', '=', toBin(projectId)).executeTakeFirst();
+    if (!s) return { dataDate: null, hasBaseline: false, currency: null, activities: [], overheadPerDay: null, labourCost: null };
+    const acts = await this.load(db, s.id);
+    const settings = await this.settingsOf(db, s);
+    const calc = json<{ activities: ScheduledActivity[] } | null>(s.calc_result);
+    const res = new Map((calc?.activities ?? []).map((a) => [a.id, a]));
+    const base = await this.currentBaseline(db, s.id);
+    const activities = acts.flatMap((a) => {
+      const r = res.get(a.id);
+      if (!r || r.summary) return [];
+      return [{ id: a.id, code: a.code, name: a.name, milestone: a.milestone, responsible: a.responsible ?? null, status: r.status, baselineFinish: r.baselineFinish, actualFinish: a.actualFinish, forecastFinish: r.forecastFinish, critical: r.critical, totalFloat: r.totalFloat }];
+    });
+    let overheadPerDay: string | null = null; let labourCost: string | null = null; let currency: string | null = null;
+    if (prices) {
+      const { resources, overheads } = await this.resourceService.ofProject(db, projectId, true);
+      const byId = new Map(resources.map((r) => [r.id, r]));
+      currency = resources.find((r) => r.unitPrice !== null)?.currency ?? null;
+      const today = settings.dataDate ?? new Date().toISOString().slice(0, 10);
+      const live = overheads.filter((o) => (!o.from || o.from <= today) && (!o.to || o.to >= today));
+      const oh = live.reduce((n, o) => { const r = byId.get(o.resourceId); return r?.unitPrice === null || r?.unitPrice === undefined ? n : n + o.unitsPerDay * r.unitPrice; }, 0);
+      overheadPerDay = live.length ? String(Math.round(oh * 100) / 100) : null;
+      let lab = 0; let any = false;
+      for (const a of acts) for (const x of a.resources) {
+        const r = byId.get(x.resourceId);
+        if (r?.kind !== 'labor' || r.unitPrice === null) continue;
+        const q = x.quantity ?? (x.unitsPerDay !== null ? x.unitsPerDay * a.durationDays : null);
+        if (q === null) continue;
+        lab += q * r.unitPrice; any = true;
+      }
+      labourCost = any ? String(Math.round(lab * 100) / 100) : null;
+    }
+    return { dataDate: settings.dataDate, hasBaseline: !!base, currency, activities, overheadPerDay, labourCost };
+  }
+
   async linkableActivities(db: Kysely<any>, projectId: string): Promise<{ id: string; code: string; name: string; plannedStart: string | null; plannedFinish: string | null; progress: number; drivenByDocuments: boolean; proposed: number | null }[]> {
     const s = await db.selectFrom('pc_schedules').select(['id', 'calc_result']).where('project_id', '=', toBin(projectId)).executeTakeFirst();
     if (!s) return [];

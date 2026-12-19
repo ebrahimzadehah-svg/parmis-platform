@@ -14,6 +14,7 @@ import { Authenticated, RequirePermission } from '../../../kernel/access';
 import { Ctx } from '../../../kernel/request-context';
 import { ZodPipe } from '../../../kernel/validation';
 import { SiteService } from '../application/site.service';
+import { SiteDayService } from '../application/day.service';
 import { SiteExtrasService } from '../application/extras.service';
 
 const id = new ZodPipe(idParam);
@@ -22,7 +23,7 @@ type Reply = { header: (k: string, v: string) => unknown; send: (b: unknown) => 
 
 @Controller('v1/site')
 export class SiteController {
-  constructor(@Inject(SiteService) private readonly site: SiteService, @Inject(SiteExtrasService) private readonly x: SiteExtrasService) {}
+  constructor(@Inject(SiteService) private readonly site: SiteService, @Inject(SiteExtrasService) private readonly x: SiteExtrasService, @Inject(SiteDayService) private readonly dayFeed: SiteDayService) {}
 
   @Get('projects/:projectId') @Authenticated()
   overview(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string) { return this.site.overview(ctx, pid); }
@@ -141,6 +142,10 @@ export class SiteController {
 
   @Post('projects/:projectId/stoppages/:sid/void') @Authenticated() @HttpCode(204)
   async voidStoppage(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Param('sid', id) sid: string, @Body(new ZodPipe(z.strictObject({ reason: z.string().trim().min(3).max(1000) }))) b: { reason: string }) { await this.x.voidStoppage(ctx, pid, sid, b.reason); }
+
+  /* F-020: what the other modules did on the report's day, by its nature (read only) */
+  @Get('reports/:id/day') @Authenticated()
+  day(@Ctx() ctx: RequestContext, @Param('id', id) rid: string) { return this.dayFeed.feed(ctx, rid); }
 
   @Get('reports/:id/extras') @Authenticated()
   extras(@Ctx() ctx: RequestContext, @Param('id', id) rid: string) { return this.x.addenda(ctx, rid); }

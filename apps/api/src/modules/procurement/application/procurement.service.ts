@@ -70,6 +70,14 @@ export class ProcurementService {
   }
 
   /* where one may ask or buy: legal entities and projects */
+  /* F-020: the purchase orders of a project approved or due for delivery on a day, read by site for the daily report
+     of a procurement unit (no prices) */
+  async dayOrders(db: Kysely<any>, projectId: string, date: string): Promise<{ ref: string | null; title: string; state: string; event: 'approved' | 'delivery-due' }[]> {
+    const rows = await db.selectFrom('prc_orders').select(['number', 'supplier_code', 'supplier_name', 'state', 'approved_at', 'delivery_on']).where('project_id', '=', toBin(projectId)).where('state', '!=', 'cancelled')
+      .where((eb) => eb.or([eb('delivery_on', '=', date), eb('approved_at', '>=', `${date} 00:00:00`).and('approved_at', '<=', `${date} 23:59:59.999`)])).orderBy('number').limit(200).execute() as Row[];
+    return rows.map((o) => ({ ref: o.number ?? null, title: String(o.supplier_name ?? o.supplier_code), state: o.state, event: day(o.approved_at) === date ? 'approved' as const : 'delivery-due' as const }));
+  }
+
   async places(ctx: RequestContext) {
     this.me(ctx);
     const db = this.database.tenant(ctx);

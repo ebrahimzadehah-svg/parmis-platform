@@ -14,6 +14,7 @@ import { workFrontsRoutes } from './mock-workfronts-scenario.mjs';
 import { payrollPerms, payrollRoutes } from './mock-payroll-scenario.mjs';
 import { personnelPerms, personnelRoutes } from './mock-personnel-scenario.mjs';
 import { irTaxRoutes } from './mock-irtax-scenario.mjs';
+import { claimRoutes } from './mock-claims-scenario.mjs';
 const RECALLS = [
   { versionNo: 1, reason: 'Guardrail height check was wrong', at: '2026-12-03 04:00:00', current: false, all: Array.from({ length: 20 }, (_, k) => ({ label: `QC-CHK-${String(k + 1).padStart(3, '0')}`, link: `/quality/checklist/c${k + 1}` })) },
   { versionNo: 2, reason: 'Toe-board check missing', at: '2026-12-04 04:00:00', current: true, all: Array.from({ length: 5 }, (_, k) => ({ label: `QC-CHK-${String(k + 21).padStart(3, '0')}`, link: `/quality/checklist/c${k + 21}` })) },
@@ -292,7 +293,7 @@ const siteOverview = () => ({ project: { id: P1, code: 'A', name: project.name }
   materials: [], remaining: { 'wi-1': 340, 'wi-2': 300 }, mine: { report: [SITE_U], approve: [] }, can: { manage: siteManage, view: true, create: true }, schedule: true, lock: null, names: { [U1]: names[U1], [U2]: names[U2] } });
 const siteReport = () => ({ id: 'dr-1', projectId: P1, unitId: SITE_U, unitKey: 'C.MAIN', unitName: 'اجرای سازه', date: '2026-06-10', seq: 1, number: null, status: 'draft', revision: 0, author: U1, people: 0, manHours: 0, stoppageHours: 0, submittedAt: null, approvedAt: null, returnReason: null, version: 3,
   phase: 'C', content: { work: [], completed: [], attendance: [], office: [], equipment: [{ name: 'Excavator', count: 1 }], deliveries: [], conditions: {}, stoppages: [], notes: {}, photos: [] }, photos: [], lock: null, cancelReason: null,
-  remaining: { 'wi-1': 340, 'wi-2': 300 }, names: { [U1]: names[U1], [U2]: names[U2] }, recentQuantities: { 'wi-1': [12, 12] }, request: null,
+  remaining: { 'wi-1': 340, 'wi-2': 300 }, approvedBefore: { 'wi-1': 150 }, names: { [U1]: names[U1], [U2]: names[U2] }, recentQuantities: { 'wi-1': [12, 12] }, request: null,
   can: { edit: true, submit: true, withdraw: false, remove: true, cancel: false, unapprove: false, redate: true } });
 
 /* S-3d-1: transmitters by tag (PT-101..PT-130), PV tables by place (row A, tables T-1..T-3; row B, T-4) */
@@ -353,6 +354,12 @@ const routes = [
   ['POST', /^\/site\/projects\/[^/]+\/days\/\d{4}-\d{2}-\d{2}\/approve$/, () => { siteDayState = 'approved'; return [200, { state: 'approved', missing: 1 }]; }],
   ['GET', /^\/site\/projects\/[^/]+$/, () => [200, siteOverview()]],
   ['GET', /^\/site\/reports\/dr-1$/, () => [200, siteReport()]],
+  /* F-020: the day of report dr-1 as the other modules saw it (quality, letters, purchasing, a signed subcontract) */
+  ['GET', /^\/site\/reports\/dr-1\/day$/, () => [200, { date: '2026-06-10', phase: 'C',
+    quality: [{ kind: 'inspection', ref: 'A-IR-0012', title: 'قالب ستون C3', state: 'accepted', link: null }, { kind: 'ncr', ref: 'A-NCR-0004', title: 'کاور ناکافی میلگرد', state: 'open', link: '/quality/ncr/n4' }],
+    letters: [{ id: 'l-7', direction: 'in', number: 'IN-1405-031', subject: 'تأیید نقشه‌های ستون', party: 'کارفرمای نمونه', replyDue: null }],
+    procurement: { orders: [], receipts: [{ ref: 'GRN-0009', title: 'فولاد البرز' }] }, staged: [],
+    subcontracts: [{ id: 'sc-1', code: 'SC-1', title: 'قرارداد آرماتوربندی', party: 'پیمانکار آرماتور', items: [{ code: 'B2', description: 'آرماتوربندی ستون', unit: 'kg', quantity: '100', doneBefore: '40' }] }] }]],
   ['PUT', /^\/site\/reports\/dr-1$/, (_u, raw) => { siteLastPut = JSON.parse(raw || '{}'); return [200, { version: 4 }]; }],
   ['GET', /^\/__mock\/site-last-put$/, () => [200, siteLastPut ?? {}]],
   ['GET', /^\/company-core\/me\/settings\/site\.crews\./, () => [200, { value: siteCrews, version: 1 }]],
@@ -774,7 +781,7 @@ const routes = [
 routes.unshift(
   /* a company without project controls: engineering offers no activity to link (module independence, ADR-089) */
   ['GET', /^\/engineering\/projects\/[^/]+\/activities$/, (u, raw) => (droppedModules.includes('project-controls') ? [200, { items: [], schedule: false }] : engineeringRoutes.find(([m, re]) => m === 'GET' && re.test(u))[2](u, raw))],
-  ...scenarioRoutes, ...ncrRoutes, ...vendorRoutes, ...queryRoutes, ...compareRoutes, ...handoverRoutes, ...distributionRoutes, ...tagRoutes, ...engineeringRoutes, ...progressRoutes(modulesOn), ...inventoryRoutes(), ...procurementRoutes(), ...equipmentRoutes(), ...workFrontsRoutes(), ...irTaxRoutes(), ...payrollRoutes(), ...personnelRoutes(),
+  ...scenarioRoutes, ...ncrRoutes, ...vendorRoutes, ...queryRoutes, ...compareRoutes, ...handoverRoutes, ...distributionRoutes, ...tagRoutes, ...engineeringRoutes, ...progressRoutes(modulesOn), ...inventoryRoutes(), ...procurementRoutes(), ...equipmentRoutes(), ...workFrontsRoutes(), ...irTaxRoutes(), ...payrollRoutes(), ...claimRoutes(), ...personnelRoutes(),
   ['POST', /^\/__e2e\/modules$/, (_u, raw) => { const b = JSON.parse(raw || '{}'); extraModules = b.add ?? []; droppedModules = b.drop ?? []; return [204, null]; }]);
 http.createServer((req, res) => {
   let raw = ''; req.on('data', (c) => { raw += c; }); req.on('end', () => {

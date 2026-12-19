@@ -25,6 +25,7 @@ import { NumberingService } from '../../numbering/public-api';
 import { PlatformService } from '../../platform/public-api';
 import { ProgressCellRegistry, ScheduleService } from '../../project-controls/public-api';
 import { WorkflowService } from '../../workflow/public-api';
+import { SiteDayRegistry } from './day-feed';
 
 type Row = Record<string, any>;
 const instant = (d: Date) => d.toISOString().slice(0, 23).replace('T', ' ');
@@ -70,6 +71,7 @@ export class SiteService {
     @Inject(PlatformService) private readonly platform: PlatformService,
     @Inject(ScheduleService) private readonly schedule: ScheduleService,
     @Inject(ProgressCellRegistry) cells: ProgressCellRegistry,
+    @Inject(SiteDayRegistry) private readonly dayRegistry: SiteDayRegistry,
   ) {
     /* PC-x: project controls reads the works by place, their done cells and the site's own percent through here */
     cells.registerSite({ keyedWorks: (db, p) => this.keyedWorks(db, p), doneCells: (db, p, w) => this.doneCells(db, p, w), basePercent: (db, p, a) => this.basePercent(db, p, a) });
@@ -109,6 +111,26 @@ export class SiteService {
   /* Public API (hse-quality, docs/modules/hse-quality.md 4): the man-hours and the leading safety counts of each day,
      from approved reports only; the construction units by default (legacy H-D5). Aggregated figures, no names: the
      caller checks its own permission on the project. */
+  /* F-052: what a claim may be built from, read by contracts (the claim's own rights were checked there): the confirmed
+     stoppages (the evidence of delay; voided and open ones are not), and the discrepancies with the client sent to
+     claim (follow-up "claim") with the report they came from */
+  async claimSourcesOf(db: Kysely<any>, projectId: string): Promise<{
+    stoppages: { id: string; number: string; cause: string; title: string; description: string | null; activityIds: string[]; startedOn: string; endedOn: string | null }[];
+    discrepancies: { key: string; reportId: string; reportNumber: string | null; reportDate: string; subject: string; ours: number | null; theirs: number | null; note: string | null; answeredOn: string | null; ref: string | null }[];
+  }> {
+    const d = (v: unknown) => (v === null || v === undefined ? null : String(v).slice(0, 10));
+    const st = await db.selectFrom('site_stoppages').selectAll().where('project_id', '=', toBin(projectId)).where('status', '=', 'confirmed').orderBy('started_on').limit(2000).execute() as Row[];
+    const certs = await db.selectFrom('site_certificates as c').innerJoin('site_daily_reports as r', 'r.id', 'c.report_id').select(['c.report_id', 'c.changes', 'c.answered_on', 'c.ref', 'r.number', 'r.report_date'])
+      .where('c.project_id', '=', toBin(projectId)).limit(5000).execute() as Row[];
+    const discrepancies = certs.flatMap((c) => (typeof c.changes === 'string' ? JSON.parse(c.changes) : c.changes ?? []).filter((x: Row) => x.follow === 'claim').map((x: Row) => ({
+      key: `${fromBin(c.report_id)}:${x.id}`, reportId: fromBin(c.report_id), reportNumber: c.number ?? null, reportDate: d(c.report_date)!, subject: String(x.subject ?? ''), ours: x.ours ?? null, theirs: x.theirs ?? null, note: x.note ?? null, answeredOn: d(c.answered_on), ref: c.ref ?? null,
+    })));
+    return {
+      stoppages: st.map((x) => ({ id: fromBin(x.id), number: x.number, cause: x.cause, title: x.title, description: x.description ?? null, activityIds: x.activity_ids ? (typeof x.activity_ids === 'string' ? JSON.parse(x.activity_ids) : x.activity_ids) : [], startedOn: d(x.started_on)!, endedOn: d(x.ended_on) })),
+      discrepancies,
+    };
+  }
+
   async exposure(ctx: RequestContext, projectId: string, from: string, to: string, allUnits = false) {
     let q = this.db(ctx).selectFrom('site_daily_reports as r').innerJoin('site_report_units as u', 'u.id', 'r.unit_id')
       .select(['r.report_date', 'r.man_hours', 'r.content']).where('r.project_id', '=', toBin(projectId)).where('r.status', '=', 'approved')
@@ -501,6 +523,14 @@ export class SiteService {
     return new Map(items.map((i) => [fromBin(i.id), Math.max(0, Number(i.quantity) - (u.get(fromBin(i.id)) ?? 0))]));
   }
 
+  /* F-020: each work's approved quantity in the reports before a day (the "cumulative before" of the printed status
+     columns: today, cumulative, total, percent); quantities only, not works by place */
+  private async approvedBefore(db: Kysely<any>, projectId: string, date: string): Promise<Record<string, number>> {
+    const rows = await db.selectFrom('site_report_quantities').select(['work_item_id', (eb) => eb.fn.sum<string>('quantity').as('q')]).where('project_id', '=', toBin(projectId)).where('status', '=', 'approved')
+      .where('report_date', '<', date).where('location_id', 'is', null).where('tag_id', 'is', null).groupBy('work_item_id').execute();
+    return Object.fromEntries(rows.map((x) => [fromBin(x.work_item_id), Number(x.q)]));
+  }
+
   /* ---------- reports ---------- */
 
   private async load(db: Kysely<any>, id: string, lock = false): Promise<Row> {
@@ -685,6 +715,7 @@ export class SiteService {
     const content = json<DailyReportContent>(r.content);
     for (const w of content.work) { for (const p of [w.foreman, ...(w.helpers ?? [])]) if (p && UUID_RE.test(p)) people.add(p); }
     for (const a of [...content.attendance, ...content.office]) if (UUID_RE.test(a.person)) people.add(a.person);
+    for (const k of content.piecework ?? []) if (UUID_RE.test(k.person)) people.add(k.person);
     const names = await this.identity.namesOf([...people]);
     const lock = await this.lock(ctx, scope.projectId);
     const locked = !!lock && day(r.report_date)! <= lock;
@@ -692,6 +723,7 @@ export class SiteService {
     return {
       ...this.summary(r), unitName: r.unit_name, phase: r.phase, content, photos, lock, cancelReason: r.cancel_reason ?? null,
       remaining: Object.fromEntries(await this.remaining(db, scope.projectId, r.id)),
+      approvedBefore: await this.approvedBefore(db, scope.projectId, day(r.report_date)!),
       recentQuantities: await this.recentQuantities(db, r),
       request: trail ? { id: trail.id, status: trail.status, round: trail.round, currentStage: trail.currentStage, due: trail.due, route: trail.route, history: trail.history } : null,
       names: Object.fromEntries([...names].map(([k, v]) => [k, v.displayName ?? null])),
@@ -799,6 +831,11 @@ export class SiteService {
       const content = pruneReport(json<DailyReportContent>(r.content));
       const items = new Map((await this.items(trx, scope.projectId)).map((i) => [i.id, i]));
       const issues = checkReport(content, items, await this.remaining(trx, scope.projectId, r.id));
+      /* F-020: a subcontractor's line names a line of a signed subcontract of this project (contracts says which) */
+      if (this.dayRegistry.subcontracts && content.work.some((w) => w.kind === 'subcontract' && w.contractId)) {
+        const subs = await this.dayRegistry.subcontracts.ofProject(trx, scope.projectId);
+        content.work.forEach((w, i) => { if (w.kind === 'subcontract' && w.contractId && !subs.find((k) => k.id === w.contractId)?.items.some((x) => x.code === w.contractItem)) issues.push({ path: `work.${i}.line`, code: 'line' }); });
+      }
       if (issues.length) throw new ProblemException(400, 'validation', 'Some parts of the report need attention', {}, issues.map((i) => ({ path: i.path, message: i.code })));
       for (const g of this.reportGates) {
         const gate = await g(trx, scope.projectId, fromBin(r.id));

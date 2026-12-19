@@ -4,7 +4,7 @@
    each deduction to date and its difference, and the net. The four-eyes rules, the ceiling and the voucher are the
    server's. */
 import { Fragment, useMemo, useState } from 'react';
-import { CheckCircle2, FilePlus2, FileSignature, Lock, Plus, Send, Trash2, Undo2 } from 'lucide-react';
+import { CheckCircle2, FilePlus2, FileSignature, Lock, Plus, Scale, Send, Trash2, Undo2 } from 'lucide-react';
 import { Badge, Button, CaseHero, EmptyState, HeroFact, Panel, Segmented, cn, type Tone } from '@pax/ui';
 import { advanceCap, certificate, compareClaim, type CertificateResult, type ClaimReason, type DeductionKind } from '@pax/domain';
 import { api } from '@/lib/api';
@@ -157,6 +157,7 @@ export function ContractPage({ id }: { id: string }) {
                 {c.can.manage && <Button variant="secondary" onClick={() => setSign(true)} data-sign><FileSignature className="size-4" />{C.sign}</Button>}
                 {c.can.prepare && !open && <Button onClick={() => setCert('new')} data-new-cert><FilePlus2 className="size-4" />{C.newCert}</Button>}
                 {c.can.revise && <Button variant="secondary" onClick={() => setRevise(true)} data-propose><Plus className="size-4" />{C.propose}</Button>}
+                {c.direction === 'client' && <Button variant="secondary" onClick={() => navigate(`/contracts/${c.id}/claim`)} data-open-claim><Scale className="size-4" />{t.claim.open}</Button>}
               </>}
               facts={<>
                 <HeroFact label={C.ceiling}><span className="num" data-ceiling>{fmt.dec(c.ceiling)}</span></HeroFact>

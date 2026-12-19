@@ -54,6 +54,7 @@ import { NcrPage } from '@/pages/quality/quality';
 import { AuditPage, ChecklistPage, QualityHomePage, TemplateEditorPage } from '@/pages/quality/records';
 import { EngineeringPage } from './pages/engineering/engineering';
 import { ContractPage, ContractsPage } from './pages/contracts/contracts';
+import { ClaimPage } from './pages/contracts/claim';
 import { CorrespondencePage as LettersPage, LetterPage } from './pages/correspondence/letters';
 import { CorrespondenceSettingsPage } from './pages/correspondence/settings';
 /* the composer carries the word processor: loaded only when a letter is written */
@@ -170,7 +171,7 @@ function Router() {
           case 'profiles': return <ProfilesPage />;
           case 'calendars': return <CalendarsPage />;
           /* ADR-090: contracts and progress certificates */
-          case 'contracts': return second ? <ContractPage key={second} id={second} /> : <ContractsPage />;
+          case 'contracts': return second ? (route.segments[2] === 'claim' ? <ClaimPage key={second} id={second} /> : <ContractPage key={second} id={second} />) : <ContractsPage />;
           /* ADR-094: correspondence and secretariat */
           case 'correspondence': {
             if (!second) return <LettersPage />;
