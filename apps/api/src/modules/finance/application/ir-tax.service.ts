@@ -512,6 +512,8 @@ export class IrTaxService {
   async adjustVat(ctx: RequestContext, le: string, period: string, b: { line: string; value: string | null; reason: string; expectedVersion: number }): Promise<void> {
     const r = await this.access(ctx, le, 'prepare');
     if (!quarterByKey(period)) throw new ProblemException(400, 'validation', 'A quarter', {}, [{ path: 'period', message: 'format' }]);
+    /* DEF-229: the reason is the service's rule, not only the form's */
+    if (b.reason.trim().length < 5) throw new ProblemException(400, 'validation', 'A reason', {}, [{ path: 'reason', message: 'required' }]);
     if (!(VAT_ADJUSTABLE as readonly string[]).includes(b.line)) throw new ProblemException(400, 'validation', 'A line of the return that takes a figure', {}, [{ path: 'line', message: 'unknown' }]);
     if (b.value !== null && new Decimal(b.value).decimalPlaces() > r.book.decimals) throw new ProblemException(400, 'validation', 'An amount in the book currency', {}, [{ path: 'value', message: 'amount' }]);
     const row = await this.filingRow(r.db, le, IR_VAT_FORM, period);
@@ -547,6 +549,7 @@ export class IrTaxService {
   }
   async reopen(ctx: RequestContext, le: string, form: 'vat' | 'ttms', period: string, reason: string, expectedVersion: number): Promise<void> {
     const r = await this.access(ctx, le, 'finalize');
+    if (reason.trim().length < 5) throw new ProblemException(400, 'validation', 'A reason', {}, [{ path: 'reason', message: 'required' }]);
     const key = form === 'vat' ? IR_VAT_FORM : IR_TTMS_FORM;
     const row = await this.filingRow(r.db, le, key, period);
     if (row?.state !== 'final') throw new ProblemException(409, 'invalid-state', 'Not final');

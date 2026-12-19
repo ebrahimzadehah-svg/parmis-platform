@@ -5186,7 +5186,7 @@ async function irTaxSelftest(database: Database, mig: Kysely<any>, emails: strin
     const vq4 = await tax.filing(ctxOf(acc), le, 'vat', '1405-Q4') as unknown as { carriedFrom: { final: boolean }; values: Record<string, string> };
     record('tax D: the Q3 return: output VAT 300, deductible input 150 (the inbox-accepted invoice only), carried 20 (adjusted with its reason): payable 130; the input account holds 200: 50 not yet deductible, with the invoice and its supplier V2; final by the chief accountant who made no adjustment (not the accountant); Q4 carries from a final Q3 (scenario D)',
       vd.values['output-vat'] === '300' && vd.values['input-deductible'] === '150' && vd.values.carried === '20' && vd.values.payable === '130' && vd.difference.input.ledger === '200' && vd.difference.input.gap === '50' && vd.difference.input.waiting.length === 1 && vd.difference.input.waiting[0]!.party === 'V2'
-        && adjNoReason !== 'ok' && accFinal === 'permission-denied' && vq4.carriedFrom.final && vq4.values.carried === '0',
+        && adjNoReason === 'validation' && accFinal === 'permission-denied' && vq4.carriedFrom.final && vq4.values.carried === '0',
       JSON.stringify({ values: vd.values, diff: vd.difference.input, adjNoReason, accFinal, q4: vq4.carriedFrom }));
 
     /* ---------- A: the dated rate, Q4 1405 (12 % is a sample, not the law) ---------- */
