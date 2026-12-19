@@ -42,6 +42,9 @@ export class PayrollController {
   entities(@Ctx() ctx: RequestContext) { return this.decrees.entities(ctx); }
   @Get('rules') @Authenticated()
   rules(@Ctx() ctx: RequestContext) { return this.decrees.rulesView(ctx); }
+  /* F-077: whether approved penalties are deducted (Labour Code art. 45: off unless the company turns it on) */
+  @Post('settings') @Authenticated() @HttpCode(204)
+  async settings(@Ctx() ctx: RequestContext, @Body(new ZodPipe(z.strictObject({ penaltyDeduct: z.boolean() }))) b: { penaltyDeduct: boolean }) { await this.decrees.saveSettings(ctx, b); }
   @Post('rules/override') @Authenticated() @HttpCode(204)
   async override(@Ctx() ctx: RequestContext, @Body(new ZodPipe(z.strictObject({ key: z.string().max(80), value: z.string().regex(/^\d+(\.\d+)?(\/\d+)?$/).max(40), validFrom: day, reason }))) b: { key: string; value: string; validFrom: string; reason: string }) { await this.decrees.setOverride(ctx, b); }
   @Post('elements') @Authenticated() @HttpCode(204)

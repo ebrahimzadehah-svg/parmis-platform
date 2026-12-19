@@ -127,7 +127,9 @@ export interface MonthInput {
   /* the payroll certification of the HR month (ADR-062): never re-entered here */
   attendance: { worked: number; absent: number; sick: number; unrecorded: number; restDayHours: number };
   /* the month's variable inputs, each entered with its reason (overtime and night hours until HR-2 gives them) */
-  variable: { overtimeHours: number; nightHours: number; items: { code: string; amount: string }[] };
+  /* items: a company element or (F-077) a deduction the run gathered by itself, with where it came from (a loan
+     instalment, an approved advance or penalty form) for its "why" and, for the voucher, the person's detail code */
+  variable: { overtimeHours: number; nightHours: number; items: { code: string; amount: string; ref?: Record<string, string>; party?: string | null }[]; overtimeSource?: string | null };
   /* the same legal entity, the same tax year, months before this one */
   ytd: { taxable: string; tax: string; months: number };
   previousNet: string | null;
@@ -137,8 +139,10 @@ export interface PayLine {
   code: string; kind: PayLineKind; label: PayL3; amount: string; insurable: boolean; taxable: boolean; role: string | null;
   segment: { from: string; to: string } | null;
   why: { formula: string; inputs: Record<string, string>; rules: RuleUse[] };
+  /* F-077: the person's detail code on a deduction owed to the company (a loan or an advance), for the voucher */
+  party?: string | null;
 }
-export type CheckCode = 'below-minimum' | 'below-statutory' | 'net-not-positive' | 'overtime-hard-work' | 'overtime-cap' | 'variance' | 'unrecorded' | 'draft-rule' | 'no-insurance-no' | 'no-wage-days' | 'negative-tax';
+export type CheckCode = 'below-minimum' | 'below-statutory' | 'net-not-positive' | 'overtime-hard-work' | 'overtime-cap' | 'variance' | 'unrecorded' | 'draft-rule' | 'no-insurance-no' | 'no-wage-days' | 'negative-tax' | 'loan-interest';
 export interface PayCheck { code: CheckCode; severity: 'blocking' | 'warning'; params: Record<string, string> }
 export interface PayTotals {
   gross: string; insurable: string; insuranceBase: string; ssEmployee: string; ssEmployer: string; unemployment: string; hardWork: string;
@@ -249,13 +253,14 @@ export function payrollMonthIr(book: RuleBook, x: MonthInput, elements: readonly
     };
     /* overtime and work on a rest day: the hour with its premium (1 + 40 %); night work: the premium only (35 %) */
     hours('overtime', x.variable.overtimeHours, 'ir.overtime-rate', (r) => r.plus(1), '(1 + r)');
+    if (x.variable.overtimeSource) { const ot = lines.find((l) => l.code === 'overtime'); if (ot) ot.why.inputs.source = x.variable.overtimeSource; }
     hours('holiday-work', x.attendance.restDayHours, 'ir.holiday-work-rate', (r) => r.plus(1), '(1 + r)');
     hours('night', x.variable.nightHours, 'ir.night-rate', (r) => r, 'r');
     if (x.variable.overtimeHours > 0 && last.hardWork) checks.push({ code: 'overtime-hard-work', severity: 'blocking', params: {} });
     const cap = val('ir.overtime-max-daily-hours', at).v.mul(Math.max(0, x.attendance.worked));
     if (new Decimal(x.variable.overtimeHours).gt(cap)) checks.push({ code: 'overtime-cap', severity: 'warning', params: { hours: String(x.variable.overtimeHours), cap: cap.toString() } });
   }
-  for (const it of x.variable.items) { const e = el(it.code); if (e.kind === 'earning') push(it.code, new Decimal(it.amount), it.amount, { amount: it.amount }, []); }
+  for (const it of x.variable.items) { const e = el(it.code); if (e.kind === 'earning') push(it.code, new Decimal(it.amount), it.amount, { amount: it.amount, ...(it.ref ?? {}) }, []); }
   const earnings = lines.filter((l) => l.kind === 'earning');
   const gross = earnings.reduce((a, l) => a.plus(l.amount), new Decimal(0));
   const insurable = earnings.filter((l) => l.insurable).reduce((a, l) => a.plus(l.amount), new Decimal(0));
@@ -292,7 +297,13 @@ export function payrollMonthIr(book: RuleBook, x: MonthInput, elements: readonly
       why: { formula: `T(${s(ytdTaxable)}; ${months}) − ${x.ytd.tax}`, inputs: { taxableMonth: s(taxableMonth), ssoDeduction: s(ssoDeduction), ytdTaxable: s(ytdTaxable), months: String(months), cumulativeTax: s(cumTax), withheld: x.ytd.tax }, rules: [br.use, frac.use] } });
     if (tax.isNeg()) checks.push({ code: 'negative-tax', severity: 'warning', params: { tax: s(tax) } });
   }
-  for (const it of x.variable.items) { const e = el(it.code); if (e.kind === 'deduction') push(it.code, new Decimal(it.amount), it.amount, { amount: it.amount }, []); }
+  for (const it of x.variable.items) {
+    const e = el(it.code);
+    if (e.kind !== 'deduction') continue;
+    const before = lines.length;
+    push(it.code, new Decimal(it.amount), it.amount, { amount: it.amount, ...(it.ref ?? {}) }, []);
+    if (it.party && lines.length > before) lines[lines.length - 1]!.party = it.party;
+  }
   const deductionsOther = lines.filter((l) => l.kind === 'deduction' && l.code !== 'income-tax' && l.code !== 'sso-employee').reduce((a, l) => a.plus(l.amount), new Decimal(0));
   const net = gross.minus(ssEmployee).minus(tax).minus(deductionsOther);
   /* the month's accruals (in the voucher, not on the payslip): New Year bonus and severance, by the days paid */
@@ -412,16 +423,16 @@ export function checkRunStep(step: PayRunStep, f: { state: PayRunState; actor: s
 
 /* ---------------------------------------------------------------- the voucher (P-09) */
 export interface VoucherAlloc { projectCode: string | null; costCenter: string | null; pct: number }
-export interface PayrollVoucherLine { role: string; debit: string; credit: string; project: string | null; costCenter: string | null }
+export interface PayrollVoucherLine { role: string; debit: string; credit: string; project: string | null; costCenter: string | null; party?: string | null }
 /** the run's voucher by posting roles: each person's expense lines split by their assignment (project or cost centre),
     the employer's insurance and the accruals the same way; against them what is owed to the people, to social security
     and to the tax office. Rounding of the split goes to the last share so the voucher balances to the rial. */
 export function payrollVoucher(slips: readonly { lines: readonly PayLine[]; alloc: readonly VoucherAlloc[] }[]): PayrollVoucherLine[] {
   const acc = new Map<string, PayrollVoucherLine>();
-  const add = (role: string, side: 'debit' | 'credit', amount: Decimal, project: string | null, costCenter: string | null) => {
+  const add = (role: string, side: 'debit' | 'credit', amount: Decimal, project: string | null, costCenter: string | null, party: string | null = null) => {
     if (amount.isZero()) return;
-    const k = `${role}|${side}|${project ?? ''}|${costCenter ?? ''}`;
-    const cur = acc.get(k) ?? { role, debit: '0', credit: '0', project, costCenter };
+    const k = `${role}|${side}|${project ?? ''}|${costCenter ?? ''}|${party ?? ''}`;
+    const cur = acc.get(k) ?? { role, debit: '0', credit: '0', project, costCenter, ...(party ? { party } : {}) };
     cur[side] = new Decimal(cur[side]).plus(amount).toFixed(0);
     acc.set(k, cur);
   };
@@ -446,7 +457,7 @@ export function payrollVoucher(slips: readonly { lines: readonly PayLine[]; allo
         net = net.minus(a);
         if (l.code === 'sso-employee') add('payroll-sso-payable', 'credit', a, null, null);
         else if (l.code === 'income-tax') add('payroll-tax-payable', 'credit', a, null, null);
-        else add(l.role ?? 'payroll-deduction', 'credit', a, null, null);
+        else add(l.role ?? 'payroll-deduction', 'credit', a, null, null, l.party ?? null);
       }
     }
     add('payroll-net-payable', 'credit', net, null, null);
@@ -518,4 +529,34 @@ export function solveDecreeFromNet(book: RuleBook, elements: readonly PayElement
   const ceiling = minD.mul(book.value('ir.sso-ceiling-multiple', x.validFrom).v).mul(DAYS);
   return { ok: diff.abs().lte(tolerance), issue: diff.abs().lte(tolerance) ? null : 'not-found', value: best.v.toFixed(0), terms: termsOf(best.v), net: r.totals.net, diff: diff.toFixed(0), tolerance: tolerance.toFixed(0),
     minimumNet: minimumNet.toFixed(0), atCeiling: new Decimal(r.totals.insuranceBase).gte(ceiling), totals: r.totals };
+}
+
+/* ---------------------------------------------------------------- F-077: what the run gathers by itself */
+/* deductions that are not legal elements but the company's own mechanisms: a staff loan's instalment, an approved salary
+   advance, an approved penalty (Labour Code art. 45 allows no fine from wages, so penalties are deducted only where the
+   company turned it on, as the legacy setting did) */
+export const PAYROLL_SYSTEM_ELEMENTS: readonly PayElement[] = [
+  { code: 'loan', label: { en: 'Loan instalment', fr: 'Échéance de prêt', fa: 'قسط وام' }, kind: 'deduction', insurable: false, taxable: false, role: 'payroll-deduction' },
+  { code: 'advance', label: { en: 'Salary advance', fr: 'Acompte sur salaire', fa: 'مساعده' }, kind: 'deduction', insurable: false, taxable: false, role: 'payroll-deduction' },
+  { code: 'penalty', label: { en: 'Penalty', fr: 'Sanction', fa: 'جریمه' }, kind: 'deduction', insurable: false, taxable: false, role: 'payroll-deduction' },
+];
+
+/** the parts of an approved advance (form "advance": in full, two or three instalments), whole rials, the rest on the last */
+export function advanceParts(amount: string, how: string | null | undefined): string[] {
+  const n = how === 'three' ? 3 : how === 'two' ? 2 : 1;
+  const a = new Decimal(amount);
+  const part = a.div(n).floor();
+  return Array.from({ length: n }, (_, i) => (i === n - 1 ? a.minus(part.mul(n - 1)) : part).toFixed(0));
+}
+
+/** the parts of advances due by a month and not deducted yet: part k falls k months after the approval month (the
+    month keys come from the caller in the employer's calendar); an earlier part a missed month did not take is taken now */
+export function advancesDue(forms: readonly { id: string; number: string | null; amount: string; how: string | null; month: string }[], monthIndex: (key: string) => number, key: string, deducted: ReadonlySet<string>): { id: string; number: string | null; part: number; of: number; amount: string }[] {
+  const now = monthIndex(key);
+  const out: { id: string; number: string | null; part: number; of: number; amount: string }[] = [];
+  for (const f of forms) {
+    const parts = advanceParts(f.amount, f.how);
+    parts.forEach((a, k) => { if (monthIndex(f.month) + k <= now && !deducted.has(`${f.id}#${k + 1}`)) out.push({ id: f.id, number: f.number, part: k + 1, of: parts.length, amount: a }); });
+  }
+  return out;
 }

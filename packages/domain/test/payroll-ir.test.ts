@@ -287,3 +287,40 @@ describe('F-075: the decree from an agreed net (legacy brk.js)', () => {
     expect(solveDecreeFromNet(book, els, { agreedNet: '400000000', validFrom: '2026-09-23', residual: 'item', itemCode: 'nope', base }).issue).toBe('no-residual-item');
   });
 });
+
+describe('F-077: loans, advances and penalties in the payslip', () => {
+  it('an advance in three parts is split in whole rials, the rest on the last; parts fall month by month, a missed one is taken later, a deducted one never twice', async () => {
+    const { advanceParts, advancesDue } = await import('../src/payroll-ir');
+    expect(advanceParts('100000000', 'three')).toEqual(['33333333', '33333333', '33333334']);
+    expect(advanceParts('50000000', 'one')).toEqual(['50000000']);
+    expect(advanceParts('50000001', 'two')).toEqual(['25000000', '25000001']);
+    const idx = (k: string) => { const p = payPeriodOf(k)!; return p.year * 12 + p.month; };
+    const forms = [{ id: 'f1', number: 'AD-1', amount: '90000000', how: 'three', month: 'P1405-07' }];
+    expect(advancesDue(forms, idx, 'P1405-06', new Set())).toEqual([]);
+    expect(advancesDue(forms, idx, 'P1405-07', new Set()).map((x) => [x.part, x.amount])).toEqual([[1, '30000000']]);
+    /* Aban's run never happened: Azar takes parts 2 and 3; part 1, deducted in Mehr, is not taken again */
+    expect(advancesDue(forms, idx, 'P1405-09', new Set(['f1#1'])).map((x) => [x.part, x.of])).toEqual([[2, 3], [3, 3]]);
+  });
+  it('a loan instalment and an advance are deducted with their why; the voucher credits the staff receivable with the person\'s detail', async () => {
+    const { PAYROLL_SYSTEM_ELEMENTS } = await import('../src/payroll-ir');
+    const el = [...els, ...PAYROLL_SYSTEM_ELEMENTS];
+    const r = payrollMonthIr(book, month('P1405-07', { variable: { overtimeHours: 0, nightHours: 0, items: [
+      { code: 'loan', amount: '12000000', ref: { loan: 'L-7', instalment: '3' }, party: 'EMP-001' },
+      { code: 'advance', amount: '30000000', ref: { form: 'AD-1', part: '1/3' }, party: 'EMP-001' },
+    ] } }), el);
+    const loan = r.lines.find((l) => l.code === 'loan')!;
+    expect(loan.amount).toBe('12000000');
+    expect(loan.why.inputs).toMatchObject({ loan: 'L-7', instalment: '3' });
+    expect(Number(r.totals.deductions)).toBe(42_000_000);
+    const base = payrollMonthIr(book, month('P1405-07'), el);
+    expect(Number(base.totals.net) - Number(r.totals.net)).toBe(42_000_000);
+    const v = payrollVoucher([{ lines: r.lines.filter((l) => l.kind !== 'accrual'), alloc: [] }]);
+    const ded = v.filter((l) => l.role === 'payroll-deduction');
+    expect(ded).toEqual([{ role: 'payroll-deduction', debit: '0', credit: '42000000', project: null, costCenter: null, party: 'EMP-001' }]);
+    expect(v.reduce((a, l) => a.plus(l.debit).minus(l.credit), new Decimal(0)).toFixed(0)).toBe('0');
+  });
+  it('overtime from approved forms says so in its why', () => {
+    const r = payrollMonthIr(book, month('P1405-07', { variable: { overtimeHours: 10, nightHours: 0, items: [], overtimeSource: 'forms: OT-12, OT-15' } }), els);
+    expect(r.lines.find((l) => l.code === 'overtime')!.why.inputs.source).toBe('forms: OT-12, OT-15');
+  });
+});

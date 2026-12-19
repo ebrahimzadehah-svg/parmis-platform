@@ -8,13 +8,13 @@ import { Badge, Button, Panel } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
-import { Field, FormDialog, SelectField, TextField } from '@/lib/ui';
+import { Field, FormDialog, SelectField, TextField, errorText, useToast } from '@/lib/ui';
 import { Loaded, usePeople } from '../common';
 
 type L3 = Record<string, string>;
 interface Rule { key: string; lr: string | null; value?: string; brackets?: { from: string; rate: string }[]; unit: string; validFrom: string; validTo: string | null; status: 'source-read' | 'draft'; confidence: 'high' | 'medium' | 'low'; source: { document: string; via: string }; overridable: boolean; label: L3; note?: L3 | null }
 interface Element { code: string; label: L3; kind: string; insurable: boolean; taxable: boolean; role: string; lr?: string | null }
-interface Rules { key: string; versionNo: number; validity: string; hash: string; rules: Rule[]; elements: Element[]; overrides: { key: string; value: string; validFrom: string; reason: string }[]; canRules: boolean }
+interface Rules { key: string; versionNo: number; validity: string; hash: string; rules: Rule[]; elements: Element[]; overrides: { key: string; value: string; validFrom: string; reason: string }[]; canRules: boolean; settings: { penaltyDeduct: boolean } }
 
 export function RulesPanel() {
   const { t, fmt, lang } = useT();
@@ -48,6 +48,10 @@ export function RulesPanel() {
                 })}</tbody>
               </table>
             </div>
+          </Panel>
+          <Panel title={R.penaltyTitle} icon={<BookCheck className="size-4" />} kind="money">
+            <PenaltySetting initial={d.settings.penaltyDeduct} disabled={!d.canRules} />
+            <p className="mt-1 text-xs text-fg-2">{R.penaltyHint}</p>
           </Panel>
           <Panel title={R.elements} icon={<BookCheck className="size-4" />} kind="money" flush actions={d.canRules ? <Button size="sm" variant="secondary" onClick={() => setAdding(true)} data-new-element><Plus className="size-3.5" />{R.newElement}</Button> : undefined}>
             <table className="w-full text-sm" data-elements>
@@ -116,5 +120,16 @@ export function AccessPanel() {
         </table>
       </Panel>
     )}</Loaded>
+  );
+}
+
+/* F-077: shown as chosen at once, saved, and put back if the save fails */
+function PenaltySetting({ initial, disabled }: { initial: boolean; disabled: boolean }) {
+  const { t } = useT();
+  const toast = useToast();
+  const [on, setOn] = useState(initial);
+  return (
+    <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" className="size-5" checked={on} disabled={disabled} data-penalty-deduct
+      onChange={(e) => { const v = e.target.checked; setOn(v); void api('POST', '/hr/payroll/settings', { body: { penaltyDeduct: v } }).then(() => invalidate('payroll')).catch((err) => { setOn(!v); toast(errorText(t, err), 'danger'); }); }} />{t.payroll.rules.penaltyOn}</label>
   );
 }

@@ -87,6 +87,31 @@ export class LoanService {
     return l;
   }
 
+  /* F-077 (payroll): the open instalments, due by a day, of the interest-free staff loans of these people (their detail
+     codes), for the payroll to deduct; and those with interest, which stay with the treasury */
+  async openStaffInstalments(db: Kysely<any>, le: string, partyCodes: string[], until: string): Promise<{ id: string; loanId: string; number: string; party: string; seq: number; dueOn: string; principal: string; interest: string }[]> {
+    if (!partyCodes.length) return [];
+    const rows = await db.selectFrom('fin_loan_instalments as i').innerJoin('fin_loans as l', 'l.id', 'i.loan_id').select(['i.id', 'i.loan_id', 'i.seq', 'i.due_on', 'i.principal', 'i.interest', 'l.number', 'l.party_code'])
+      .where('l.legal_entity_id', '=', toBin(le)).where('l.kind', '=', 'employee').where('l.direction', '=', 'lent').where('l.state', '=', 'active').where('l.party_code', 'in', partyCodes)
+      .where('i.state', '=', 'open').where('i.due_on', '<=', until).orderBy('l.number').orderBy('i.seq').execute() as Row[];
+    return rows.map((r) => ({ id: fromBin(r.id), loanId: fromBin(r.loan_id), number: String(r.number), party: String(r.party_code), seq: Number(r.seq), dueOn: day(r.due_on)!, principal: new Decimal(String(r.principal)).toFixed(0), interest: new Decimal(String(r.interest)).toFixed(0) }));
+  }
+
+  /* F-077: instalments the payroll deducted are paid by its voucher (no treasury voucher of their own: the payroll voucher
+     already credits the staff receivable); refused when one was collected meanwhile; a loan with nothing left is settled */
+  async collectByPayroll(trx: Kysely<any>, ctx: RequestContext, le: string, me: string, ids: string[], voucherId: string, date: string): Promise<void> {
+    if (!ids.length) return;
+    const n = await trx.updateTable('fin_loan_instalments').set({ state: 'paid', paid_on: date, paid_interest: '0', penalty: '0', voucher_id: toBin(voucherId), updated_by: toBin(me) })
+      .where('id', 'in', ids.map(toBin)).where('legal_entity_id', '=', toBin(le)).where('state', '=', 'open').executeTakeFirst();
+    if (Number(n.numUpdatedRows) !== ids.length) throw new ProblemException(409, 'stale-input', 'A loan instalment was collected meanwhile: calculate the payroll again');
+    const loans = [...new Set((await trx.selectFrom('fin_loan_instalments').select('loan_id').where('id', 'in', ids.map(toBin)).execute() as Row[]).map((r) => fromBin(r.loan_id)))];
+    for (const l of loans) {
+      const left = await trx.selectFrom('fin_loan_instalments').select('id').where('loan_id', '=', toBin(l)).where('state', '=', 'open').executeTakeFirst();
+      if (!left) await trx.updateTable('fin_loans').set((eb) => ({ state: 'settled', updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', toBin(l)).execute();
+    }
+    await this.audit.record(trx, ctx, { action: 'finance.loan.payroll-collected', objectModule: 'finance', objectType: 'voucher', objectId: voucherId, changes: { instalments: ids.length } });
+  }
+
   /* pay (borrowed) or collect (lent) the next open instalment, or — settle — all the principal left at once */
   async pay(ctx: RequestContext, id: string, b: InstalmentPayInput, settle = false): Promise<{ voucherId: string; total: string; state: 'active' | 'settled' }> {
     const l = await this.loanRow(ctx, id);

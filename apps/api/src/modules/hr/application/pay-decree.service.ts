@@ -162,7 +162,7 @@ export class PayDecreeService {
     const db = this.c.db(ctx);
     const can = await this.c.can(ctx, null);
     const r = await this.c.rules(db);
-    return { key: 'legal.ir-payroll', versionNo: r.versionNo, validity: r.validity, hash: r.hash, rules: r.pack.rules, elements: r.elements, overrides: r.overrides, canRules: can.rules };
+    return { key: 'legal.ir-payroll', versionNo: r.versionNo, validity: r.validity, hash: r.hash, rules: r.pack.rules, elements: r.elements, overrides: r.overrides, canRules: can.rules, settings: await this.c.settings(db) };
   }
 
   async checkDraft(ctx: RequestContext, b: Pick<DecreeBody, 'validFrom' | 'validTo' | 'dailyWage' | 'seniorityDaily' | 'housing' | 'food' | 'marriage' | 'married' | 'children'>): Promise<{ issues: string[]; minimum: string | null }> {
@@ -182,6 +182,18 @@ export class PayDecreeService {
     const base = { dailyWage: b.dailyWage ?? null, seniorityDaily: b.seniorityDaily, housing: b.housing, food: b.food, marriage: b.marriage, married: b.married, children: b.children, hardWork: b.hardWork, shift: b.shift, taxReduction: b.taxReduction, items: b.items };
     try { return solveDecreeFromNet(r.book, r.elements, { agreedNet: b.agreedNet, validFrom: b.validFrom, residual: b.residual, itemCode: b.itemCode ?? null, base }); }
     catch (e) { if ((e as Error).name === 'RuleMissing' || /rule .* missing/.test((e as Error).message)) throw conflict('no-rules', 'No payroll rule holds on that day'); throw e; }
+  }
+
+  /* F-077: the company's payroll settings (hr.payroll.rules); every change is audited */
+  async saveSettings(ctx: RequestContext, b: { penaltyDeduct: boolean }): Promise<void> {
+    await this.c.must(ctx, null, 'rules');
+    const db = this.c.db(ctx); const me = this.c.me(ctx);
+    await db.transaction().execute(async (trx) => {
+      const cur = await trx.selectFrom('hr_pay_settings').select('id').where('setting_key', '=', 'penalty-deduct').executeTakeFirst();
+      if (cur) await trx.updateTable('hr_pay_settings').set((eb) => ({ value: JSON.stringify(b.penaltyDeduct), updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', cur.id).execute();
+      else await trx.insertInto('hr_pay_settings').values({ id: toBin(uuidv7()), setting_key: 'penalty-deduct', value: JSON.stringify(b.penaltyDeduct), created_by: toBin(me), updated_by: toBin(me) }).execute();
+      await this.audit.record(trx, ctx, { action: 'hr.payroll.settings-saved', objectModule: 'hr', objectType: 'pay-settings', objectId: uuidv7(), changes: b });
+    });
   }
 
   async setOverride(ctx: RequestContext, b: { key: string; value: string; validFrom: string; reason: string }): Promise<void> {

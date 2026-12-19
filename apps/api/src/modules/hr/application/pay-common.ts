@@ -5,7 +5,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Kysely } from 'kysely';
 import { createHash } from 'node:crypto';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { canonicalJson, ruleBook, type LegalRulesPack, type PayElement, type RuleOverride } from '@pax/domain';
+import { canonicalJson, PAYROLL_SYSTEM_ELEMENTS, ruleBook, type LegalRulesPack, type PayElement, type RuleOverride } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { Database } from '../../../kernel/db';
 import { ProblemException } from '../../../kernel/problem';
@@ -71,8 +71,17 @@ export class PayCommon {
       .map((r) => ({ key: String(r.rule_key), value: String(r.value), validFrom: day(r.valid_from)!, reason: String(r.reason) }));
     const own = (await db.selectFrom('hr_pay_elements').selectAll().where('active', '=', true).execute() as Row[])
       .map((r): PayElement => ({ code: String(r.code), label: json(r.label), kind: r.kind, insurable: !!r.insurable, taxable: !!r.taxable, role: String(r.role), lr: null }));
-    return { pack, versionNo: lib.versionNo, hash: lib.hash, validity: lib.validity, overrides, book: ruleBook(pack, overrides), elements: [...pack.elements, ...own.filter((o) => !pack.elements.some((e) => e.code === o.code))] };
+    return { pack, versionNo: lib.versionNo, hash: lib.hash, validity: lib.validity, overrides, book: ruleBook(pack, overrides), elements: [...pack.elements, ...PAYROLL_SYSTEM_ELEMENTS, ...own.filter((o) => !pack.elements.some((e) => e.code === o.code) && !PAYROLL_SYSTEM_ELEMENTS.some((e) => e.code === o.code))] };
   }
+
+  /* F-077: the company's payroll settings (defaults when never set) */
+  async settings(db: Kysely<any>): Promise<{ penaltyDeduct: boolean }> {
+    const rows = await db.selectFrom('hr_pay_settings').select(['setting_key', 'value']).execute() as Row[];
+    const v = (k: string) => { const r = rows.find((x) => x.setting_key === k); return r ? json<unknown>(r.value) : undefined; };
+    return { penaltyDeduct: v('penalty-deduct') === true };
+  }
+  /* the detail code of an employee in the books (finance type employee): their staff code, else their record */
+  static partyOf(e: Row): string { return `EMP-${String(e.staff_code ?? fromBin(e.id).slice(0, 8))}`.slice(0, 20); }
 
   /* who saw salaries: the viewer, what and whose; never the amounts */
   async logAccess(db: Kysely<any>, ctx: RequestContext, action: string, runId: string | Buffer | null, employeeId: string | Buffer | null): Promise<void> {

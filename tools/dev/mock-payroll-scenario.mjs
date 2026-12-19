@@ -17,7 +17,7 @@ const terms = (o) => ({ dailyWage: '5541850', seniorityDaily: '0', housing: null
 function fresh() {
   seq = 0;
   S = {
-    role: 'officer', overrides: [], elements: [],
+    role: 'officer', overrides: [], elements: [], extras: [], settings: { penaltyDeduct: false },
     employees: [
       { id: 'e-a', name: 'کارگر نمونه الف', hire: '2025-01-01', end: null, status: 'active', ref: 'emp:e-a' },
       { id: 'e-j', name: 'کارگر نمونه ج', hire: '2024-01-01', end: '2026-12-06', status: 'ended', ref: 'emp:e-j' },
@@ -38,7 +38,7 @@ fresh();
 const actor = () => (S.role === 'approver' ? U2 : U1);
 const can = () => ({ view: S.role !== 'employee', prepare: S.role === 'officer', approve: S.role === 'approver', rules: S.role === 'officer' });
 const book = () => dom.ruleBook(PACK, S.overrides);
-const elements = () => [...PACK.elements, ...S.elements];
+const elements = () => [...PACK.elements, ...dom.PAYROLL_SYSTEM_ELEMENTS, ...S.elements];
 const emp = (id) => S.employees.find((e) => e.id === id);
 const sha = (v) => { let h = 0; const s = JSON.stringify(v); for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(16).padStart(8, '0').repeat(8); };
 const log = (action, runId = null, employeeId = null) => S.access.unshift({ viewer: actor(), action, runId, employeeId, at: new Date().toISOString() });
@@ -70,7 +70,7 @@ function gather(key, kind) {
     const res = dom.payrollMonthIr(book(), {
       period: { key, from: p.from, to: p.to, days: p.days }, yearDays: yr.days, employment, decrees: ds,
       attendance: { worked: sum.worked, absent: sum.absent, sick: sum.sick, unrecorded: sum.unrecorded, restDayHours: sum.restDayHours },
-      variable: { overtimeHours: num('overtime-hours'), nightHours: num('night-hours'), items: mine.filter((i) => !i.code.endsWith('-hours')).map((i) => ({ code: i.code, amount: i.amount })) },
+      variable: { overtimeHours: num('overtime-hours'), nightHours: num('night-hours'), items: [...mine.filter((i) => !i.code.endsWith('-hours')).map((i) => ({ code: i.code, amount: i.amount })), ...S.extras.filter((x) => x.employeeId === e.id && (x.code !== 'penalty' || S.settings.penaltyDeduct))] },
       ytd: { taxable: '0', tax: '0', months: 0 }, previousNet: prevSlip?.result.totals.net ?? null, insuranceNo: last.row.insuranceNo,
     }, elements());
     out.push({ e, result: { ...res, alloc: [], insuranceNo: last.row.insuranceNo, workshopCode: last.row.workshopCode, nationalId: last.row.nationalId, contractRef: last.row.contractRef, dailyWage: last.dailyWage, name: e.name, employeeId: e.id } });
@@ -173,9 +173,12 @@ export function payrollRoutes() {
   return [
     ['POST', /^\/__e2e\/pay\/role$/, (_u, raw) => { S.role = body(raw).role ?? 'officer'; return [204, null]; }],
     ['POST', /^\/__e2e\/pay\/reset$/, () => { fresh(); return [204, null]; }],
+    /* F-077: what the server gathers from loans and approved forms, given directly to the mock */
+    ['POST', /^\/__e2e\/pay\/extras$/, (_u, raw) => { S.extras = body(raw).items ?? []; return [204, null]; }],
+    ['POST', /^\/hr\/payroll\/settings$/, (_u, raw) => { S.settings = { penaltyDeduct: !!body(raw).penaltyDeduct }; return [204, null]; }],
     ['GET', /^\/hr\/months\/calendar$/, () => [200, { calendar: 'persian', current: M }]],
     ['GET', /^\/hr\/payroll\/entities$/, () => [200, { items: S.role === 'employee' ? [] : [{ id: LE, name: 'شرکت نمونه ایران', country: 'IR', can: can() }], rules: { versionNo: 1, validity: 'source-read' }, hasOther: false }]],
-    ['GET', /^\/hr\/payroll\/rules$/, () => [200, { key: 'legal.ir-payroll', versionNo: 1, validity: 'source-read', hash: 'a'.repeat(64), rules: PACK.rules, elements: elements(), overrides: S.overrides, canRules: can().rules }]],
+    ['GET', /^\/hr\/payroll\/rules$/, () => [200, { key: 'legal.ir-payroll', versionNo: 1, validity: 'source-read', hash: 'a'.repeat(64), rules: PACK.rules, elements: elements(), overrides: S.overrides, canRules: can().rules, settings: S.settings }]],
     ['POST', /^\/hr\/payroll\/rules\/override$/, (_u, raw) => { const b = body(raw); S.overrides = [...S.overrides.filter((o) => !(o.key === b.key && o.validFrom === b.validFrom)), b]; return [204, null]; }],
     ['POST', /^\/hr\/payroll\/elements$/, (_u, raw) => { const b = body(raw); S.elements = [...S.elements.filter((e) => e.code !== b.code), { code: b.code, label: b.label, kind: b.kind, insurable: b.insurable, taxable: b.taxable, role: b.role }]; return [204, null]; }],
     ['GET', /^\/hr\/payroll\/decrees(\?|$)/, () => { if (S.role === 'employee') return problem(403, 'permission-denied', 'Needs a payroll right'); return [200, { items: S.decrees.map(decreeView).sort((a, b) => a.name.localeCompare(b.name) || b.no - a.no), can: can(), employees: S.employees.map((e) => ({ id: e.id, name: e.name, status: e.status })) }]; }],

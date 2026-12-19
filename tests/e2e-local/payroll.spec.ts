@@ -175,3 +175,31 @@ test('F-075: a decree worked out from an agreed net (residual wage); below the l
   await page.locator('[data-agreed-net]').getByLabel('What is worked out').selectOption('item');
   await expect(page.getByTestId('decree-solve')).toBeDisabled();
 });
+
+test('F-077: an advance part and a loan instalment are deducted with their why; a penalty only once the company turns it on', async ({ page }) => {
+  await role(page, 'officer');
+  await page.request.post(`${MOCK}/v1/__e2e/pay/extras`, { data: { items: [
+    { employeeId: 'e-a', code: 'advance', amount: '10000000', ref: { form: 'AD-14050712', part: '1/3' }, party: 'EMP-001' },
+    { employeeId: 'e-a', code: 'loan', amount: '5000000', ref: { loan: 'SL-7', instalment: '2' }, party: 'EMP-001' },
+    { employeeId: 'e-a', code: 'penalty', amount: '2000000', ref: { form: 'PN-3', type: 'late' } },
+  ] } });
+  /* off by default (Labour Code art. 45) */
+  await page.goto('/?lang=en#/payroll/rules');
+  await expect(page.locator('[data-penalty-deduct]')).not.toBeChecked();
+  await page.goto('/?lang=en#/payroll');
+  await page.getByTestId('payroll-calculate').click();
+  await expect(page.locator('[data-slip-row="کارگر نمونه الف"] [data-slip-net]')).toHaveText('225,878,715');
+  await page.locator('[data-open-slip="کارگر نمونه الف"]').click();
+  await page.locator('[data-why="advance"]').click();
+  await expect(page.locator('[data-why-panel="advance"]')).toContainText('1/3');
+  await expect(page.locator('[data-slip-line="loan"]')).toContainText('5,000,000');
+  await expect(page.locator('[data-slip-line="penalty"]')).toHaveCount(0);
+  /* the company turns penalties on: the next calculation deducts it */
+  await page.goto('/?lang=en#/payroll/rules');
+  await page.locator('[data-penalty-deduct]').check();
+  await expect(page.locator('[data-penalty-deduct]')).toBeChecked();
+  await page.goto('/?lang=en#/payroll');
+  await page.locator('[data-open-run]').first().click();
+  await page.getByTestId('payroll-recalculate').click();
+  await expect(page.locator('[data-slip-row="کارگر نمونه الف"] [data-slip-net]')).toHaveText('223,878,715');
+});

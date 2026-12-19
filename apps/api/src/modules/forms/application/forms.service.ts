@@ -252,6 +252,14 @@ export class FormsService implements OnModuleInit {
     return out;
   }
 
+  /* F-077 (payroll): the approved requests of these forms decided by a day (advance, penalty, overtime), with their person,
+     values and decision day, for the payroll to act on; never shown to a person */
+  async approvedRequests(db: Kysely<any>, formKeys: string[], until: string): Promise<{ id: string; form: string; number: string | null; data: FormValues; decidedOn: string | null }[]> {
+    const rows = await db.selectFrom('frm_submissions').select(['id', 'form_key', 'number', 'data', 'decided_at']).where('form_key', 'in', formKeys).where('status', 'in', ['approved', 'final']).execute();
+    return rows.map((r) => ({ id: fromBin(r.id), form: String(r.form_key), number: (r.number as string | null) ?? null, data: json<FormValues>(r.data), decidedOn: r.decided_at ? String(r.decided_at instanceof Date ? r.decided_at.toISOString() : r.decided_at).slice(0, 10) : null }))
+      .filter((r) => !r.decidedOn || r.decidedOn <= until);
+  }
+
   /* ADR-056: a form's record for the modules that act on a decision (the leave register): never shown to a person */
   async decidedRecord(ctx: RequestContext, id: string): Promise<{ form: string; status: FormStatus; number: string | null; data: FormValues; createdBy: string | null } | null> {
     if (!UUID_RE.test(id)) return null;

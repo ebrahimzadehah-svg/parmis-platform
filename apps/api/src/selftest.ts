@@ -7649,6 +7649,24 @@ async function payrollSelftest(database: Database, mig: Kysely<any>, emails: str
     record('payroll (F-075): an agreed net of 240,878,715 gives back the minimum daily wage; a net below the legal minimum gives no decree but the minimum net; only the preparer\'s right solves',
       solved.ok && solved.value === '5541850' && solved.diff === '0' && !solvedLow.ok && solvedLow.issue === 'below-minimum-net' && solvedLow.minimumNet === '240878715' && solveNoRight === 'permission-denied',
       JSON.stringify({ v: solved.value, diff: solved.diff, low: solvedLow.issue, min: solvedLow.minimumNet, solveNoRight }));
+    /* F-077: what the run gathers by itself for the employee with an account: an interest-free staff loan (instalment 1 of 6
+       due in Mehr), an approved advance in three parts (approved in Mehr), an approved overtime form of 10 hours */
+    const { TreasuryService } = await import('./modules/finance/public-api');
+    const { LoanService } = await import('./modules/finance/application/loan.service');
+    const { FormsService } = await import('./modules/forms/public-api');
+    const bank = await app.get(TreasuryService).saveAccount(ctxOf(acc), le, { code: 'PB1', name: 'Payroll bank', kind: 'bank', ledgerAccount: '111001', bankName: 'Mellat', iban: 'IR820540102680020817909002' });
+    const party = `EMP-${empRec.id.slice(0, 8)}`;
+    await fin.saveDetail(ctxOf(acc), le, { code: party, name: 'PAY emp', type: 'employee' });
+    const loan = await app.get(LoanService).create(ctxOf(acc), le, { direction: 'lent', kind: 'employee', number: 'SL-PAY-1', partyCode: party, treasuryId: bank.id, principal: '60000000', ratePct: '0', method: 'equal-principal', count: 6, everyMonths: 1, startOn: '2026-09-23', firstDue: '2026-10-01', disbursed: false });
+    const formsSvc = app.get(FormsService);
+    const mkForm = async (form: string, data: Record<string, unknown>, decided: string) => {
+      const f = await formsSvc.create(ctxOf(admin), { form, projectId: null, data, submit: false } as never) as { id: string };
+      await db.updateTable('frm_submissions').set({ status: 'approved', decided_at: `${decided} 10:00:00.000` }).where('id', '=', toBin(f.id)).execute();
+      return f.id;
+    };
+    await mkForm('advance', { p: emp, amt: '30000000', cur: 'IRR', how: 'three', why: 'Selftest advance' }, '2026-10-01');
+    await mkForm('overtime', { p: emp, date: '2026-10-05', hrs: 10, why: 'Selftest overtime' }, '2026-10-06');
+    await mkForm('penalty', { p: emp, type: 'late', date: '2026-10-07', amt: '1000000', cur: 'IRR', why: 'Selftest penalty' }, '2026-10-08');
     /* the run waits for the HR month to be locked */
     const early = await slug(runs.calculate(ctxOf(officer), { legalEntityId: le, period: M, kind: 'monthly' }));
     const ml = await months.list(ctxOf(hrA), M, 'all');
@@ -7691,11 +7709,21 @@ async function payrollSelftest(database: Database, mig: Kysely<any>, emails: str
     record('payroll (P-08): the social security list has each person with the insurance base and share (DSKWOR00 fields) and the workshop summary; the tax list has each person',
       sso.includes('DSW_ID1') && sso.includes('11111111') && sso.includes('223255500') && sso.includes('15627885') && kar.includes('1234567890') && tax.split('\r\n').filter(Boolean).length === 4, sso.split('\r\n').slice(0, 2).join(' | ').slice(0, 240));
     /* the voucher by posting roles */
+    const eSlip = await runs.slip(ctxOf(approver), r1.slips.find((x) => x.employeeId === empRec.id)!.id);
+    const eLine = (c: string) => eSlip.result.lines.find((l) => l.code === c);
+    record('payroll (F-077): the staff loan\'s instalment (10,000,000), part 1 of 3 of the approved advance (10,000,000) and the approved overtime form\'s 10 hours are in the payslip by themselves, each with its why; the approved penalty is not deducted while the company has not turned it on (Labour Code art. 45)',
+      eLine('loan')?.amount === '10000000' && eLine('loan')?.why.inputs.loan === 'SL-PAY-1' && eLine('advance')?.amount === '10000000' && eLine('advance')?.why.inputs.part === '1/3'
+        && eLine('overtime')?.why.inputs.hours === '10' && String(eLine('overtime')?.why.inputs.source).startsWith('forms') && !eLine('penalty'),
+      JSON.stringify(eSlip.result.lines.filter((l) => ['loan', 'advance', 'overtime'].includes(l.code)).map((l) => [l.code, l.amount, l.why.inputs])).slice(0, 400));
     const post = await slug(runs.step(ctxOf(approver), run.id, 'post'));
+    const inst1 = await db.selectFrom('fin_loan_instalments').select(['state', 'voucher_id']).where('loan_id', '=', toBin(loan.id)).where('seq', '=', 1).executeTakeFirst();
     const posted = await runs.get(ctxOf(approver), run.id);
     const v = posted.run.voucherId ? await fin.voucher(ctxOf(acc), posted.run.voucherId) as { lines: { account: string; debit: string; credit: string }[] } : null;
     const sum = (side: 'debit' | 'credit', acct?: string) => (v?.lines ?? []).filter((l) => !acct || l.account === acct).reduce((a, l) => a + Number(l[side]), 0);
     const nets = 240878715 + 120439357 + Number(r1.slips.find((s) => s.employeeId === empRec.id)!.net);
+    record('payroll (F-077): posting credits the staff receivable 111302 with the person\'s detail (loan + advance 20,000,000) and marks the loan instalment paid by the payroll voucher',
+      sum('credit', '111302') === 20_000_000 && (v?.lines ?? []).some((l) => l.account === '111302' && (l as { details?: (string | null)[] }).details?.[0] === party) && inst1?.state === 'paid' && !!inst1.voucher_id && fromBinId(inst1.voucher_id) === posted.run.voucherId,
+      JSON.stringify({ c: sum('credit', '111302'), inst: inst1?.state }));
     record('payroll (P-09): the voucher balances; what is owed to the people is the sum of the net pays on 211102; wage on 611001, employer insurance on 611017',
       post === 'ok' && !!v && sum('debit') === sum('credit') && sum('credit', '211102') === nets && sum('debit', '611001') > 0 && sum('debit', '611017') > 0, JSON.stringify({ post, d: sum('debit'), c: sum('credit'), net: sum('credit', '211102'), nets }));
     /* the New Year bonus run of the year (Esfand): full year for those still employed, pro rata for the one who left */

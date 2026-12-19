@@ -12,12 +12,13 @@ import type { Kysely } from 'kysely';
 import Decimal from 'decimal.js';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
 import {
-  checkRunStep, csvCell, cumulativeTax, decreeSegments, eidiIr, PAYROLL_CONNECTORS, PAYROLL_ENGINE_VERSION, payPeriodOf, payrollMonthIr, payrollVoucher, persianYear, projectDetailCode,
+  advancesDue, checkRunStep, csvCell, periodKeyOf, cumulativeTax, decreeSegments, eidiIr, PAYROLL_CONNECTORS, PAYROLL_ENGINE_VERSION, payPeriodOf, payrollMonthIr, payrollVoucher, persianYear, projectDetailCode,
   type DecreeTerms, type PayCheck, type PayLine, type PayResult, type PayRunState, type PayRunStep, type VoucherAlloc,
 } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { AuditService } from '../../audit/public-api';
-import { FinanceService } from '../../finance/public-api';
+import { FinanceService, LoanService } from '../../finance/public-api';
+import { FormsService } from '../../forms/public-api';
 import { AssignmentReader } from '../../staff/public-api';
 import { conflict, day, denied, invalid, json, notFound, now, PayCommon, sha, type LoadedRules, type Row } from './pay-common';
 
@@ -39,6 +40,8 @@ export class PayRunService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(FinanceService) private readonly finance: FinanceService,
     @Inject(AssignmentReader) private readonly assignments: AssignmentReader,
+    @Inject(FormsService) private readonly forms: FormsService,
+    @Inject(LoanService) private readonly loans: LoanService,
   ) {}
 
   private period(key: string) {
@@ -105,6 +108,17 @@ export class PayRunService {
     const inputs = await db.selectFrom('hr_pay_inputs').selectAll().where('legal_entity_id', '=', toBin(le)).where('period_key', '=', key).execute() as Row[];
     const ytd = await this.ytd(db, le, p.year, key, 'monthly', excludeRun);
     const yearDays = this.yearOf(p).days;
+    /* F-077: what the run gathers by itself: approved advance, penalty and overtime forms, and the open instalments of the
+       people's interest-free staff loans; an advance part deducted by an approved run is not taken again */
+    const settings = await this.c.settings(db);
+    const reqs = await this.forms.approvedRequests(db, ['advance', 'penalty', 'overtime'], p.to);
+    const parties = new Map(people.map((x) => [PayCommon.partyOf(x.employee), fromBin(x.employee.id)]));
+    const instalments = await this.loans.openStaffInstalments(db, le, [...parties.keys()], p.to);
+    const deducted = new Set<string>();
+    for (const r of await db.selectFrom('hr_pay_slips as s').innerJoin('hr_pay_runs as r', 'r.id', 's.run_id').select(['s.result']).where('r.legal_entity_id', '=', toBin(le)).where('r.kind', '=', 'monthly').where('r.state', 'in', ['approved', 'posted']).where('r.period_key', '!=', key).execute() as Row[]) {
+      for (const l of json<StoredSlip>(r.result).lines) if (l.code === 'advance' && l.why.inputs.formId && l.why.inputs.part) deducted.add(`${l.why.inputs.formId}#${l.why.inputs.part.split('/')[0]}`);
+    }
+    const monthIndex = (k: string) => { const q = payPeriodOf(k)!; return q.year * 12 + q.month; };
     const out: { person: Person; result: StoredSlip | null; certified: boolean }[] = [];
     const material: unknown[] = [];
     for (const x of people) {
@@ -117,12 +131,30 @@ export class PayRunService {
       material.push({ eid, sum, decrees: x.decrees.map(({ row: _r, ...d }) => d), inputs: mine.map((i) => [i.code, String(i.amount)]), employment: this.employment(x.employee), y: y ? [y.taxable.toFixed(0), y.tax.toFixed(0), y.months, y.lastNet] : null, alloc });
       if (!sum) { out.push({ person: x, result: null, certified: false }); continue; }
       const num = (code: string) => Number(mine.find((i) => i.code === code)?.amount ?? 0);
+      const party = PayCommon.partyOf(x.employee);
+      const ofMe = reqs.filter((q) => q.data.p === x.ref);
+      const auto: { code: string; amount: string; ref: Record<string, string>; party?: string | null }[] = [];
+      for (const i of instalments.filter((q) => q.party === party && new Decimal(q.interest).isZero())) auto.push({ code: 'loan', amount: i.principal, ref: { loan: i.number, instalment: String(i.seq), instalmentId: i.id, due: i.dueOn }, party });
+      const advForms = ofMe.filter((q) => q.form === 'advance' && /^\d+(\.\d+)?$/.test(String(q.data.amt ?? '')) && q.decidedOn).map((q) => ({ id: q.id, number: q.number, amount: new Decimal(String(q.data.amt)).toFixed(0), how: typeof q.data.how === 'string' ? q.data.how : null, month: periodKeyOf(q.decidedOn!, 'persian') }));
+      for (const a of advancesDue(advForms, monthIndex, key, deducted)) auto.push({ code: 'advance', amount: a.amount, ref: { form: a.number ?? a.id.slice(0, 8), formId: a.id, part: `${a.part}/${a.of}` }, party });
+      if (settings.penaltyDeduct) for (const q of ofMe.filter((z) => z.form === 'penalty' && /^\d+(\.\d+)?$/.test(String(z.data.amt ?? '')))) {
+        const when = typeof q.data.date === 'string' ? q.data.date : q.decidedOn;
+        if (when && p.from <= when && when <= p.to) auto.push({ code: 'penalty', amount: new Decimal(String(q.data.amt)).toFixed(0), ref: { form: q.number ?? q.id.slice(0, 8), formId: q.id, type: String(q.data.type ?? '') } });
+      }
+      /* overtime: the approved overtime forms of the month, unless the payroll officer entered the hours (with a reason) */
+      const otForms = ofMe.filter((q) => q.form === 'overtime' && typeof q.data.date === 'string' && p.from <= q.data.date && q.data.date <= p.to && Number(q.data.hrs) > 0);
+      const manualOt = mine.some((i) => i.code === 'overtime-hours');
+      const otHours = manualOt ? num('overtime-hours') : otForms.reduce((a, q) => a + Number(q.data.hrs), 0);
+      const otSource = manualOt ? 'input' : otForms.length ? `forms: ${otForms.map((q) => q.number ?? q.id.slice(0, 8)).join(', ')}` : null;
+      const interestLoans = instalments.filter((q) => q.party === party && !new Decimal(q.interest).isZero()).map((q) => q.number);
+      material.push({ auto, otHours, interestLoans });
       const res = payrollMonthIr(rules.book, {
         period: { key, from: p.from, to: p.to, days: p.days }, yearDays, employment: this.employment(x.employee), decrees: x.decrees,
         attendance: { worked: sum.worked ?? 0, absent: sum.absent ?? 0, sick: sum.sick ?? 0, unrecorded: sum.unrecorded ?? 0, restDayHours: sum.restDayHours ?? 0 },
-        variable: { overtimeHours: num('overtime-hours'), nightHours: num('night-hours'), items: mine.filter((i) => i.code !== 'overtime-hours' && i.code !== 'night-hours').map((i) => ({ code: String(i.code), amount: new Decimal(String(i.amount)).toFixed(0) })) },
+        variable: { overtimeHours: otHours, nightHours: num('night-hours'), overtimeSource: otSource, items: [...mine.filter((i) => i.code !== 'overtime-hours' && i.code !== 'night-hours').map((i) => ({ code: String(i.code), amount: new Decimal(String(i.amount)).toFixed(0) })), ...auto] },
         ytd: { taxable: y?.taxable.toFixed(0) ?? '0', tax: y?.tax.toFixed(0) ?? '0', months: y?.months ?? 0 }, previousNet: y?.lastNet?.net ?? null, insuranceNo: last.row.insurance_no ?? null,
       }, rules.elements);
+      if (interestLoans.length) res.checks.push({ code: 'loan-interest', severity: 'warning', params: { loans: [...new Set(interestLoans)].join(', ') } });
       out.push({ person: x, certified: true, result: { ...res, alloc, decrees: x.decrees.map((d) => ({ id: d.id, no: d.no })), nationalId: last.row.national_id ?? null, insuranceNo: last.row.insurance_no ?? null, workshopCode: last.row.workshop_code ?? null, contractRef: last.row.contract_ref ?? null, dailyWage: last.dailyWage, name: String(x.employee.full_name), employeeId: eid } });
     }
     const inputHash = sha({ engine: PAYROLL_ENGINE_VERSION, rules: rules.hash, overrides: rules.overrides, elements: rules.elements, key, material });
@@ -321,12 +353,20 @@ export class PayRunService {
         const m = prj.find((x) => projectDetailCode(String(x.code)) === code);
         await this.finance.saveDetailIn(trx, le, me, code, String(m?.name ?? code).slice(0, 200), 'project', null);
       }
+      /* F-077: the people owing a loan or an advance are details of the books (type employee) */
+      for (const party of [...new Set(lines.map((l) => l.party).filter((x): x is string => !!x))]) {
+        const sl = slips.find((x) => x.lines.some((l) => l.party === party));
+        await this.finance.saveDetailIn(trx, le, me, party, String(sl?.name ?? party).slice(0, 200), 'employee', sl?.nationalId ?? null);
+      }
       const voucherId = await this.finance.requestPosting(trx, ctx, le, me, {
         sourceModule: 'hr', sourceType: r.kind === 'eidi' ? 'payroll-eidi' : 'payroll-month', sourceKey: `${String(r.period_key)}:${id}:c${Number(r.calc_no)}`, date,
         description: `${r.kind === 'eidi' ? 'New Year bonus' : 'Payroll'} ${String(r.period_key)}`, reference: String(r.period_key),
-        lines: lines.map((l) => ({ role: l.role as never, debit: l.debit, credit: l.credit, dims: l.project ? { project: l.project } : l.costCenter ? { costCenter: l.costCenter } : undefined })),
+        lines: lines.map((l) => ({ role: l.role as never, debit: l.debit, credit: l.credit, dims: l.project ? { project: l.project } : l.costCenter ? { costCenter: l.costCenter } : l.party ? { party: l.party } : undefined })),
       });
       if (!voucherId) throw conflict('no-books', 'This legal entity keeps no books in PAX');
+      /* F-077: the loan instalments the run deducted are paid by this voucher */
+      const instIds = slips.flatMap((x) => x.lines.filter((l) => l.code === 'loan' && l.why.inputs.instalmentId).map((l) => l.why.inputs.instalmentId!));
+      await this.loans.collectByPayroll(trx, ctx, le, me, instIds, voucherId, date);
       await trx.updateTable('hr_pay_runs').set((eb) => ({ state: 'posted', posted_by: toBin(me), posted_at: now(), voucher_id: toBin(voucherId), updated_by: toBin(me), version: eb('version', '+', 1) })).where('id', '=', r.id).execute();
       await this.audit.record(trx, ctx, { action: 'hr.payroll.posted', objectModule: 'hr', objectType: 'pay-run', objectId: id, changes: { period: String(r.period_key), voucher: voucherId, lines: lines.length } });
     });

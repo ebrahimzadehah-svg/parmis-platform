@@ -9,3 +9,5 @@ export { AmortizationService } from './application/amortization.service';
 export { FinanceService } from './application/finance.service';
 export { InvoiceHoldRegistry, type InvoiceHoldSource } from './application/invoice-holds';
 export { GuaranteeService } from './application/guarantee.service';
+/* F-077: staff loan instalments deducted by payroll */
+export { LoanService } from './application/loan.service';
