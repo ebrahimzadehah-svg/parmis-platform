@@ -2160,7 +2160,7 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
       const { SiteDayService } = await import('./modules/site/application/day.service');
       const r5 = (await site.create(ctxOf(rep), pA, { unitId: unit, date: '2026-01-16' })).id;
       const g5 = await site.get(ctxOf(rep), r5);
-      const u5 = await site.update(ctxOf(rep), r5, { ...content, work: [{ id: 'f1', kind: 'crew', workItemId: w1, quantity: 10, foreman: rep, hours: 4 }], piecework: [{ id: 'k1', person: 'Piece Worker', work: 'Formwork of row 3', quantity: 12, unit: 'm2' }], stoppages: [] } as never, g5.version);
+      const u5 = await site.update(ctxOf(rep), r5, { ...content, attendance: [], office: [], work: [{ id: 'f1', kind: 'crew', workItemId: w1, quantity: 10, foreman: rep, hours: 4 }], piecework: [{ id: 'k1', person: 'Piece Worker', work: 'Formwork of row 3', quantity: 12, unit: 'm2' }], stoppages: [] } as never, g5.version);
       const s5 = await site.get(ctxOf(rep), r5) as unknown as { people: number; manHours: number; approvedBefore: Record<string, number>; content: { piecework?: unknown[] } };
       const feed = await app.get(SiteDayService).feed(ctxOf(rep), r5);
       const u5b = await site.update(ctxOf(rep), r5, { ...content, work: [{ id: 'f1', kind: 'crew', workItemId: w1, quantity: 10, foreman: rep }, { id: 'f2', kind: 'subcontract', contractId: '0190a000-0000-7000-8000-00000000c0de', contractItem: 'B2', quantity: 5 }], stoppages: [] } as never, u5.version);
