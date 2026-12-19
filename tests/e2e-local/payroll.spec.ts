@@ -143,3 +143,35 @@ test('payroll in Persian and on a phone: Persian months and digits, no horizonta
   expect(overflow).toBeLessThanOrEqual(1);
   await page.screenshot({ path: 'test-results/e2e-local/payroll-run-fa-mobile.png', fullPage: true });
 });
+
+test('F-075: a decree worked out from an agreed net (residual wage); below the legal minimum there is none', async ({ page }) => {
+  await role(page, 'officer');
+  await page.goto('/?lang=en#/payroll/decrees');
+  await page.getByTestId('decree-new').click();
+  const form = page.locator('[data-decree-form]');
+  await form.getByLabel('From').fill('2026-12-22');
+  /* a valid wage typed first: only the failed work-out may keep Save off */
+  await form.getByLabel('Daily wage (rial)').fill('6000000');
+  await expect(page.locator('[data-decree-floor="ok"]')).toBeVisible();
+  await page.locator('[data-agreed-net-on]').check();
+  const box = page.locator('[data-agreed-net]');
+  await box.getByLabel('Agreed monthly net (rial)').fill('100000000');
+  await page.getByTestId('decree-solve').click();
+  /* single, no children: minimum wage 166,255,500 + housing 30,000,000 + bon 22,000,000 − 7 % insurance = 202,977,615 */
+  await expect(page.locator('[data-solve-result="below-minimum-net"]')).toContainText('202,977,615');
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Save' })).toBeDisabled();
+  await box.getByLabel('Agreed monthly net (rial)').fill('500000000');
+  await page.getByTestId('decree-solve').click();
+  await expect(page.locator('[data-solve-result="ok"]')).toBeVisible();
+  /* the daily wage is filled by the solver; the floor check agrees */
+  await expect(form.getByLabel('Daily wage (rial)')).not.toHaveValue('');
+  await expect(page.locator('[data-decree-floor="ok"]')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('[data-agreed="500000000"]')).toBeVisible();
+  /* item mode without a company item says how to add one */
+  await page.getByTestId('decree-new').click();
+  await page.locator('[data-decree-form]').getByLabel('From').fill('2026-12-22');
+  await page.locator('[data-agreed-net-on]').check();
+  await page.locator('[data-agreed-net]').getByLabel('What is worked out').selectOption('item');
+  await expect(page.getByTestId('decree-solve')).toBeDisabled();
+});

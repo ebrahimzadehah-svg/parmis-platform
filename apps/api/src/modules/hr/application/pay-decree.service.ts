@@ -5,7 +5,7 @@
    reason. A decree names its employer (legal entity), so payroll is run per legal entity. */
 import { Inject, Injectable } from '@nestjs/common';
 import { fromBin, toBin, uuidv7 } from '@pax/db';
-import { checkDecree, payPeriodOf, type DecreeTerms, type PayL3, type ShiftKind } from '@pax/domain';
+import { checkDecree, payPeriodOf, solveDecreeFromNet, type DecreeTerms, type PayL3, type ShiftKind } from '@pax/domain';
 import type { RequestContext } from '@pax/shared';
 import { ProblemException } from '../../../kernel/problem';
 import { AuditService } from '../../audit/public-api';
@@ -16,6 +16,8 @@ export interface DecreeBody {
   dailyWage: string; seniorityDaily: string; housing: string | null; food: string | null; marriage: string | null;
   married: boolean; children: number; hardWork: boolean; shift: ShiftKind; taxReduction: 'none' | 'less-developed';
   items: { code: string; amount: string; basis: 'monthly' | 'daily' }[];
+  /* F-075: the agreed net it was worked out from */
+  agreedNet?: string | null; residual?: 'wage' | 'item' | null;
   insuranceNo?: string | null; nationalId?: string | null; workshopCode?: string | null; contractRef?: string | null; note?: string | null;
 }
 export interface DecreeView {
@@ -23,7 +25,7 @@ export interface DecreeView {
   terms: Omit<DecreeTerms, 'id' | 'validFrom' | 'validTo'> | null; insuranceNo: string | null; nationalId: string | null; workshopCode: string | null; contractRef: string | null; note: string | null;
   preparedBy: string | null; issuedBy: string | null; issuedAt: string | null; canIssue: boolean; canCancel: boolean;
 }
-const TERM_KEYS = ['dailyWage', 'seniorityDaily', 'housing', 'food', 'marriage', 'married', 'children', 'hardWork', 'shift', 'taxReduction', 'items'] as const;
+const TERM_KEYS = ['dailyWage', 'seniorityDaily', 'housing', 'food', 'marriage', 'married', 'children', 'hardWork', 'shift', 'taxReduction', 'items', 'agreedNet', 'residual'] as const;
 
 @Injectable()
 export class PayDecreeService {
@@ -168,6 +170,18 @@ export class PayDecreeService {
     const r = await this.c.rules(db);
     try { return { issues: checkDecree(r.book, { ...b, validTo: b.validTo ?? null }), minimum: r.book.value('ir.min-daily-wage', b.validFrom).v.toFixed(0) }; }
     catch { return { issues: ['dates'], minimum: null }; }
+  }
+
+  /* F-075 (legacy brk.js): the decree worked out from an agreed monthly net, by the run's own engine; the result is only a
+     proposal: saved as a draft decree, it is issued by a second person like any other (the approval of the structure) */
+  async solve(ctx: RequestContext, b: Omit<DecreeBody, 'employeeId' | 'contractType' | 'validTo' | 'dailyWage' | 'insuranceNo' | 'nationalId' | 'workshopCode' | 'contractRef' | 'note'> & { dailyWage?: string | null; agreedNet: string; residual: 'wage' | 'item'; itemCode?: string | null }) {
+    await this.c.must(ctx, b.legalEntityId, 'prepare');
+    const db = this.c.db(ctx);
+    await this.c.iranianEntity(db, b.legalEntityId);
+    const r = await this.c.rules(db);
+    const base = { dailyWage: b.dailyWage ?? null, seniorityDaily: b.seniorityDaily, housing: b.housing, food: b.food, marriage: b.marriage, married: b.married, children: b.children, hardWork: b.hardWork, shift: b.shift, taxReduction: b.taxReduction, items: b.items };
+    try { return solveDecreeFromNet(r.book, r.elements, { agreedNet: b.agreedNet, validFrom: b.validFrom, residual: b.residual, itemCode: b.itemCode ?? null, base }); }
+    catch (e) { if ((e as Error).name === 'RuleMissing' || /rule .* missing/.test((e as Error).message)) throw conflict('no-rules', 'No payroll rule holds on that day'); throw e; }
   }
 
   async setOverride(ctx: RequestContext, b: { key: string; value: string; validFrom: string; reason: string }): Promise<void> {

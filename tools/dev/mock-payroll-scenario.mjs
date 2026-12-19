@@ -180,13 +180,19 @@ export function payrollRoutes() {
     ['POST', /^\/hr\/payroll\/elements$/, (_u, raw) => { const b = body(raw); S.elements = [...S.elements.filter((e) => e.code !== b.code), { code: b.code, label: b.label, kind: b.kind, insurable: b.insurable, taxable: b.taxable, role: b.role }]; return [204, null]; }],
     ['GET', /^\/hr\/payroll\/decrees(\?|$)/, () => { if (S.role === 'employee') return problem(403, 'permission-denied', 'Needs a payroll right'); return [200, { items: S.decrees.map(decreeView).sort((a, b) => a.name.localeCompare(b.name) || b.no - a.no), can: can(), employees: S.employees.map((e) => ({ id: e.id, name: e.name, status: e.status })) }]; }],
     ['POST', /^\/hr\/payroll\/decrees\/check$/, (_u, raw) => { const b = body(raw); try { return [200, { issues: dom.checkDecree(book(), { ...b, validTo: b.validTo ?? null }), minimum: book().value('ir.min-daily-wage', b.validFrom).v.toFixed(0) }]; } catch { return [200, { issues: ['dates'], minimum: null }]; } }],
+    ['POST', /^\/hr\/payroll\/decrees\/solve$/, (_u, raw) => {
+      const b = body(raw);
+      if (!can().prepare) return problem(403, 'permission-denied', 'Needs hr.payroll.prepare');
+      const base = { dailyWage: b.dailyWage ?? null, seniorityDaily: b.seniorityDaily, housing: b.housing, food: b.food, marriage: b.marriage, married: b.married, children: b.children, hardWork: b.hardWork, shift: b.shift, taxReduction: b.taxReduction, items: b.items ?? [] };
+      return [200, dom.solveDecreeFromNet(book(), elements(), { agreedNet: b.agreedNet, validFrom: b.validFrom, residual: b.residual, itemCode: b.itemCode ?? null, base })];
+    }],
     ['POST', /^\/hr\/payroll\/decrees$/, (_u, raw) => {
       const b = body(raw);
       if (!can().prepare) return problem(403, 'permission-denied', 'Needs hr.payroll.prepare');
       const issues = dom.checkDecree(book(), { ...b, validTo: b.validTo ?? null });
       if (issues.length) return problem(400, 'decree-floor', 'Below the legal floor', issues);
       const no = S.decrees.filter((d) => d.employeeId === b.employeeId).length + 1;
-      const d = { id: nid('dec'), employeeId: b.employeeId, no, validFrom: b.validFrom, validTo: b.validTo ?? null, state: 'draft', contractType: b.contractType, terms: terms({ dailyWage: b.dailyWage, seniorityDaily: b.seniorityDaily, housing: b.housing, food: b.food, marriage: b.marriage, married: b.married, children: b.children, hardWork: b.hardWork, shift: b.shift, taxReduction: b.taxReduction }), insuranceNo: b.insuranceNo, nationalId: b.nationalId, workshopCode: b.workshopCode, contractRef: b.contractRef, preparedBy: actor(), issuedBy: null };
+      const d = { id: nid('dec'), employeeId: b.employeeId, no, validFrom: b.validFrom, validTo: b.validTo ?? null, state: 'draft', contractType: b.contractType, terms: terms({ dailyWage: b.dailyWage, seniorityDaily: b.seniorityDaily, housing: b.housing, food: b.food, marriage: b.marriage, married: b.married, children: b.children, hardWork: b.hardWork, shift: b.shift, taxReduction: b.taxReduction, items: b.items ?? [], agreedNet: b.agreedNet ?? null, residual: b.residual ?? null }), insuranceNo: b.insuranceNo, nationalId: b.nationalId, workshopCode: b.workshopCode, contractRef: b.contractRef, preparedBy: actor(), issuedBy: null };
       S.decrees.push(d); return [200, { id: d.id, no }];
     }],
     ['POST', /^\/hr\/payroll\/decrees\/[^/]+\/issue$/, (u) => {

@@ -7639,6 +7639,14 @@ async function payrollSelftest(database: Database, mig: Kysely<any>, emails: str
     for (const d of [d1, d2, d3]) await decrees.issue(ctxOf(approver), d.id);
     record('payroll (P-01): a decree below the minimum daily wage is refused; whoever wrote a decree does not issue it; a second person does',
       low === 'decree-floor' && ownIssue === 'permission-denied' && (await decrees.list(ctxOf(officer), le)).items.filter((x) => x.state === 'issued').length === 3, `${low} ${ownIssue}`);
+    /* F-075: a decree worked out from an agreed net, by the run's own engine (a proposal: the preparer's right; still issued by another) */
+    const solveBase = { legalEntityId: le, validFrom: '2026-09-23', seniorityDaily: '0', housing: null, food: null, marriage: null, married: true, children: 2, hardWork: false, shift: 'none' as const, taxReduction: 'none' as const, items: [] };
+    const solved = await decrees.solve(ctxOf(officer), { ...solveBase, agreedNet: '240878715', residual: 'wage' });
+    const solvedLow = await decrees.solve(ctxOf(officer), { ...solveBase, agreedNet: '100000000', residual: 'wage' });
+    const solveNoRight = await slug(decrees.solve(ctxOf(emp), { ...solveBase, agreedNet: '240878715', residual: 'wage' }));
+    record('payroll (F-075): an agreed net of 240,878,715 gives back the minimum daily wage; a net below the legal minimum gives no decree but the minimum net; only the preparer\'s right solves',
+      solved.ok && solved.value === '5541850' && solved.diff === '0' && !solvedLow.ok && solvedLow.issue === 'below-minimum-net' && solvedLow.minimumNet === '240878715' && solveNoRight === 'permission-denied',
+      JSON.stringify({ v: solved.value, diff: solved.diff, low: solvedLow.issue, min: solvedLow.minimumNet, solveNoRight }));
     /* the run waits for the HR month to be locked */
     const early = await slug(runs.calculate(ctxOf(officer), { legalEntityId: le, period: M, kind: 'monthly' }));
     const ml = await months.list(ctxOf(hrA), M, 'all');

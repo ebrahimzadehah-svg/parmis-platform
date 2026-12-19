@@ -95,6 +95,9 @@ export interface DecreeTerms {
   housing: string | null; food: string | null; marriage: string | null;
   married: boolean; children: number; hardWork: boolean; shift: ShiftKind; taxReduction: 'none' | 'less-developed';
   items: { code: string; amount: string; basis: 'monthly' | 'daily' }[];
+  /* F-075: the agreed monthly net the decree was worked out from, and what was solved (kept for the record; the engine
+     pays the decree's items, never the net itself) */
+  agreedNet?: string | null; residual?: 'wage' | 'item' | null;
 }
 export type DecreeIssue = 'below-minimum' | 'housing-below' | 'food-below' | 'marriage-below' | 'children' | 'dates' | 'amount';
 
@@ -459,3 +462,60 @@ export const PAYROLL_CONNECTORS = [
   { key: 'ir-sso-portal', label: { en: 'Social security portal (es.tamin.ir)', fr: 'Portail de la sécurité sociale (es.tamin.ir)', fa: 'سامانه‌ی تأمین اجتماعی (es.tamin.ir)' }, state: 'off' as const },
   { key: 'ir-salary-tax', label: { en: 'Salary tax system (tax.gov.ir)', fr: 'Système de l’impôt sur les salaires (tax.gov.ir)', fa: 'سامانه‌ی مالیات حقوق (tax.gov.ir)' }, state: 'off' as const },
 ] as const;
+
+/* ---------------------------------------------------------------- F-075: the decree from an agreed net */
+export type SolveIssue = 'below-minimum-net' | 'no-residual-item' | 'not-found';
+export interface SolveResult {
+  ok: boolean; issue: SolveIssue | null;
+  /* the solved unknown: the daily wage (residual wage) or the monthly amount of the residual item */
+  value: string | null; terms: Omit<DecreeTerms, 'id' | 'validFrom' | 'validTo'> | null;
+  /* the engine's net for the reference month with those terms, and its gap to the agreed net */
+  net: string | null; diff: string | null; tolerance: string;
+  minimumNet: string; atCeiling: boolean; totals: PayTotals | null;
+}
+
+/** works out a decree backwards from an agreed monthly net (legacy brk.js / brkSolve, F-075): on a full reference month
+    of 30 days from the decree's first day (no absence, no overtime, the first month of the tax year), either the daily
+    wage (residual "wage") or one company item on top of the minimum daily wage (residual "item") is the unknown, found
+    by bisection on whole rials with the very engine the runs use, so the decree's net is the agreed one. A daily wage
+    moves the month by 30 rials a rial, so its tolerance is 30; an item's is 1. Below the net of the legal minimum there
+    is no decree: the minimum net is given instead. */
+export function solveDecreeFromNet(book: RuleBook, elements: readonly PayElement[], x: {
+  agreedNet: string; validFrom: string; residual: 'wage' | 'item'; itemCode?: string | null;
+  base: Omit<DecreeTerms, 'id' | 'validFrom' | 'validTo' | 'dailyWage' | 'agreedNet' | 'residual'> & { dailyWage?: string | null };
+}): SolveResult {
+  const target = new Decimal(x.agreedNet);
+  const DAYS = 30;
+  const to = iso(t(x.validFrom) + (DAYS - 1) * DAY);
+  const minD = book.value('ir.min-daily-wage', x.validFrom).v;
+  const tolerance = new Decimal(x.residual === 'wage' ? DAYS : 1);
+  if (x.residual === 'item' && (!x.itemCode || !elements.some((e) => e.code === x.itemCode && e.kind === 'earning'))) {
+    return { ok: false, issue: 'no-residual-item', value: null, terms: null, net: null, diff: null, tolerance: tolerance.toFixed(0), minimumNet: '0', atCeiling: false, totals: null };
+  }
+  const termsOf = (v: Decimal): Omit<DecreeTerms, 'id' | 'validFrom' | 'validTo'> => {
+    const items = x.base.items.filter((i) => i.code !== x.itemCode);
+    if (x.residual === 'wage') return { ...x.base, items, dailyWage: v.toFixed(0), agreedNet: target.toFixed(0), residual: 'wage' };
+    const daily = x.base.dailyWage && new Decimal(x.base.dailyWage).gte(minD) ? new Decimal(x.base.dailyWage) : minD;
+    return { ...x.base, dailyWage: daily.toFixed(0), items: v.gt(0) ? [...items, { code: x.itemCode!, amount: v.toFixed(0), basis: 'monthly' as const }] : items, agreedNet: target.toFixed(0), residual: 'item' };
+  };
+  const run = (v: Decimal) => payrollMonthIr(book, {
+    period: { key: 'REF', from: x.validFrom, to, days: DAYS }, yearDays: 365, employment: { from: null, to: null },
+    decrees: [{ ...termsOf(v), id: 'ref', validFrom: x.validFrom, validTo: null }],
+    attendance: { worked: DAYS, absent: 0, sick: 0, unrecorded: 0, restDayHours: 0 }, variable: { overtimeHours: 0, nightHours: 0, items: [] },
+    ytd: { taxable: '0', tax: '0', months: 0 }, previousNet: null, insuranceNo: 'ref',
+  }, elements);
+  const netOf = (v: Decimal) => new Decimal(run(v).totals.net);
+  const lo0 = x.residual === 'wage' ? minD : new Decimal(0);
+  const minimumNet = netOf(lo0);
+  if (target.lt(minimumNet.minus(tolerance))) return { ok: false, issue: 'below-minimum-net', value: null, terms: null, net: null, diff: null, tolerance: tolerance.toFixed(0), minimumNet: minimumNet.toFixed(0), atCeiling: false, totals: null };
+  /* the net only rises with the unknown (insurance and tax take less than a whole rial of each rial): bisection */
+  let lo = lo0; let hi = Decimal.max(lo0.plus(1), x.residual === 'wage' ? target.div(DAYS).ceil() : target);
+  for (let k = 0; k < 60 && netOf(hi).lt(target); k++) hi = hi.mul(2);
+  for (let k = 0; k < 200 && hi.minus(lo).gt(1); k++) { const mid = lo.plus(hi).div(2).floor(); if (netOf(mid).lt(target)) lo = mid; else hi = mid; }
+  const best = [lo, hi].map((v) => ({ v, d: netOf(v).minus(target).abs() })).sort((a, b) => a.d.cmp(b.d))[0]!;
+  const r = run(best.v);
+  const diff = new Decimal(r.totals.net).minus(target);
+  const ceiling = minD.mul(book.value('ir.sso-ceiling-multiple', x.validFrom).v).mul(DAYS);
+  return { ok: diff.abs().lte(tolerance), issue: diff.abs().lte(tolerance) ? null : 'not-found', value: best.v.toFixed(0), terms: termsOf(best.v), net: r.totals.net, diff: diff.toFixed(0), tolerance: tolerance.toFixed(0),
+    minimumNet: minimumNet.toFixed(0), atCeiling: new Decimal(r.totals.insuranceBase).gte(ceiling), totals: r.totals };
+}

@@ -3,7 +3,7 @@
    the save stays off and the reason is shown. One person writes, another issues; an issued decree is never edited. */
 import { useEffect, useState } from 'react';
 import { FileSignature, Plus } from 'lucide-react';
-import { Badge, Button, Panel } from '@pax/ui';
+import { Badge, Button, Panel, cn } from '@pax/ui';
 import { api } from '@/lib/api';
 import { invalidate, useResource } from '@/lib/data';
 import { fill, useT } from '@/lib/i18n';
@@ -13,7 +13,7 @@ import { useShowAmounts, type PayEntity } from './payroll';
 
 interface Decree {
   id: string; employeeId: string; name: string; no: number; validFrom: string; validTo: string | null; state: 'draft' | 'issued' | 'superseded' | 'cancelled'; contractType: string;
-  terms: { dailyWage: string; seniorityDaily: string; housing: string | null; food: string | null; marriage: string | null; married: boolean; children: number; hardWork: boolean; shift: string; taxReduction: string } | null;
+  terms: { dailyWage: string; seniorityDaily: string; housing: string | null; food: string | null; marriage: string | null; married: boolean; children: number; hardWork: boolean; shift: string; taxReduction: string; agreedNet?: string | null } | null;
   insuranceNo: string | null; workshopCode: string | null; preparedBy: string | null; issuedBy: string | null; canIssue: boolean; canCancel: boolean;
 }
 interface List { items: Decree[]; can: Record<string, boolean>; employees: { id: string; name: string; status: string }[] }
@@ -45,7 +45,7 @@ export function DecreesPanel({ entity }: { entity: PayEntity }) {
                     <td className="num px-3 py-2">{fmt.num(x.no)}</td>
                     <td className="px-3 py-2">{fmt.date(x.validFrom)}{x.validTo ? ` – ${fmt.date(x.validTo)}` : ''}</td>
                     <td className="px-3 py-2">{(D.ct as Record<string, string>)[x.contractType] ?? x.contractType}</td>
-                    <td className="num px-3 py-2">{x.terms && show ? fmt.dec(x.terms.dailyWage) : '•••'}</td>
+                    <td className="num px-3 py-2">{x.terms && show ? fmt.dec(x.terms.dailyWage) : '•••'}{x.terms?.agreedNet && show && <p className="text-2xs text-fg-3" data-agreed={x.terms.agreedNet}>{fill(D.agreedOn, { n: fmt.dec(x.terms.agreedNet) })}</p>}</td>
                     <td className="px-3 py-2"><Badge tone={TONE[x.state]}>{(D.st as Record<string, string>)[x.state]}</Badge></td>
                     <td className="px-3 py-2 text-xs text-fg-2">{name(x.preparedBy) ?? '—'}{x.issuedBy ? ` → ${name(x.issuedBy) ?? '—'}` : ''}</td>
                     <td className="px-3 py-2 text-end">
@@ -85,13 +85,34 @@ function DecreeDialog({ entity, employees, onClose }: { entity: PayEntity; emplo
     const h = setTimeout(() => { void api<{ issues: string[]; minimum: string | null }>('POST', '/hr/payroll/decrees/check', { body: terms, quiet: true }).then(setCheck).catch(() => setCheck(null)); }, 300);
     return () => clearTimeout(h);
   }, [JSON.stringify(terms), ready]);
-  const ok = ready && !!check && check.issues.length === 0 && !!f.employeeId;
+  /* F-075: worked out from an agreed net (a proposal: the decree is still issued by a second person) */
+  const els = useResource((signal) => api<{ elements: { code: string; kind: string; label: Record<string, string> }[] }>('GET', '/hr/payroll/rules', { signal }), [], ['payroll']);
+  const { lang } = useT();
+  const STATUTORY = new Set(['wage', 'seniority', 'housing', 'food', 'marriage', 'child', 'shift', 'overtime', 'holiday-work', 'night', 'eidi', 'severance', 'leave-buyout']);
+  const ownEarnings = (els.data?.elements ?? []).filter((e) => e.kind === 'earning' && !STATUTORY.has(e.code));
+  const [net, setNet] = useState({ on: false, agreed: '', residual: 'wage' as 'wage' | 'item', item: '' });
+  const [items, setItems] = useState<{ code: string; amount: string; basis: 'monthly' | 'daily' }[]>([]);
+  const [solved, setSolved] = useState<{ ok: boolean; issue: string | null; net: string | null; diff: string | null; tolerance: string; minimumNet: string; atCeiling: boolean; value: string | null } | null>(null);
+  const [solveErr, setSolveErr] = useState<string | null>(null);
+  const solve = async () => {
+    setSolveErr(null);
+    try {
+      const r = await api<NonNullable<typeof solved> & { terms: { dailyWage: string; items: typeof items } | null }>('POST', '/hr/payroll/decrees/solve', { body: {
+        legalEntityId: entity.id, validFrom: f.validFrom, agreedNet: digits(net.agreed), residual: net.residual, itemCode: net.residual === 'item' ? net.item || null : null,
+        dailyWage: digits(f.dailyWage) || null, seniorityDaily: terms.seniorityDaily, housing: terms.housing, food: terms.food, marriage: terms.marriage, married: f.married, children: terms.children,
+        hardWork: f.hardWork, shift: f.shift, taxReduction: f.taxReduction, items: [] } });
+      setSolved(r);
+      if (r.ok && r.terms) { setF((x) => ({ ...x, dailyWage: r.terms!.dailyWage })); setItems(r.terms.items); }
+    } catch (e) { setSolveErr(errorText(t, e)); }
+  };
+  const ok = ready && !!check && check.issues.length === 0 && !!f.employeeId && (!net.on || !!solved?.ok);
   const floorText = (i: string) => fill((D.floor as Record<string, string>)[i] ?? i, { m: check?.minimum ? fmt.dec(check.minimum) : '' });
   const amount = (k: 'dailyWage' | 'seniorityDaily' | 'housing' | 'food' | 'marriage', label: string, hint?: string) => <TextField label={label} value={f[k]} onChange={set(k)} inputMode="numeric" dir="ltr" hint={hint ?? (digits(f[k]) ? fmt.dec(digits(f[k])) : undefined)} optional={k !== 'dailyWage'} required={k === 'dailyWage'} />;
   return (
     <FormDialog open wide onOpenChange={(o) => { if (!o) onClose(); }} title={D.new} description={D.hint} submitLabel={t.common.save} canSubmit={ok}
       onSubmit={async () => {
-        await api('POST', '/hr/payroll/decrees', { body: { ...terms, employeeId: f.employeeId, legalEntityId: entity.id, contractType: f.contractType, hardWork: f.hardWork, shift: f.shift, taxReduction: f.taxReduction, items: [],
+        await api('POST', '/hr/payroll/decrees', { body: { ...terms, employeeId: f.employeeId, legalEntityId: entity.id, contractType: f.contractType, hardWork: f.hardWork, shift: f.shift, taxReduction: f.taxReduction, items: net.on ? items : [],
+          agreedNet: net.on && solved?.ok ? digits(net.agreed) : null, residual: net.on && solved?.ok ? net.residual : null,
           insuranceNo: f.insuranceNo || null, nationalId: digits(f.nationalId) || null, workshopCode: f.workshopCode || null, contractRef: f.contractRef || null, note: f.note || null } });
         invalidate('payroll');
       }}>
@@ -115,6 +136,21 @@ function DecreeDialog({ entity, employees, onClose }: { entity: PayEntity; emplo
         <TextField label={D.workshopCode} value={f.workshopCode} onChange={set('workshopCode')} dir="ltr" optional />
         <TextField label={D.contractRef} value={f.contractRef} onChange={set('contractRef')} dir="ltr" optional />
       </div>
+      <section className="rounded-xl border border-line p-3" data-agreed-net>
+        <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={net.on} onChange={(e) => { setNet({ ...net, on: e.target.checked }); setSolved(null); }} className="size-5" data-agreed-net-on />{D.fromNet}</label>
+        {net.on && <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <TextField label={D.agreedNet} value={net.agreed} onChange={(v) => { setNet({ ...net, agreed: v }); setSolved(null); }} inputMode="numeric" dir="ltr" required hint={digits(net.agreed) ? fmt.dec(digits(net.agreed)) : D.netHint} />
+          <SelectField label={D.residual} value={net.residual} onChange={(v) => { setNet({ ...net, residual: v as 'wage' | 'item' }); setSolved(null); }} options={[{ value: 'wage', label: D.res.wage }, { value: 'item', label: D.res.item }]} />
+          {net.residual === 'item' && <SelectField label={D.residualItem} value={net.item} onChange={(v) => { setNet({ ...net, item: v }); setSolved(null); }} options={[{ value: '', label: '—' }, ...ownEarnings.map((e) => ({ value: e.code, label: e.label[lang] ?? e.code }))]} />}
+          <div className="flex items-end"><Button type="button" variant="secondary" disabled={!/^\d{4}-\d{2}-\d{2}$/.test(f.validFrom) || !digits(net.agreed) || (net.residual === 'item' && !net.item)} onClick={() => void solve()} data-testid="decree-solve">{D.solve}</Button></div>
+          {solveErr && <p className="text-sm text-danger sm:col-span-2" role="alert">{solveErr}</p>}
+          {solved && <div className={cn('rounded-lg px-3 py-2 text-sm sm:col-span-2', solved.ok ? 'bg-success-soft text-success' : 'bg-danger-soft text-danger')} data-solve-result={solved.ok ? 'ok' : solved.issue ?? 'no'}>
+            {solved.ok ? fill(D.solvedOk, { n: fmt.dec(solved.net!), d: fmt.dec(solved.diff!.replace('-', '')), v: fmt.dec(solved.value!) })
+              : solved.issue === 'below-minimum-net' ? fill(D.belowMinNet, { m: fmt.dec(solved.minimumNet) }) : solved.issue === 'no-residual-item' ? D.noResidual : D.notFound}
+            {solved.atCeiling && <p className="mt-1 text-xs">{D.atCeiling}</p>}
+          </div>}
+        </div>}
+      </section>
       {check && (check.issues.length ? (
         <ul className="rounded-lg border border-danger/50 bg-danger-soft px-3 py-2 text-sm text-danger" role="alert" data-decree-floor="blocked">{check.issues.map((i) => <li key={i}>{floorText(i)}</li>)}</ul>
       ) : <p className="rounded-lg bg-success-soft px-3 py-2 text-sm text-success" data-decree-floor="ok">{D.floorOk}</p>)}

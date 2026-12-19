@@ -3,7 +3,7 @@
 import Decimal from 'decimal.js';
 import { describe, expect, it } from 'vitest';
 import pack from '../../../apps/api/src/library-content/legal-ir-payroll.json';
-import { checkDecree, checkRunStep, cumulativeTax, eidiIr, payrollMonthIr, payrollVoucher, ruleBook, serviceYears, settlementIr, type DecreeTerms, type LegalRulesPack, type MonthInput, type PayElement } from '../src/payroll-ir';
+import { checkDecree, checkRunStep, cumulativeTax, solveDecreeFromNet, eidiIr, payrollMonthIr, payrollVoucher, ruleBook, serviceYears, settlementIr, type DecreeTerms, type LegalRulesPack, type MonthInput, type PayElement } from '../src/payroll-ir';
 import { periodDates, periodKeyOf, payPeriodOf, periodShift, persianYear } from '../src/pay-period';
 
 const P = pack as unknown as LegalRulesPack;
@@ -231,5 +231,59 @@ describe('legal pack check (library content legal-rules@1)', () => {
     const b = ruleBook({ rules: [...closed, next] });
     expect(b.value('ir.min-daily-wage', '2027-03-20').v.toString()).toBe('5541850');
     expect(b.value('ir.min-daily-wage', '2027-03-21').v.toString()).toBe('7000000');
+  });
+});
+
+describe('F-075: the decree from an agreed net (legacy brk.js)', () => {
+  const base = { seniorityDaily: '0', housing: null, food: null, marriage: null, married: true, children: 2, hardWork: false, shift: 'none' as const, taxReduction: 'none' as const, items: [] };
+  const own: PayElement = { code: 'site-allowance', label: { en: 'Site allowance', fr: 'Indemnité de chantier', fa: 'فوق‌العاده‌ی کارگاه' }, kind: 'earning', insurable: true, taxable: true, role: 'payroll-other' };
+  const netOf = (terms: Omit<DecreeTerms, 'id' | 'validFrom' | 'validTo'>, el = els) => payrollMonthIr(book, month('P1405-07', { decrees: [{ ...terms, id: 'x', validFrom: '2026-03-21', validTo: null }] }), el).totals.net;
+  it('scenario A backwards: an agreed net of 240,878,715 gives back the minimum daily wage', () => {
+    const r = solveDecreeFromNet(book, els, { agreedNet: '240878715', validFrom: '2026-09-23', residual: 'wage', base });
+    expect(r.ok).toBe(true);
+    expect(r.value).toBe('5541850');
+    expect(r.diff).toBe('0');
+  });
+  it('residual wage: 500,000,000 net is met within 30 rials; the decree pays it in a 30-day month', () => {
+    const r = solveDecreeFromNet(book, els, { agreedNet: '500000000', validFrom: '2026-09-23', residual: 'wage', base });
+    expect(r.ok).toBe(true);
+    expect(Math.abs(Number(r.diff))).toBeLessThanOrEqual(30);
+    expect(Number(netOf(r.terms!)) - 500_000_000).toBe(Number(r.diff));
+    expect(r.terms!.agreedNet).toBe('500000000');
+    expect(r.tolerance).toBe('30');
+    /* the closest whole rial: one rial more or less is never nearer the agreed net */
+    const gap = (w: number) => Math.abs(Number(netOf({ ...r.terms!, dailyWage: String(w) })) - 500_000_000);
+    expect(gap(Number(r.value))).toBeLessThanOrEqual(gap(Number(r.value) - 1));
+    expect(gap(Number(r.value))).toBeLessThanOrEqual(gap(Number(r.value) + 1));
+  });
+  it('residual wage: when one rial more is nearer the agreed net, that is the one taken', () => {
+    const w0 = 6_000_000;
+    const n0 = Number(netOf({ ...base, dailyWage: String(w0), items: [] }));
+    const n1 = Number(netOf({ ...base, dailyWage: String(w0 + 1), items: [] }));
+    const target = n1 - 1; /* just under the next rial's net: far from w0's, one rial from w0 + 1's */
+    expect(target - n0).toBeGreaterThan(1);
+    const r = solveDecreeFromNet(book, els, { agreedNet: String(target), validFrom: '2026-09-23', residual: 'wage', base });
+    expect(r.value).toBe(String(w0 + 1));
+    expect(r.diff).toBe('1');
+  });
+  it('residual item: the wage stays at the minimum, the site allowance is solved to the rial', () => {
+    const el = [...els, own];
+    const r = solveDecreeFromNet(book, el, { agreedNet: '400000000', validFrom: '2026-09-23', residual: 'item', itemCode: 'site-allowance', base });
+    expect(r.ok).toBe(true);
+    expect(r.terms!.dailyWage).toBe('5541850');
+    expect(Math.abs(Number(r.diff))).toBeLessThanOrEqual(1);
+    expect(r.tolerance).toBe('1');
+    expect(r.terms!.items).toEqual([{ code: 'site-allowance', amount: r.value, basis: 'monthly' }]);
+    expect(netOf(r.terms!, el)).toBe(r.net);
+  });
+  it('a net below the legal minimum gives no decree, but the minimum net; a high net reaches the insurance ceiling; no item, no item mode', () => {
+    const low = solveDecreeFromNet(book, els, { agreedNet: '100000000', validFrom: '2026-09-23', residual: 'wage', base });
+    expect(low.ok).toBe(false);
+    expect(low.issue).toBe('below-minimum-net');
+    expect(low.minimumNet).toBe('240878715');
+    const high = solveDecreeFromNet(book, els, { agreedNet: '2000000000', validFrom: '2026-09-23', residual: 'wage', base });
+    expect(high.ok).toBe(true);
+    expect(high.atCeiling).toBe(true);
+    expect(solveDecreeFromNet(book, els, { agreedNet: '400000000', validFrom: '2026-09-23', residual: 'item', itemCode: 'nope', base }).issue).toBe('no-residual-item');
   });
 });

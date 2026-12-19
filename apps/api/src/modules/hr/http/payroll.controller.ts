@@ -23,6 +23,7 @@ const decreeBody = z.strictObject({
   employeeId: uuid, legalEntityId: uuid, validFrom: day, validTo: day.nullable().optional(), contractType: z.enum(['permanent', 'fixed-term', 'project', 'part-time', 'daily', 'hourly']),
   ...terms, hardWork: z.boolean(), shift: z.enum(['none', 'two', 'three', 'night']), taxReduction: z.enum(['none', 'less-developed']),
   items: z.array(z.strictObject({ code: z.string().regex(/^[a-z][a-z0-9-]{1,39}$/), amount: rial, basis: z.enum(['monthly', 'daily']) })).max(20),
+  agreedNet: rial.nullable().optional(), residual: z.enum(['wage', 'item']).nullable().optional(),
   insuranceNo: z.string().trim().regex(/^\d{0,20}$/).nullable().optional(), nationalId: z.string().trim().regex(/^(\d{10})?$/).nullable().optional(),
   workshopCode: z.string().trim().max(20).nullable().optional(), contractRef: z.string().trim().max(60).nullable().optional(), note: z.string().trim().max(500).nullable().optional(),
 });
@@ -53,6 +54,12 @@ export class PayrollController {
   /* UP-04: the legal floor of a decree being typed */
   @Post('decrees/check') @Authenticated() @HttpCode(200)
   decreeCheck(@Ctx() ctx: RequestContext, @Body(new ZodPipe(z.strictObject({ validFrom: day, validTo: day.nullable().optional(), ...terms }))) b: never) { return this.decrees.checkDraft(ctx, b); }
+  /* F-075: the decree from an agreed net (a proposal; saved as a draft and issued by a second person) */
+  @Post('decrees/solve') @Authenticated() @HttpCode(200)
+  decreeSolve(@Ctx() ctx: RequestContext, @Body(new ZodPipe(z.strictObject({ legalEntityId: uuid, validFrom: day, agreedNet: rial, residual: z.enum(['wage', 'item']), itemCode: z.string().regex(/^[a-z][a-z0-9-]{1,39}$/).nullable().optional(),
+    dailyWage: rial.nullable().optional(), seniorityDaily: rial, housing: rial.nullable(), food: rial.nullable(), marriage: rial.nullable(), married: z.boolean(), children: z.number().int().min(0).max(20),
+    hardWork: z.boolean(), shift: z.enum(['none', 'two', 'three', 'night']), taxReduction: z.enum(['none', 'less-developed']),
+    items: z.array(z.strictObject({ code: z.string().regex(/^[a-z][a-z0-9-]{1,39}$/), amount: rial, basis: z.enum(['monthly', 'daily']) })).max(20) }))) b: never) { return this.decrees.solve(ctx, b); }
   @Post('decrees/:id/issue') @Authenticated() @HttpCode(204)
   async decreeIssue(@Ctx() ctx: RequestContext, @Param('id', new ZodPipe(uuid)) id: string) { await this.decrees.issue(ctx, id); }
   @Post('decrees/:id/cancel') @Authenticated() @HttpCode(204)
