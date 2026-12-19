@@ -55,6 +55,7 @@ import { AuditPage, ChecklistPage, QualityHomePage, TemplateEditorPage } from '@
 import { EngineeringPage } from './pages/engineering/engineering';
 import { ContractPage, ContractsPage } from './pages/contracts/contracts';
 import { ClaimPage } from './pages/contracts/claim';
+import { ClientReportsPage } from './pages/site/client-reports';
 import { CorrespondencePage as LettersPage, LetterPage } from './pages/correspondence/letters';
 import { CorrespondenceSettingsPage } from './pages/correspondence/settings';
 /* the composer carries the word processor: loaded only when a letter is written */
@@ -156,6 +157,8 @@ function Router() {
             if (second === 'validation') return <ValidationPage />;
             return <NotFound />;
           }
+          /* F-013/F-028/F-111/F-080: the client reports of a project */
+          case 'client-reports': return second ? <ClientReportsPage key={second} projectId={second} /> : <NotFound />;
           case 'dr-day': return second && route.segments[2] ? <DayPrintPage projectId={second} date={route.segments[2]} /> : <NotFound />;
           case 'notifications': return <NotificationsPage />;
           case 'projects': return <ProjectsPage />;

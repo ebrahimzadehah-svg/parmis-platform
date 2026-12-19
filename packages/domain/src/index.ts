@@ -120,3 +120,4 @@ export * from './rotation';
 export * from './personnel';
 export * from './org-chart';
 export * from './delay-claim';
+export * from './client-report';

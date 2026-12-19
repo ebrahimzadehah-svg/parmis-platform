@@ -355,7 +355,7 @@ function MoneyTab({ d }: { d: Claim }) {
           <dt>{L.money.gross}</dt><dd className="num text-end">{fmt.dec(d.totals.gross)}</dd>
           <dt>− {L.money.deductions}</dt><dd className="num text-end">{fmt.dec(d.totals.deductions)}</dd>
           <dt className="font-semibold">{L.money.net}</dt><dd className="num text-end font-semibold" data-net-total>{fmt.dec(d.totals.net)} {d.contract.currency}</dd>
-          <dt className="text-fg-2">{L.money.ofContract}</dt><dd className="num text-end text-fg-2">{Number(d.contract.ceiling) > 0 ? `${fmt.num(Math.round((Number(d.totals.net) / Number(d.contract.ceiling)) * 1000) / 10)}٪` : '—'}</dd>
+          <dt className="text-fg-2">{L.money.ofContract}</dt><dd className="num text-end text-fg-2">{Number(d.contract.ceiling) > 0 ? `${fmt.qty(Math.round((Number(d.totals.net) / Number(d.contract.ceiling)) * 1000) / 10)}٪` : '—'}</dd>
         </dl>
       </Panel>
     </div>

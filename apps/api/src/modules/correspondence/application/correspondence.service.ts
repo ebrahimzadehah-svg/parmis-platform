@@ -511,6 +511,18 @@ export class CorrespondenceService {
       return { id: lid, number };
     }));
   }
+  /* F-111: how many of the project's letters out still wait for the answer they asked for (weekly report follow-ups) */
+  async awaitingReply(db: Kysely<any>, le: string | null, projectId: string): Promise<{ waiting: number; overdue: number }> {
+    let q = db.selectFrom('cor_letters').select(['id', 'due_on', 'answered']).where('project_id', '=', toBin(projectId)).where('direction', '=', 'out').where('reply_required', '=', true).where('state', 'in', ['issued', 'sent']);
+    if (le) q = q.where('legal_entity_id', '=', toBin(le));
+    const rows = await q.limit(5000).execute() as Row[];
+    if (!rows.length) return { waiting: 0, overdue: 0 };
+    const replied = new Set((await db.selectFrom('cor_links').select(['target_letter_id']).where('kind', '=', 'reply-to').where('target_letter_id', 'in', rows.map((r) => r.id)).execute() as Row[]).map((r) => fromBin(r.target_letter_id)));
+    const open = rows.filter((r) => !r.answered && !replied.has(fromBin(r.id)));
+    const today = new Date().toISOString().slice(0, 10);
+    return { waiting: open.length, overdue: open.filter((r) => r.due_on && day(r.due_on)! < today).length };
+  }
+
   /* F-020: the project's letters of a day (out by their number date, in by the date received), for the daily report */
   async dayLetters(db: Kysely<any>, projectId: string, date: string): Promise<{ id: string; direction: string; number: string | null; subject: string; party: string | null; replyDue: string | null }[]> {
     const rows = await db.selectFrom('cor_letters').select(['id', 'direction', 'number', 'subject', 'due_on', 'reply_required', 'classification']).where('project_id', '=', toBin(projectId)).where('state', '!=', 'void').where('state', '!=', 'draft')

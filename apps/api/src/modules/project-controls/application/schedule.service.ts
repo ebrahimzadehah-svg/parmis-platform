@@ -649,6 +649,20 @@ export class ScheduleService {
   }
   /* the leaf activities of a project's schedule, with their baseline dates, for linking documents to them; no
      permission check: the calling module checks its own and only lists them to someone who may see the project */
+  /* F-111/F-013: the schedule's calculated activities and progress points for the weekly and monthly client reports
+     (read by site; never recalculated): planned dates are the calculated early dates, actuals as recorded */
+  async reportFacts(db: Kysely<any>, projectId: string): Promise<{ activities: { id: string; code: string; name: string; milestone: boolean; plannedStart: string | null; plannedFinish: string | null; actualStart: string | null; actualFinish: string | null; progress: number; status: string; finishVariance: number | null }[]; points: { date: string; planned: number; actual: number }[] }> {
+    const s = await db.selectFrom('pc_schedules').selectAll().where('project_id', '=', toBin(projectId)).executeTakeFirst();
+    if (!s) return { activities: [], points: [] };
+    const acts = await this.load(db, s.id);
+    const res = new Map((json<{ activities: ScheduledActivity[] } | null>(s.calc_result)?.activities ?? []).map((a) => [a.id, a]));
+    const pts = await db.selectFrom('pc_progress_points').select(['data_date', 'planned_pct', 'actual_pct']).where('schedule_id', '=', s.id).orderBy('data_date').execute();
+    return {
+      activities: acts.flatMap((a) => { const r = res.get(a.id); if (!r || r.summary) return []; return [{ id: a.id, code: a.code, name: a.name, milestone: a.milestone, plannedStart: r.earlyStart, plannedFinish: r.earlyFinish, actualStart: a.actualStart, actualFinish: a.actualFinish, progress: a.progress, status: r.status, finishVariance: r.finishVariance }]; }),
+      points: pts.map((p) => ({ date: day(p.data_date)!, planned: Number(p.planned_pct), actual: Number(p.actual_pct) })),
+    };
+  }
+
   /* F-020: the activities measured by weighted steps (procurement and permit stages are their steps), read by site for
      the "stages completed today" of a procurement or permits report; nothing is written here */
   async stagedActivities(db: Kysely<any>, projectId: string): Promise<{ id: string; code: string; name: string; phase: string | null; steps: { name: string; weight: number; done: boolean }[] }[]> {

@@ -140,6 +140,24 @@ export class EngineeringService {
 
   /* ---------------------------------------------------------------- facts of a document's revisions */
   /* shared with the vendor service (E-2a) */
+  /* F-013: the documents of a project in a period, for the monthly report (read by site): how many are kept, the
+     revisions issued in the period, the client's answers received in it by code, and those still waiting for an answer */
+  async periodDocuments(db: Kysely<any>, projectId: string, from: string, to: string): Promise<{ documents: number; issued: number; answered: number; byCode: Record<string, number>; waiting: number }> {
+    const docs = await db.selectFrom('eng_documents').select(['id']).where('project_id', '=', toBin(projectId)).where('status', '=', 'active').execute() as Row[];
+    if (!docs.length) return { documents: 0, issued: 0, answered: 0, byCode: {}, waiting: 0 };
+    const revs = await db.selectFrom('eng_revisions').select(['state', 'issued_on', 'client_code', 'client_answered_on']).where('document_id', 'in', docs.map((d) => d.id)).execute() as Row[];
+    const d = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
+    const byCode: Record<string, number> = {};
+    let issued = 0; let answered = 0; let waiting = 0;
+    for (const r of revs) {
+      const i = d(r.issued_on); const a = d(r.client_answered_on);
+      if (i && i >= from && i <= to) issued++;
+      if (a && a >= from && a <= to) { answered++; if (r.client_code) byCode[r.client_code] = (byCode[r.client_code] ?? 0) + 1; }
+      if (r.state === 'issued' && !a) waiting++;
+    }
+    return { documents: docs.length, issued, answered, byCode, waiting };
+  }
+
   async revisionsOf(db: Kysely<any>, documentIds: Buffer[]) {
     if (!documentIds.length) return [] as Row[];
     return db.selectFrom('eng_revisions').selectAll().where('document_id', 'in', documentIds).orderBy('created_at').execute();

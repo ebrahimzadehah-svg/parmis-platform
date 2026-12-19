@@ -2171,6 +2171,18 @@ async function siteSelftest(database: Database, mig: Kysely<any>, emails: string
         JSON.stringify({ people: s5.people, mh: s5.manHours, before: s5.approvedBefore, feed: { q: feed.quality.length, l: feed.letters.length, s: feed.subcontracts.length }, badLine }));
       await site.remove(ctxOf(rep), r5);
     }
+    /* F-013/F-028/F-111: the client reports read the approved reports of the period (the 12 January report: 20 delivered) */
+    {
+      const { SiteClientReportService } = await import('./modules/site/application/client-report.service');
+      const cr = app.get(SiteClientReportService);
+      const month = await cr.period(ctxOf(pm), pA, '2026-01-01', '2026-01-31');
+      const week = await cr.weekly(ctxOf(pm), pA, '2026-01-12');
+      const outsiderReport = await slug(cr.period(ctxOf(outsider), pA, '2026-01-01', '2026-01-31'));
+      const badRange = await slug(cr.period(ctxOf(pm), pA, '2026-01-31', '2026-01-01'));
+      record('site F-013/F-111: the month\'s sections count the approved reports and sum the deliveries by material (20 of the first material); the weekly report of 12 January starts on its Saturday (Iranian company) and reads the same report; not outside the project; a period that ends before it starts is refused',
+        month.site.reports >= 1 && month.site.deliveries.some((d) => d.quantity === 20) && week.from <= '2026-01-12' && week.site.reports >= 1 && Array.isArray(week.finished) && outsiderReport !== 'ok' && badRange === 'validation',
+        JSON.stringify({ reports: month.site.reports, del: month.site.deliveries, from: week.from, wr: week.site.reports, outsiderReport, badRange }));
+    }
     record('addenda: none on a draft; the writer adds one to the approved report without changing it', (await slug(x.addAddendum(ctxOf(rep), (await site.create(ctxOf(rep), pA, { unitId: unit, date: '2026-01-13' })).id, { note: 'x', photos: [] }))) === 'invalid-state'
       && (await slug(x.addAddendum(ctxOf(rep), r4, { note: 'The pour finished at 21:00', photos: [] }))) === 'ok' && (await x.addenda(ctxOf(sup), r4)).addenda.length === 1 && (await site.get(ctxOf(rep), r4)).status === 'approved');
     record('addenda: a member of another project cannot read them (404)', (await slug(x.addenda(ctxOf(outsider), r4))) === 'not-found');

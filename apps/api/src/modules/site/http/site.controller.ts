@@ -15,6 +15,7 @@ import { Ctx } from '../../../kernel/request-context';
 import { ZodPipe } from '../../../kernel/validation';
 import { SiteService } from '../application/site.service';
 import { SiteDayService } from '../application/day.service';
+import { SiteClientReportService } from '../application/client-report.service';
 import { SiteExtrasService } from '../application/extras.service';
 
 const id = new ZodPipe(idParam);
@@ -23,7 +24,7 @@ type Reply = { header: (k: string, v: string) => unknown; send: (b: unknown) => 
 
 @Controller('v1/site')
 export class SiteController {
-  constructor(@Inject(SiteService) private readonly site: SiteService, @Inject(SiteExtrasService) private readonly x: SiteExtrasService, @Inject(SiteDayService) private readonly dayFeed: SiteDayService) {}
+  constructor(@Inject(SiteService) private readonly site: SiteService, @Inject(SiteExtrasService) private readonly x: SiteExtrasService, @Inject(SiteDayService) private readonly dayFeed: SiteDayService, @Inject(SiteClientReportService) private readonly reports: SiteClientReportService) {}
 
   @Get('projects/:projectId') @Authenticated()
   overview(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string) { return this.site.overview(ctx, pid); }
@@ -142,6 +143,12 @@ export class SiteController {
 
   @Post('projects/:projectId/stoppages/:sid/void') @Authenticated() @HttpCode(204)
   async voidStoppage(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Param('sid', id) sid: string, @Body(new ZodPipe(z.strictObject({ reason: z.string().trim().min(3).max(1000) }))) b: { reason: string }) { await this.x.voidStoppage(ctx, pid, sid, b.reason); }
+
+  /* F-013/F-028/F-111: the client reports of a project: a period's sections (month) and the weekly report */
+  @Get('projects/:projectId/client-report/period') @Authenticated()
+  periodReport(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Query(new ZodPipe(z.strictObject({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }))) q: { from: string; to: string }) { return this.reports.period(ctx, pid, q.from, q.to); }
+  @Get('projects/:projectId/client-report/week') @Authenticated()
+  weekReport(@Ctx() ctx: RequestContext, @Param('projectId', id) pid: string, @Query(new ZodPipe(z.strictObject({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }))) q: { date: string }) { return this.reports.weekly(ctx, pid, q.date); }
 
   /* F-020: what the other modules did on the report's day, by its nature (read only) */
   @Get('reports/:id/day') @Authenticated()

@@ -103,6 +103,12 @@ export class InventoryService {
   }
 
   /* the places where one may set up warehouses (legal entities and projects), and whether one keeps the items */
+  /* F-013: the receipts of a project's goods in a period (the monthly report's materials received) */
+  async receiptsBetween(db: Kysely<any>, projectId: string, from: string, to: string): Promise<{ date: string; ref: string | null; title: string }[]> {
+    const rows = await db.selectFrom('inv_documents').select(['doc_date', 'number', 'party_code', 'party_name', 'delivery_ref']).where('project_id', '=', toBin(projectId)).where('kind', '=', 'receipt').where('doc_date', '>=', from).where('doc_date', '<=', to).where('state', '=', 'posted').orderBy('doc_date').limit(500).execute() as Row[];
+    return rows.map((d) => ({ date: day(d.doc_date)!, ref: d.number ?? null, title: [d.party_name ?? d.party_code, d.delivery_ref].filter(Boolean).join(' · ') }));
+  }
+
   /* F-020: the receipts of a project's goods on a day (site shows them in the daily report of a procurement unit) */
   async dayReceipts(db: Kysely<any>, projectId: string, date: string): Promise<{ ref: string | null; title: string }[]> {
     const rows = await db.selectFrom('inv_documents').select(['number', 'party_code', 'party_name', 'delivery_ref']).where('project_id', '=', toBin(projectId)).where('kind', '=', 'receipt').where('doc_date', '=', date).where('state', '=', 'posted').orderBy('number').limit(200).execute() as Row[];

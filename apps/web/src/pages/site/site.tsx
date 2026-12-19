@@ -2,6 +2,7 @@
    reports of the day, the totals of the project's day, new report, copy from the previous one; legacy drMy, drDay),
    the reports (archive with filters; drList) and the settings for the site manager (report units with their reporters
    and approvers, the list of works with its schedule activity; drAclBody, drCwView). */
+import { ClientReportsLink } from './client-reports';
 import { useMemo, useState, type ReactNode } from 'react';
 import { AlertTriangle, BarChart3, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Copy, HardHat, OctagonPause, Package, Plus, Printer, Search, Settings2, Users, Wrench } from 'lucide-react';
 import { DEFAULT_SECTIONS, SITE_SECTIONS, type SiteSection } from '@pax/domain';
@@ -188,7 +189,7 @@ function Day({ projectId, o }: { projectId: string; o: SiteOverview }) {
         <Button size="icon-sm" variant="secondary" aria-label={t.site.nextDay} disabled={date >= todayIso()} onClick={() => setDate(shift(date, 1))}><ChevronLeft className="size-4 ltr:rotate-180" /></Button>
         <Button size="sm" variant="ghost" onClick={() => setDate(todayIso())}>{t.site.today}</Button>
         <span className="text-sm font-medium">{fmt.date(date)}</span>
-        <Button size="sm" variant="secondary" className="ms-auto" onClick={() => navigate(`/dr-day/${projectId}/${date}`)}><Printer className="size-4" />{t.site.dayPrint}</Button>
+        <span className="ms-auto flex gap-2"><ClientReportsLink projectId={projectId} /><Button size="sm" variant="secondary" onClick={() => navigate(`/dr-day/${projectId}/${date}`)}><Printer className="size-4" />{t.site.dayPrint}</Button></span>
       </div>
       {locked && <Alert tone="info">{fill(t.site.lockedUntil, { d: fmt.date(o.lock!) })}</Alert>}
       <Loaded r={r}>{(d) => (
