@@ -20,7 +20,7 @@ function fresh() {
       /* INV-x: a cable kept drum by drum */
       { id: 'i-cab', code: 'CAB4X16', name: 'کابل ۴×۱۶', unit: 'm', group: 'برق', stocked: true, taxCode: null, reorder: null, status: 'active', version: 1, unitTracked: true },
       /* AUD-RD #20: pipe kept by heat */
-      { id: 'i-pipe', code: 'PIPE6', name: 'لوله ۶ اینچ', unit: 'm', group: 'لوله', stocked: true, taxCode: null, reorder: null, status: 'active', version: 1, unitTracked: true, heatTraced: true }],
+      { id: 'i-pipe', code: 'LP6', name: 'لوله ۶ اینچ', unit: 'm', group: 'لوله', stocked: true, taxCode: null, reorder: null, status: 'active', version: 1, unitTracked: true, heatTraced: true }],
     units: [], reservations: [], certs: [], cuts: new Map(),
     whs: [{ id: 'w1', legalEntityId: LE, projectId: null, code: 'WH1', name: 'انبار مرکزی', kind: 'central', keepers: [], status: 'active', version: 1 },
       { id: 'w2', legalEntityId: LE, projectId: P1, code: 'WH2', name: 'انبار کارگاه برج الف', kind: 'site', keepers: [], status: 'active', version: 1 }],

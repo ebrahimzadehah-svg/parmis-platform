@@ -33,7 +33,7 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 
 export function QualityBadge({ q }: { q: QualityState }) {
   const { t } = useT();
-  return <Badge tone={QUALITY_TONE[q]} data-quality={q}>{t.inv.tr.states[q]}</Badge>;
+  return <span data-quality={q}><Badge tone={QUALITY_TONE[q]}>{t.inv.tr.states[q]}</Badge></span>;
 }
 
 /* the release checklist a person sees before releasing: the same facts the server checks */

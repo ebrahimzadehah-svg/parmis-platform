@@ -15,7 +15,7 @@ test('AUD-RD #20: pipe received pending with its heat, certificate, QC release, 
   await page.locator('[data-new-receipt]').click();
   const dlg = page.getByRole('dialog');
   await dlg.getByLabel('Why without an order?').fill('Pipe bought before purchase orders');
-  await dlg.getByLabel('Item 1').selectOption({ label: 'PIPE6 · لوله ۶ اینچ (m)' });
+  await dlg.getByLabel('Item 1').selectOption({ label: 'LP6 · لوله ۶ اینچ (m)' });
   const units = dlg.locator('[data-new-units]');
   await units.getByLabel('Number 1').fill('P-1');
   await units.getByLabel('Length').fill('12');
@@ -36,7 +36,7 @@ test('AUD-RD #20: pipe received pending with its heat, certificate, QC release, 
   /* a certificate covering the heat (keyed with other case and spaces) */
   await page.locator('[data-new-certificate]').click();
   await dlg.getByLabel('Issuer').fill('Acme Steel');
-  await dlg.getByLabel('Number').fill('MTC-77');
+  await dlg.getByLabel('Number', { exact: true }).fill('MTC-77');
   await dlg.locator('[data-cert-heats]').fill(' acme  steel; h-1; P265GH');
   await dlg.getByRole('button', { name: 'Save' }).click();
   await expect(page.locator('[data-certificate="MTC-77"]')).toContainText('H-1');
