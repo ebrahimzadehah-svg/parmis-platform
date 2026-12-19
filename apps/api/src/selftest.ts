@@ -7145,6 +7145,7 @@ async function workFrontsSelftest(database: Database, mig: Kysely<any>, emails: 
        (never a pass, no nonconformity) and the cable's test step is not credited; ">2000" (over range) with 100 passes */
     const { EquipmentService: EqForCable } = await import('./modules/equipment/public-api');
     const eqC = app.get(EqForCable);
+    await company.assignRole(sys, { membershipId: mid(admin), roleKey: 'equipment-manager', scope: { type: 'company', id: null } as never, reason: 'selftest AUD #19 instruments' }, admin);
     await cabS.saveSettings(ctxOf(to), pA, { workItemId: w5, testComponentId: cIns, insulationMin: 100, testVoltage: 1000, source: 'Spec EL-SP-01 §7', instrumentRequired: true });
     const i19None = await slug(cabS.recordTest(ctxOf(admin), k3.id, { voltage: 1000, readings: [500] }));
     const i19Unk = await slug(cabS.recordTest(ctxOf(admin), k3.id, { voltage: 1000, readings: [500], instrument: 'NO-SUCH-MEG' }));
