@@ -6437,6 +6437,9 @@ async function equipmentSelftest(database: Database, mig: Kysely<any>, emails: s
       record('equipment (AUD #32): an expired gas-detector calibration listed as never covered refuses a safety permission and the assignment; only HSE sets the list, of listed kinds; taking a kind off needs a reason; a renewed certificate restores the machine',
         st2.noPermitKinds.join() === 'Gas calibration' && mgrSets === 'permission-denied' && notListed === 'validation' && gdPermit === 'certificate-no-permit' && gdAssign === 'certificate-no-permit' && dropNoReason === 'validation' && !!gdRenewed.id,
         JSON.stringify({ never: st2.noPermitKinds, mgrSets, notListed, gdPermit, gdAssign, dropNoReason }));
+      /* the company's list back as it was (empty: any kind), so the scenarios after this one record their own kinds (DEF-227) */
+      await eq.saveSettings(ctxOf(hse), le, { noPermitKinds: [], reason: 'Selftest: list restored after the scenario', expectedVersion: (await eq.settings(ctxOf(hse), le)).version });
+      await eq.saveSettings(ctxOf(mgr), le, { certKinds: st0.certKinds, expectedVersion: (await eq.settings(ctxOf(mgr), le)).version });
     }
     /* EQP-01: a renewed certificate of the same kind lifts the block, and ends the permission */
     const { id: cr3 } = await eq.saveMachine(ctxOf(mgr), null, { legalEntityId: le, code: 'cr-03', name: 'Crane 3', machineClass: 'crane', ownership: 'own' });
